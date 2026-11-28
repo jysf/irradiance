@@ -88,10 +88,15 @@ that plane can display it only by clipping at white.
 The film-look app's author reviewed the plan on 2026-11-28 (planning only; nothing of
 theirs is built). They accepted the clamp at 0, the refusal of NaN and ±inf, per-channel
 mapping, the defaults, a linear exposure multiplier, no in-place form and Reinhard before
-Hable. They asked for six things; this spec takes items 2–6 (AC10, AC11), and item 1 (Hable's
-white) goes to SPEC-103:
+Hable. They asked for six things; this spec takes items 2–6 (AC10, AC11) and the shape of
+item 1 (AC12), and SPEC-103 adds Hable's own default:
 
-1. Hable's linear white `W` exposed, or recorded as fixed and at what value (SPEC-103).
+1. Hable's linear white `W` exposed, or recorded as fixed and at what value. Their follow-up
+   answer: expose it through the same `white_point` field ("the input level that maps to
+   1.0"), with a per-curve default (4.0 for Reinhard, 11.2 for Hable) and the same range.
+   This spec makes `white_point` an `Option<f64>` so the default follows the curve (AC12);
+   SPEC-103 adds Hable's 11.2. They also asked SPEC-103 to leave out Hable's built-in
+   exposure bias of 2.0, or state it in the documented formula if it stays.
 2. Each curve's formula and constants documented exactly, so a GPU preview shader can match
    the CPU output within a tolerance.
 3. `white_point = 1.0` allowed, mapping `[0, 1]` to itself exactly, with a test.
@@ -154,13 +159,18 @@ errors before anything is written.
       #[default]
       ExtendedReinhard,
   }
+  impl ToneMapCurve {
+      /// The white point used when `ToneMapOptions::white_point` is `None`.
+      /// ExtendedReinhard: 4.0. (Hable: 11.2, added by SPEC-103.)
+      pub const fn default_white_point(self) -> f64;
+  }
 
   #[derive(Debug, Clone, Copy, PartialEq)]
   #[non_exhaustive]
   pub struct ToneMapOptions {
       pub curve: ToneMapCurve,   // default ExtendedReinhard
       pub exposure: f64,         // default 1.0
-      pub white_point: f64,      // default 4.0
+      pub white_point: Option<f64>, // default None: the curve's own default
   }
   impl Default for ToneMapOptions { /* the three defaults above */ }
 
@@ -179,19 +189,27 @@ errors before anything is written.
   - `exposure`: a linear multiplier applied to each sample before the curve (the paper's
     `a / L̄w` of Eq. 2, supplied by the caller). Valid: finite and in
     `[TONE_MAP_PARAM_MIN, TONE_MAP_PARAM_MAX]`, both ends inclusive. **Default 1.0.**
-  - `white_point`: `L_white` of Eq. 4, in exposed units. Valid: the same closed range.
-    **Default 4.0** (two stops above diffuse white; see `DEC-089` §4).
+  - `white_point`: the exposed input level that maps to 1.0, for every curve (`L_white` of
+    Eq. 4 for extended Reinhard). `Some(w)`: valid when `w` is in the same closed range.
+    **Default `None`**, meaning the curve's own default,
+    `curve.default_white_point()`: 4.0 for extended Reinhard (two stops above diffuse white;
+    `DEC-089` §4). One shared field with a per-curve default is the app author's request
+    (2026-11-28). An `Option` is chosen now, before the type is released, so that switching
+    `curve` also switches the default; changing the field's type after a release would be
+    breaking.
   - `curve`: `ExtendedReinhard` only in this spec. **Default `ExtendedReinhard`.**
 
 ### The rule (`DEC-089`), exactly
 
 1. If `exposure` is NaN, infinite or outside the closed range: `InvalidToneMapExposure`
-   carrying the value as given. Then the same for `white_point`. Then, if
+   carrying the value as given. Then, if `white_point` is `Some(w)`, the same check on `w`
+   (`InvalidToneMapWhitePoint`); `None` is never refused. Then, if
    `dst.len() != src.len()`, the existing `OutputBufferWrongLength { expected: src.len(),
    actual: dst.len() }`. Then, if any `src[i]` is NaN or ±inf, `NonFiniteToneMapInput`
    naming the **lowest** such `i`. Nothing in `dst` is written unless all four checks pass,
    so the input is scanned completely before the first write.
-2. Per sample, with `e = exposure`, `w = white_point`, in this operation order:
+2. Per sample, with `e = exposure` and
+   `w = white_point.unwrap_or(curve.default_white_point())`, in this operation order:
    ```text
    if x <= 0.0            -> +0.0     (negatives and −0.0; written as the literal 0.0)
    l = f64::from(x) * e
@@ -257,7 +275,9 @@ widening the bound.
   `TONE_MAP_VERSION == "1"`. The hashed input is the colour fixture's
   `srgb_linear_plane_f32_into` plane followed by the AC7 sweep's finite values (so it holds
   negatives, values in `(1, w)` and values ≥ `w`), under `Default` and under
-  `{ exposure: 2.0, white_point: 1.0 }`.
+  `{ exposure: 2.0, white_point: Some(1.0) }`.
+- [ ] **AC12, the per-curve default.** `white_point: None` gives output bit-identical to
+  `Some(ExtendedReinhard.default_white_point())`, and that value is exactly 4.0.
 - [ ] **AC9, nothing else moves.** Every existing determinism hash, every existing `tone`
   test and the committed tables are unchanged; `[dependencies]` stays empty; the widened
   source scan passes on `src/tone.rs` and `src/tone_table.rs`.
@@ -290,8 +310,10 @@ widening the bound.
 Written at design; the build makes them pass. "Red" says how each is seen failing first.
 
 - **`src/tone.rs` (unit tests)**
-  - `"tone_map_defaults_are_extended_reinhard_exposure_1_white_4"` asserts
-    `ToneMapOptions::default()` field by field and `TONE_MAP_VERSION == "1"`. Red: does not
+  - `"tone_map_defaults_are_extended_reinhard_exposure_1_white_none"` asserts
+    `ToneMapOptions::default()` field by field (`white_point == None`),
+    `ToneMapCurve::ExtendedReinhard.default_white_point() == 4.0` by bits, and
+    `TONE_MAP_VERSION == "1"`. Red: does not
     compile before the items exist.
   - `"tone_map_param_bounds_are_2_pow_minus_24_and_2_pow_24"` asserts the two constants'
     bit patterns (`2⁻²⁴`, `2²⁴`) and ties them to the computation: `w = TONE_MAP_PARAM_MIN`
@@ -325,7 +347,7 @@ Written at design; the build makes them pass. "Red" says how each is seen failin
     give `InvalidToneMapExposure` carrying the value (bits, `is_nan` for NaN); `MIN`, `MAX`
     and `1.0` give `Ok`. `next_down`/`next_up` are written as `f64::from_bits(bits ∓ 1)`
     (AC5).
-  - `"invalid_white_point_is_refused_with_its_value"`: the same list for `white_point`
+  - `"invalid_white_point_is_refused_with_its_value"`: the same list, each as `Some(..)`, for `white_point`
     (AC5).
   - `"refusals_come_in_rule_order"`: one call whose exposure, white point, length and input
     are all bad gives `InvalidToneMapExposure`; fixing each in turn gives
@@ -338,16 +360,20 @@ Written at design; the build makes them pass. "Red" says how each is seen failin
   - `"nothing_is_written_on_any_refusal"`: `dst` is prefilled with a sentinel
     (`f32::from_bits(0x3f12_3456)`). For each of the four refusals, with the bad input at the
     **last** index for the non-finite case, every `dst` bit pattern is unchanged after (AC5).
+  - `"no_white_point_uses_the_curve_default"`: AC12. The AC2 strided sweep under `Default`
+    equals, by bits, the same sweep under `white_point: Some(4.0)`; and `Some(2.0)` differs
+    from `None` at `x = 1` (0.625 against 0.53125), so the test can fail.
   - `"empty_buffers_are_ok"`: `src = []`, `dst = []` under `Default` → `Ok`.
   - `"slices_give_bit_identical_output"`: AC10. The input is the AC7 sweep's finite values
     followed by the same values reversed. The whole-buffer output under `Default` and under
-    `{ exposure: 2.0, white_point: 1.0 }` is compared by bits with the concatenated slice
+    `{ exposure: 2.0, white_point: Some(1.0) }` is compared by bits with the concatenated slice
     outputs, for every split listed in AC10. A second fixture puts NaN at whole-buffer
     index 10 and splits at 8, and asserts the second slice's refusal names index 2.
   - `"rustdoc_states_the_contract"`: AC11.
   - `"every_sign_and_exponent_never_panics"`: AC7. The mantissas are `0`, `1`, `2`,
     `0x40_0000`, `0x7f_ffff` and four from the file's fixed xorshift seed. The option sets
-    are `Default`, `(MIN, MIN)`, `(MAX, MAX)`, `(MAX, MIN)` and `(MIN, MAX)`. The case
+    are `Default`, and `(exposure, white_point)` set to `(MIN, Some(MIN))`, `(MAX, Some(MAX))`,
+    `(MAX, Some(MIN))` and `(MIN, Some(MAX))`. The case
     counter is asserted equal to 23,040. A second pass maps every finite case in one buffer
     and asserts it equals the per-sample results, so no state crosses samples.
 - **`tests/tone_map_oracle.rs`**
@@ -395,6 +421,8 @@ Written at design; the build makes them pass. "Red" says how each is seen failin
 | `TONE_MAP_PARAM_MIN`/`MAX` (public constants) | the bounds unit test and both refusal tests | the refusal boundary |
 | `TONE_MAP_VERSION` (a public constant) | `tone_map_hash_matches_committed` | asserted beside the hash |
 | per-sample, no cross-sample state | `slices_give_bit_identical_output` | any split point |
+| `None` → the curve's default white | `no_white_point_uses_the_curve_default` | `x = 1`: 0.53125, against 0.625 at `w = 2` |
+| `None` is never refused | `refusals_come_in_rule_order` (its valid-options step uses `None`) | an always-validate build would refuse a `None` |
 | `w = 1` is the identity on `[0, 1]` | `white_point_1_is_the_identity_on_0_to_1` | every input in `[0, 1]` it lists |
 
 **Distinguishing fixtures** (each mutant's value computed at the named point; all from the
@@ -414,6 +442,7 @@ probe or exact dyadic arithmetic):
 | M10 exclusive range ends | `exposure = MIN` | `Ok` | refused |
 | M11 `f32` arithmetic | the determinism input | committed hash | differs on 4.7M–116M inputs per configuration (probe); within 1 ulp, so the oracle is not its gate, the hash is |
 | M12 state carried across samples (for example, a running maximum as the white point) | split at index 8 of the slice fixture | whole = sliced | the second slice differs |
+| M13 `None` read as a fixed value other than the curve's default | `x = 1, None` | 0.53125 | anything else |
 
 **Moved assertions.**
 - `src/tone.rs::no_transcendental_on_the_encode_path`: the token list grows (above). Its
@@ -458,7 +487,7 @@ probe or exact dyadic arithmetic):
 - The provenance row is class 2, a published paper, with no implementation read. Record the
   per-channel deviation: Eq. 4 is stated for luminance, and here it is applied to each
   channel. Record also that the paper's default `L_white` (the scene maximum) is replaced by
-  a fixed 4.0 (`DEC-089` §4).
+  extended Reinhard's own default of 4.0 (`DEC-089` §4).
 - Record the hashes on arm64 (macOS) and let CI's x86_64 leg check them. Say in the
   handback which arch recorded them.
 
