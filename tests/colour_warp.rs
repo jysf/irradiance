@@ -123,10 +123,19 @@ enum Variant {
     Active,
     /// As `Plain`, with the optical centre at (0.3, 0.6).
     OffCentre,
+    /// `ActiveArea` (top 1, left 3, bottom 37, right 45): odd and unequal
+    /// offsets, so a swapped `left` / `top` or a Bayer-phase slip in the
+    /// gather shows; a `DefaultCrop` (2, 1) 38×33 inside it (SPEC-100 verify).
+    Skewed,
 }
 
 impl Variant {
-    const ALL: [Variant; 3] = [Variant::Plain, Variant::Active, Variant::OffCentre];
+    const ALL: [Variant; 4] = [
+        Variant::Plain,
+        Variant::Active,
+        Variant::OffCentre,
+        Variant::Skewed,
+    ];
 
     fn centre(self) -> (f64, f64) {
         match self {
@@ -171,6 +180,15 @@ fn sensor_with(src: &[u16], list3: Option<&[u8]>, variant: Variant, orientation:
                 right: 46,
             });
             ((1, 2), (40, 31))
+        }
+        Variant::Skewed => {
+            sensor.active_area = Some(ActiveArea {
+                top: 1,
+                left: 3,
+                bottom: 37,
+                right: 45,
+            });
+            ((2, 1), (38, 33))
         }
         _ => ((3, 2), (42, 35)),
     };
@@ -291,9 +309,10 @@ fn post_matrix(sensor: &Sensor, src: &[u16], w: &WarpRect) -> Vec<u16> {
     crop_and_orient(sensor, &warp_planes(sensor, &lin, w))
 }
 
+/// The colour output's sample count; 3 for a geometry the entries refuse
+/// (the refusal comes before the buffer-length check).
 fn out_len(sensor: &Sensor) -> usize {
-    let (w, h) = output_dimensions(sensor).expect("dims");
-    (w * h * 3) as usize
+    output_dimensions(sensor).map_or(3, |(w, h)| (w * h * 3) as usize)
 }
 
 /// The four colour entries' outputs (`f32` as bits), the threaded forms at
@@ -632,6 +651,111 @@ fn ac6_colour_refusals_and_their_order() {
     assert_refused(&s, &src, "a second mandatory warp", |e| {
         matches!(e, Error::UnsupportedRequiredOpcode { list: 3, id: 1 })
     });
+}
+
+/// Verify (SPEC-100, DEC-088 item 5, the full colour order): the per-plane
+/// warp's refusals rank after every earlier check, not just after the CFA.
+/// With each per-plane fault, a fault of an earlier rank (the source length,
+/// the geometry, the levels, `OpcodeList1`, no CFA at all) gives exactly the
+/// error the same sensor gives with no list 3, on all four entries, with
+/// nothing written.
+#[test]
+fn ac6_colour_per_plane_refusals_rank_after_the_earlier_checks() {
+    let src = mosaic();
+    let blue_kt = (BLUE.0, [0.001, -0.002]);
+    let fold = ([1.0, -2.0, 0.0, 0.0], NO_KT);
+    let kt = ([1.0, -0.05, -0.05, 0.0], [0.001, -0.002]);
+    let faults: [Vec<Set>; 4] = [
+        vec![RED, GREEN],
+        vec![RED, GREEN, blue_kt],
+        vec![RED, fold, BLUE],
+        vec![kt],
+    ];
+    // A mandatory FixBadPixelsConstant whose parameter block is too short.
+    let bad_fix = opcode_list(&[raw_opcode(4, 0x0103_0000, MANDATORY, &[0, 0])]);
+    for sets in faults {
+        let list = warp_list(&sets, 0.5, 0.5, MANDATORY);
+        let warped = sensor_with(&src, Some(&list), Variant::Plain, 1);
+        type Earlier = (&'static str, fn(&mut Sensor, &[u8]), usize);
+        let earlier: [Earlier; 5] = [
+            ("the source length", |_, _| {}, 1),
+            (
+                "the geometry",
+                |s, _| {
+                    s.default_crop_size = Some(DefaultCropSize {
+                        width: W + 1,
+                        height: 4,
+                    });
+                },
+                0,
+            ),
+            ("the levels", |s, _| s.black_level = Some(70_000), 0),
+            (
+                "OpcodeList1",
+                |s, fix| {
+                    s.opcode_list_1 = Some(fix.to_vec());
+                    s.opcode_lists[0] = true;
+                },
+                0,
+            ),
+            ("no CFA", |s, _| s.color_filter = None, 0),
+        ];
+        for (rank, mutate, short) in earlier {
+            let case = format!("{} sets, {rank}", sets.len());
+            let mut with = warped.clone();
+            mutate(&mut with, &bad_fix);
+            let without = without_list_3(&with);
+            let src = &src[..src.len() - short];
+            let want: Vec<String> = four_results(&without, src)
+                .into_iter()
+                .map(|(r, _)| format!("{:?}", r.expect_err(&case)))
+                .collect();
+            for (i, (r, untouched)) in four_results(&with, src).into_iter().enumerate() {
+                let got = format!("{:?}", r.expect_err(&case));
+                assert_eq!(got, want[i], "{case}: entry {i}");
+                assert!(untouched, "{case}: entry {i} wrote before {got}");
+            }
+        }
+    }
+}
+
+/// Verify (SPEC-100, DEC-088 item 5 and DEC-087 item 5): with differing
+/// sets the tangential scan reports the **first** set in plane order with a
+/// non-zero `kt`, and it comes before the fold.
+#[test]
+fn ac6_colour_tangential_scan_is_first_in_plane_order_and_beats_the_fold() {
+    let src = mosaic();
+    let red_kt = (RED.0, [0.003, 0.004]);
+    let blue_kt = (BLUE.0, [0.001, -0.002]);
+    let folding_green_kt = ([1.0, -2.0, 0.0, 0.0], [0.005, 0.006]);
+    type Case = (&'static str, Vec<Set>, [f64; 2]);
+    let cases: [Case; 3] = [
+        (
+            "red and blue kt",
+            vec![red_kt, GREEN, blue_kt],
+            [0.003, 0.004],
+        ),
+        (
+            "blue kt, folding green",
+            vec![RED, ([1.0, -2.0, 0.0, 0.0], NO_KT), blue_kt],
+            [0.001, -0.002],
+        ),
+        (
+            "folding green with kt",
+            vec![RED, folding_green_kt, BLUE],
+            [0.005, 0.006],
+        ),
+    ];
+    for (case, sets, want) in cases {
+        let list = warp_list(&sets, 0.5, 0.5, MANDATORY);
+        let sensor = sensor_with(&src, Some(&list), Variant::Plain, 1);
+        assert_refused(
+            &sensor,
+            &src,
+            case,
+            |e| matches!(e, Error::UnsupportedWarpTangentialTerms { kt0, kt1 } if [*kt0, *kt1] == want),
+        );
+    }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

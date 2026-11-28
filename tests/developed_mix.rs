@@ -552,6 +552,32 @@ fn ac4_ca_strips_tile_across_a_strip_edge() {
     }
 }
 
+/// Verify (SPEC-100): AC4's strip edges with an `ActiveArea` and a
+/// `DefaultCrop` that start on odd rows, and Orientation 8 (the held Q3's and
+/// SL3's), so the framed rows, the strip edges and the halo's clamp to the
+/// plane fall on different rows; every framing and `warp_alpha` 0, ½ and 1
+/// equal the oracle.
+#[test]
+fn ac4_ca_strips_tile_with_an_offset_frame_and_orientation_8() {
+    let d = colour_description(8, 1100, [3, 0, 1097, 8], [0, 5], [8, 1081]);
+    let (mut sensor, src) = read(&d);
+    set_list(&mut sensor, 3, Some(ca_list(0.5, 0.5, 0)));
+    sensor.orientation = Some(8);
+    let mixed = mixed_plane(&sensor, &src, &LUMINANCE);
+    for o in [
+        options(Framing::StandardCrop, true, 1.0),
+        options(Framing::StandardCrop, true, 0.5),
+        options(Framing::StandardCrop, true, 0.0),
+        options(Framing::StandardCrop, false, 1.0),
+        options(Framing::FullActiveArea, true, 0.5),
+        options(Framing::FullActiveArea, true, 0.0),
+    ] {
+        let expected = oracle_with_list3(&sensor, &mixed, &o, Some(w_list(0.5, 0.5)));
+        assert!(expected.is_ok(), "the oracle develops: {expected:?}");
+        assert_same!(developed(&sensor, &src, LUMINANCE, &o), expected, "{o:?}");
+    }
+}
+
 /// AC5: `scratch_len` under the mix is `DEC-088` item 4's formula: no CA step
 /// (`SPEC-093`'s numbers), the CA step without an applied warp (`T_H + R`),
 /// with one (`A + max(A, T_H + R)`), on a scene where `T_H + R > A` and one

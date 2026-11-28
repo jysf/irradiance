@@ -123,7 +123,10 @@ the patch lane files fixes here (`[Unreleased] → Fixed`), and a release spec
     green's fold for a three-set warp.
   - No file that developed before changes output. Neither `DEVELOP_VERSION`
     nor `MONO_MIX_VERSION` moves: the colour develop only stops refusing, and
-    the developed mix is unreleased.
+    the developed mix is unreleased. A monochrome file with a mandatory warp
+    (the Leica Q2 Monochrom) is still refused by the colour entries, now at the
+    CFA check (`NotAColorFilterArray`) where it was
+    `UnsupportedRequiredOpcode { list: 3, id: 1 }`.
 - **The sensor-geometry planes correct lateral chromatic aberration** (SPEC-099,
   STAGE-034, PROJ-006, DEC-087, amending DEC-086 items 5 and 8, onyx's DEC-114).
   On a first `WarpRectilinear` with three coefficient sets whose red or blue set
