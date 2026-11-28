@@ -46,7 +46,6 @@
 //! pre-registered by SPEC-100's design probe (public primitives and the tests'
 //! own CA reference); on the Q2 and Q3 the colour develop is also checked at
 //! every sample against that composition.
-//! The developed outputs still refuse the warp until `SPEC-100`.
 //! ⚠ The Q3 (`LEICA-Q3-PB`) and SL3 (`LEICA-SL3-PB`) have no stated licence:
 //! never committed, copied or redistributed, and no CI test may need them.
 

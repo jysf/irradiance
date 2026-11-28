@@ -6,19 +6,19 @@
 task:
   id: SPEC-100
   type: story                      # epic | story | task | bug | chore
-  cycle: verify  # frame | design | build | verify | ship
+  cycle: ship  # frame | design | build | verify | ship
   blocked: false
   priority: medium                 # critical | high | medium | low
   complexity: L                    # XS | S | M | L | XL | XXL — the EXPECTED size, set at design
                                    #   (XL/XXL almost certainly means it's a stage, not a spec)
   complexity_actual: null          # stamped at ship: what it ACTUALLY took, same scale.
                                    #   Expected-vs-actual drift is what `just calibration` reads.
-  verify_verdict: null             # approved | punch-list | rejected — the OUTCOME of the verify
+  verify_verdict: approved  # approved | punch-list | rejected — the OUTCOME of the verify
                                    #   cycle, stamped by `just advance-cycle` when the spec leaves
                                    #   verify (same three verdicts Prompt 4 already returns).
                                    #   Recorded in front-matter, not just prose, so "verify never
                                    #   rejects anything" stops being a hunch and becomes a number.
-  verify_rounds: []                # every verify outcome, oldest first, appended by
+  verify_rounds: [approved]  # every verify outcome, oldest first, appended by
                                    #   `just advance-cycle` each time the spec leaves verify.
                                    #   verify_verdict keeps only the LAST one, so a spec sent
                                    #   back and then approved read as "approved": irradiance's
@@ -88,10 +88,20 @@ cost:
       duration_minutes: 47
       recorded_at: 2026-11-28
       notes: "Build in a side session started by the PROJ-006 orchestrator. A FLOOR measured just before the final commit over transcript bf11e18e-c2f6-4e4b-9ee0-d47bc9ea2619.jsonl (131 unique message.ids, all claude-opus-5-5, no subagents): input 269 + cache-creation 440,409 (all 1-hour) + cache-read 43,868,672 + output 160,944. The commit, push and CI wait come after; re-measure at ship."
+    - cycle: verify
+      handoff: HANDOFF-213
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 22710169
+      estimated_usd: 15.53
+      duration_minutes: 59
+      recorded_at: 2026-11-28
+      notes: "Verify in a side session started by the PROJ-006 orchestrator. A FLOOR measured just before the commit over transcript 2180f04f-c3e0-4e75-86ae-23ce4c1454d3.jsonl (99 unique message.ids, all claude-opus-5-5, no subagents): input 197 + cache-creation 272,990 (all 1-hour) + cache-read 22,372,342 + output 64,640, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The commit, PR and CI wait come after."
   totals:
-    tokens_total: 62375229
-    estimated_usd: 45.17
-    session_count: 2
+    tokens_total: 85085398
+    estimated_usd: 60.70
+    session_count: 3
 ---
 
 # SPEC-100: The per-plane warp on the developed colour output and the developed mix
