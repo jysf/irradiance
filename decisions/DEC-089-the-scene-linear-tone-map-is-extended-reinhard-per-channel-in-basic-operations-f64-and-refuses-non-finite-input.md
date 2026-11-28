@@ -48,12 +48,16 @@ tags:
    options: &ToneMapOptions)` writes display-linear `f32` in `[0, 1]` into a caller-owned
    `dst` (`DEC-016`). `ToneMapOptions` is `#[non_exhaustive]` with a `Default`, following
    `DEC-058`'s shape. It holds `curve: ToneMapCurve` (a `#[non_exhaustive]` enum, so a later
-   curve is additive), `exposure: f64` and `white_point: f64`. The enum is `ToneMapCurve`, not
+   curve is additive), `exposure: f64` and `white_point: Option<f64>`. `white_point` means
+   "the exposed input level that maps to 1.0" for every curve. `None` (the default) takes
+   the curve's own default, `ToneMapCurve::default_white_point()`, so switching the curve
+   switches the default. The enum is `ToneMapCurve`, not
    `ToneCurve`, because `DEC-025` already calls the sRGB OETF "the tone curve".
 
 2. **Refusal order, and nothing written on refusal.** The checks run in this order:
    - exposure: `InvalidToneMapExposure { exposure }`;
-   - white point: `InvalidToneMapWhitePoint { white_point }`;
+   - white point, only when `Some(w)`: `InvalidToneMapWhitePoint { white_point: w }`
+     (`None` is never refused);
    - length: the existing `OutputBufferWrongLength { expected: src.len(), actual: dst.len() }`;
    - input: `NonFiniteToneMapInput { index }` for the lowest index holding NaN or ±inf.
 
@@ -77,7 +81,9 @@ tags:
      inclusive, published as `TONE_MAP_PARAM_MIN` and `TONE_MAP_PARAM_MAX`. Within that
      range `w·w` neither underflows nor overflows, and `f32::MAX · 2²⁴` stays finite in `f64`,
      so no intermediate is infinite or NaN.
-   - The defaults are `exposure = 1.0` and `white_point = 4.0`, two stops above diffuse white.
+   - The defaults are `exposure = 1.0` and `white_point = None`. Extended Reinhard's own
+     default white point is 4.0, two stops above diffuse white; Hable's will be 11.2, its
+     published value (SPEC-103).
      The paper's default `L_white`, the scene maximum, is a reduction over the image (`DEC-002`
      names reductions as a determinism hazard), so it is not used.
    - There is no auto-exposure, for the same reason: the paper's log-average key (Eq. 1) is a
@@ -160,7 +166,11 @@ that were 1 ulp apart.
     judgement, accepted by the app's author (open question 1).
 - **Option E: a fuzz target.** Rejected as in item 7: the sweep is exhaustive over the
   structure of the input, while a fuzzer would only sample it.
-- **Option F (chosen):** items 1–7.
+- **Option F: a separate Hable-only white field, or `white_point: f64` with one default.**
+  - Why rejected: the app sets the white point per image under both curves, and asked for one
+    field. A plain `f64` default of 4.0 would hand Hable a white point of 4.0 whenever a
+    caller switched curve without setting it.
+- **Option G (chosen):** items 1–8.
 
 ## Consequences
 
@@ -202,13 +212,17 @@ Answered by the film-look app's author on 2026-11-28 (planning only; their app i
 2. **An in-place form:** not wanted.
 3. **The `[2⁻²⁴, 2²⁴]` ranges and a linear exposure multiplier:** accepted.
 
-Still open, for SPEC-103:
+4. **Hable's linear white `W`:** exposed, through the shared `white_point` field with a
+   per-curve default (4.0 Reinhard, 11.2 Hable) and the same range. Inputs at or above it map
+   to 1.0, as for Reinhard. Fixing `W` at 11.2 was the author's least preferred option, so
+   `white_point` became `Option<f64>` in SPEC-101, before release, rather than an `f64` whose
+   default could not follow the curve.
 
-4. **Hable's linear white `W`** (11.2 in Hable's published version): exposed as an option, or
-   fixed and documented at its value? The author asked for one or the other, explicitly
-   recorded. If it is exposed, SPEC-103 decides whether it reuses `white_point` or gets its
-   own field; until then `white_point` is validated under every curve, so the refusal rule
-   does not depend on the curve.
+For SPEC-103, from the same answer:
+
+5. **Hable's built-in exposure bias of 2.0** (the published Uncharted 2 version multiplies
+   the input by it): left out, so `exposure` is the only multiplier. If SPEC-103 finds a
+   reason to keep it, it is stated in the documented formula and operation order.
 
 ## References
 
