@@ -55,7 +55,7 @@ handback:
   estimated_usd: 5.58              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
   duration_minutes: 35
   branch: verify/spec-107-perf-bench
-  pr: null
+  pr: 388
   completed_at: 2026-11-28         # YYYY-MM-DD
   notes: "Verify in a side session started by the PROJ-006 orchestrator. A FLOOR measured just before the handback commit over transcript 36797786-22b7-4368-a011-8c683a984c29.jsonl (41 unique message.ids, all claude-opus-5-5, no subagents): input 82 + cache-creation 150,774 (all 1-hour) + cache-read 6,636,851 + output 30,275, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The commit, PR and CI wait come after."
   synced_at: 2026-11-28
@@ -140,7 +140,7 @@ If you cannot complete the task:
 
 ### Execution notes
 
-- **Branch / PR:** `verify/spec-107-perf-bench`, against `feat/spec-107-perf-bench` (PR 387).
+- **Branch / PR:** `verify/spec-107-perf-bench`, PR 388 (https://github.com/jysf/irradiance/pull/388), against `feat/spec-107-perf-bench` (PR 387).
 - **Completed at:** 2026-11-28.
 - **For `verify`:** ✅ APPROVED. The harness behaves as the spec and DEC-091 say. The one gap was test coverage, and five tests on this branch close it.
 - **All acceptance criteria met?** Yes, each checked independently:
