@@ -342,3 +342,118 @@ fn a_timed_run_that_differs_from_the_warm_up_is_found() {
     assert_eq!(first_run_mismatch(7, &[7, 7, 7]), None);
     assert_eq!(first_run_mismatch(7, &[7, 8, 9]), Some((2, 8)));
 }
+
+// Added at verify: each one kills a hand mutant of the module that the
+// fourteen above let through (SPEC-107 verify, HANDOFF-216).
+
+#[test]
+fn child_args_are_positional_and_exact() {
+    // Distinct runs and threads, so a swap shows.
+    assert_eq!(
+        parse_args(&args(&[
+            "--child",
+            "LEICA-Q3-PB/leica_q3_01.dng",
+            "colour_u16_threaded",
+            "5",
+            "8"
+        ])),
+        Ok(Command::Child(ChildArgs {
+            body: "LEICA-Q3-PB/leica_q3_01.dng".to_owned(),
+            entry: "colour_u16_threaded".to_owned(),
+            runs: 5,
+            threads: 8,
+        }))
+    );
+    for bad in [
+        &["--child", "body", "entry", "5"][..],
+        &["--child", "body", "entry", "5", "8", "extra"],
+        &["--child", "body", "entry", "0", "8"],
+        &["--child", "body", "entry", "5", "0"],
+    ] {
+        assert!(parse_args(&args(bad)).is_err(), "{bad:?}");
+    }
+}
+
+#[test]
+fn each_flag_value_reaches_its_own_field() {
+    let Ok(Command::Run(o)) = parse_args(&args(&[
+        "--runs",
+        "3",
+        "--threads",
+        "2",
+        "--out",
+        "/tmp/out.toml",
+        "--baseline",
+        "/tmp/base.toml",
+        "--body",
+        "Q3",
+        "--entry",
+        "mix",
+    ])) else {
+        panic!("a valid flag list is a run");
+    };
+    assert_eq!((o.runs, o.threads), (3, 2));
+    assert_eq!(o.out, std::path::PathBuf::from("/tmp/out.toml"));
+    assert_eq!(
+        o.baseline,
+        BaselineChoice::Path(std::path::PathBuf::from("/tmp/base.toml"))
+    );
+    assert_eq!(o.body.as_deref(), Some("Q3"));
+    assert_eq!(o.entry.as_deref(), Some("mix"));
+}
+
+#[test]
+fn partners_compare_only_on_the_same_body() {
+    // Each body agrees with itself; the bodies differ from each other, as
+    // they do in every sweep.
+    let run = vec![
+        record("LEICA-Q2/L1000750.DNG", "colour_u16", None, 10),
+        record("LEICA-Q2/L1000750.DNG", "colour_u16_threaded", None, 10),
+        record("LEICA-Q3-PB/leica_q3_01.dng", "colour_u16", None, 20),
+        record(
+            "LEICA-Q3-PB/leica_q3_01.dng",
+            "colour_u16_threaded",
+            None,
+            20,
+        ),
+    ];
+    assert_eq!(partner_mismatches(&run), Vec::<Mismatch>::new());
+}
+
+#[test]
+fn delta_is_peak_minus_load_and_ratios_are_run_over_baseline() {
+    // The probe's Q3 colour row: 1,060,208,640 − 213,057,536.
+    let base = record("LEICA-Q3-PB/leica_q3_01.dng", "colour_u16", None, 1);
+    assert_eq!(base.delta_bytes(), Some(847_151_104));
+    // The unpack row's delta can be negative; it stays signed.
+    let mut unpack = base.clone();
+    unpack.peak_rss_bytes = Some(213_000_000);
+    assert_eq!(unpack.delta_bytes(), Some(-57_536));
+    unpack.load_peak_rss_bytes = None;
+    assert_eq!(unpack.delta_bytes(), None);
+
+    // Twice as slow at three quarters of the peak: the two ratios differ, so
+    // a swapped or inverted one shows.
+    let mut run = base.clone();
+    run.best_ns = base.best_ns.map(|t| t * 2);
+    run.peak_rss_bytes = base.peak_rss_bytes.map(|p| p / 4 * 3);
+    assert_eq!(
+        versus_baseline(&run, &[base]),
+        Versus::Same {
+            best_ratio: Some(2.0),
+            peak_ratio: Some(0.75),
+        }
+    );
+}
+
+#[test]
+fn child_line_rejects_a_foreign_prefix_and_a_short_digest() {
+    let good = "perf-bench-child entry=develop best_ns=1 median_ns=2 \
+digest=00000000000000ab dst_bytes=3 scratch_bytes=0";
+    assert!(parse_child_line(good).is_ok());
+    let short = good.replace("digest=00000000000000ab", "digest=ab");
+    let err = parse_child_line(&short).expect_err("a short digest must not parse");
+    assert!(err.contains("digest"), "{err}");
+    let foreign = good.replace("perf-bench-child", "perf-bench");
+    assert!(parse_child_line(&foreign).is_err());
+}
