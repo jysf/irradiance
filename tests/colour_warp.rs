@@ -773,7 +773,7 @@ fn ac8_threads_give_the_same_bytes() {
                 let sensor = sensor_with(&src, Some(&list), variant, orientation);
                 let one = four(&sensor, &src, 1).unwrap();
                 assert!(one[0] == one[2] && one[1] == one[3], "threaded at 1");
-                for threads in [2, 3, 8] {
+                for threads in [2, 3, 4, 5, 7, 8, 13, 64] {
                     let got = four(&sensor, &src, threads).unwrap();
                     assert!(
                         got[2] == one[0] && got[3] == one[1],

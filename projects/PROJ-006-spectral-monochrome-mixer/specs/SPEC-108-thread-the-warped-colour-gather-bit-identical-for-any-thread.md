@@ -6,19 +6,19 @@
 task:
   id: SPEC-108
   type: story                      # epic | story | task | bug | chore
-  cycle: build  # frame | design | build | verify | ship
+  cycle: ship  # frame | design | build | verify | ship
   blocked: false
   priority: medium                 # critical | high | medium | low
   complexity: M                    # XS | S | M | L | XL | XXL — the EXPECTED size, set at design
                                    #   (XL/XXL almost certainly means it's a stage, not a spec)
   complexity_actual: null          # stamped at ship: what it ACTUALLY took, same scale.
                                    #   Expected-vs-actual drift is what `just calibration` reads.
-  verify_verdict: null             # approved | punch-list | rejected — the OUTCOME of the verify
+  verify_verdict: approved  # approved | punch-list | rejected — the OUTCOME of the verify
                                    #   cycle, stamped by `just advance-cycle` when the spec leaves
                                    #   verify (same three verdicts Prompt 4 already returns).
                                    #   Recorded in front-matter, not just prose, so "verify never
                                    #   rejects anything" stops being a hunch and becomes a number.
-  verify_rounds: []                # every verify outcome, oldest first, appended by
+  verify_rounds: [approved]  # every verify outcome, oldest first, appended by
                                    #   `just advance-cycle` each time the spec leaves verify.
                                    #   verify_verdict keeps only the LAST one, so a spec sent
                                    #   back and then approved read as "approved": irradiance's
@@ -78,10 +78,30 @@ cost:
       duration_minutes: 12
       recorded_at: 2026-11-29
       notes: "Design in a side session started by the PROJ-006 orchestrator: reading, a throwaway prototype of DEC-092 timed with just perf-bench on the Q2, Q3 and SL3 (T = 1 to 33) plus a warp-reach probe, DEC-092, this design, HANDOFF-217 and the build prompt. A FLOOR measured just before the commit over transcript 49041079-bd30-445a-a1f6-1fc4a3c0c4e2.jsonl (64 unique message.ids, all claude-opus-5-5, no subagents): input 127 + cache-creation 211,801 (all 1-hour) + cache-read 11,879,029 + output 53,968, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Duration is the transcript's first-to-last timestamp at measurement. The PR and CI watch that follow are not counted; the ship re-sums the whole transcript."
+    - cycle: build
+      handoff: HANDOFF-217
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 10201076
+      estimated_usd: 7.78
+      duration_minutes: 34
+      recorded_at: 2026-11-29
+      notes: "A FLOOR measured before the commit and the PR over transcript be221e7e-c968-4cd6-a46c-23e5a7fabb7c.jsonl (57 unique message.ids, all claude-opus-5-5, no subagents): input 122 + cache-creation 175,621 (all 1-hour) + cache-read 9,984,276 + output 41,057, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Duration is the transcript's first-to-last timestamp. The PR and CI watch are not counted."
+    - cycle: verify
+      handoff: HANDOFF-218
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 15181545
+      estimated_usd: 10.50
+      duration_minutes: 105
+      recorded_at: 2026-11-29
+      notes: "Verify in a side session started by the PROJ-006 orchestrator. A FLOOR measured before the handback commit over transcript 78b4cd9b-1385-414c-8e30-f9d831bc4612.jsonl (86 unique message.ids, claude-opus-5-5, no subagents): input 171 + cache-creation 182,055 (all 1-hour) + cache-read 14,950,999 + output 48,320, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The duration includes a machine crash and reboot mid-run. The commit, PR and CI wait come after."
   totals:
-    tokens_total: 0
-    estimated_usd: 0
-    session_count: 0
+    tokens_total: 37527546
+    estimated_usd: 27.69
+    session_count: 3
 ---
 
 # SPEC-108: Thread the warped colour gather, bit-identical for any thread count

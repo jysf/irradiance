@@ -1191,8 +1191,23 @@ fn for_each_out_pixel(
     orientation: u32,
     out_width: u32,
     out_height: u32,
+    visit: impl FnMut(u32, u32),
+) {
+    for_each_out_pixel_in_rows(orientation, out_width, 0..out_height, visit);
+}
+
+/// [`for_each_out_pixel`] over output rows `rows` only (`SPEC-108`,
+/// `DEC-092`): the same tiles, starting at `rows.start` and clipped to
+/// `rows.end`, so one band of a threaded gather keeps the transposed walk's
+/// cache behaviour. Over `0..out_height` it is [`for_each_out_pixel`].
+#[inline]
+fn for_each_out_pixel_in_rows(
+    orientation: u32,
+    out_width: u32,
+    rows: core::ops::Range<u32>,
     mut visit: impl FnMut(u32, u32),
 ) {
+    let out_height = rows.end;
     let (tile_w, tile_h) = if (5..=8).contains(&orientation) {
         (ORIENT_TILE, ORIENT_TILE)
     } else {
@@ -1202,7 +1217,7 @@ fn for_each_out_pixel(
     // (`resolve_geometry`), but `max(1)` keeps this total.
     let step_x = usize::try_from(tile_w.max(1)).unwrap_or(usize::MAX);
     let step_y = usize::try_from(tile_h.max(1)).unwrap_or(usize::MAX);
-    for tile_y in (0..out_height).step_by(step_y) {
+    for tile_y in rows.step_by(step_y) {
         let end_y = tile_y.saturating_add(tile_h).min(out_height);
         for tile_x in (0..out_width).step_by(step_x) {
             let end_x = tile_x.saturating_add(tile_w).min(out_width);
@@ -1225,30 +1240,38 @@ pub(crate) fn for_each_cropped_active_pixel(
     geometry: &Geometry,
     out_width: u32,
     out_height: u32,
+    visit: impl FnMut(usize, u32, u32),
+) {
+    for_each_cropped_active_pixel_in_rows(geometry, out_width, 0..out_height, visit);
+}
+
+/// [`for_each_cropped_active_pixel`] over output rows `rows` only, in
+/// [`for_each_out_pixel_in_rows`]' order (`SPEC-108`, `DEC-092`): one band of
+/// the threaded warped gather. `out_index` is still the whole output's sample
+/// group index, and each pixel's `ActiveArea` position is the same map.
+pub(crate) fn for_each_cropped_active_pixel_in_rows(
+    geometry: &Geometry,
+    out_width: u32,
+    rows: core::ops::Range<u32>,
     mut visit: impl FnMut(usize, u32, u32),
 ) {
-    for_each_out_pixel(
-        geometry.orientation,
-        out_width,
-        out_height,
-        |out_x, out_y| {
-            let (crop_x, crop_y) = crop_source_coords(
-                geometry.orientation,
-                out_x,
-                out_y,
-                geometry.crop_width,
-                geometry.crop_height,
-            );
-            let active_x = geometry.crop_origin_x.saturating_add(crop_x);
-            let active_y = geometry.crop_origin_y.saturating_add(crop_y);
-            let out_index = u64::from(out_y)
-                .checked_mul(u64::from(out_width))
-                .and_then(|v| v.checked_add(u64::from(out_x)))
-                .and_then(|v| usize::try_from(v).ok())
-                .unwrap_or(usize::MAX);
-            visit(out_index, active_x, active_y);
-        },
-    );
+    for_each_out_pixel_in_rows(geometry.orientation, out_width, rows, |out_x, out_y| {
+        let (crop_x, crop_y) = crop_source_coords(
+            geometry.orientation,
+            out_x,
+            out_y,
+            geometry.crop_width,
+            geometry.crop_height,
+        );
+        let active_x = geometry.crop_origin_x.saturating_add(crop_x);
+        let active_y = geometry.crop_origin_y.saturating_add(crop_y);
+        let out_index = u64::from(out_y)
+            .checked_mul(u64::from(out_width))
+            .and_then(|v| v.checked_add(u64::from(out_x)))
+            .and_then(|v| usize::try_from(v).ok())
+            .unwrap_or(usize::MAX);
+        visit(out_index, active_x, active_y);
+    });
 }
 
 /// The crop+orient+normalize pass — the fast, no-warp path: reads directly
@@ -2420,6 +2443,77 @@ mod tests {
             row_interleave_factor: None,
             column_interleave_factor: None,
             malformed_tags: vec![],
+        }
+    }
+
+    /// `SPEC-108` verify (`DEC-092` item 2): one band of the threaded warped
+    /// gather walks exactly its own output rows. For every orientation, frames
+    /// smaller and larger than `ORIENT_TILE` (so a band edge falls inside a
+    /// tile), and band splits that do and do not divide the height (T = 1, 2,
+    /// 3, 7, 13, the height and more than the height, as `run_row_bands` cuts
+    /// them), each band visits every pixel of its rows once and nothing
+    /// outside them, and each pixel's `(out_index, active_x, active_y)` is the
+    /// whole walk's. The output tests cannot see a band that also walks rows
+    /// outside its range (its stores are dropped), only its time.
+    #[test]
+    fn a_row_range_walk_visits_exactly_its_rows_with_the_whole_walks_map() {
+        use std::collections::HashMap;
+        for (crop_w, crop_h) in [(1u32, 1u32), (5, 3), (64, 64), (130, 70), (65, 129)] {
+            for orientation in 1u32..=8 {
+                let mut sensor = base_sensor();
+                sensor.width = crop_w + 3;
+                sensor.height = crop_h + 2;
+                sensor.active_area = Some(ActiveArea {
+                    top: 1,
+                    left: 2,
+                    bottom: crop_h + 2,
+                    right: crop_w + 3,
+                });
+                sensor.orientation = Some(orientation);
+                let geometry = resolve_geometry(&sensor).unwrap();
+                let (ow, oh) =
+                    oriented_dimensions(orientation, geometry.crop_width, geometry.crop_height);
+                let mut whole = HashMap::new();
+                for_each_cropped_active_pixel(&geometry, ow, oh, |out, x, y| {
+                    assert!(
+                        whole.insert(out, (x, y)).is_none(),
+                        "the whole walk repeats {out}"
+                    );
+                });
+                let pixels = usize::try_from(ow * oh).unwrap();
+                assert_eq!(whole.len(), pixels);
+                for threads in [1u32, 2, 3, 7, 13, oh, oh + 5] {
+                    let bands = threads.clamp(1, oh);
+                    let mut seen = 0usize;
+                    for i in 0..bands {
+                        let (y0, y1) = (oh * i / bands, oh * (i + 1) / bands);
+                        let mut band = HashMap::new();
+                        for_each_out_pixel_in_rows(orientation, ow, y0..y1, |x, y| {
+                            assert!(
+                                x < ow && (y0..y1).contains(&y),
+                                "{x},{y} outside {y0}..{y1}"
+                            );
+                        });
+                        for_each_cropped_active_pixel_in_rows(
+                            &geometry,
+                            ow,
+                            y0..y1,
+                            |out, x, y| {
+                                assert_eq!(whole.get(&out), Some(&(x, y)), "pixel {out}");
+                                assert!(band.insert(out, ()).is_none(), "band repeats {out}");
+                            },
+                        );
+                        let expected = usize::try_from((y1 - y0) * ow).unwrap();
+                        assert_eq!(
+                            band.len(),
+                            expected,
+                            "orientation {orientation}, {crop_w}x{crop_h}, band {y0}..{y1}"
+                        );
+                        seen += band.len();
+                    }
+                    assert_eq!(seen, pixels, "orientation {orientation}, {threads} bands");
+                }
+            }
         }
     }
 

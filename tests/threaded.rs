@@ -381,10 +381,13 @@ fn threaded_errors_match_the_single_thread_errors() {
     assert_eq!(format!("{single:?}"), format!("{threaded:?}"));
 }
 
-/// `SPEC-100` AC8 (`DEC-088` item 2): with a mandatory per-plane
-/// `WarpRectilinear` (N = 3, sets that differ) the threaded colour entries run
-/// the single-thread warped body, so every thread count gives its bytes, on
-/// every Bayer phase and orientation of the odd-top geometry.
+/// `SPEC-100` AC8 (`DEC-088` item 2) and `SPEC-108` AC2 (`DEC-092`): with a
+/// mandatory per-plane `WarpRectilinear` (N = 3, sets that differ) the threaded
+/// colour entries band the warped body in two phases (the camera buffer over
+/// `ActiveArea` row bands with the CA halo, then the gather over output row
+/// bands), and every thread count gives the single-thread bytes, on every Bayer
+/// phase and orientation of the odd-top geometry. 64 is above both the output
+/// and the `ActiveArea` height, so some bands would be empty.
 #[test]
 fn threaded_colour_develop_with_a_mandatory_warp_equals_single_threaded() {
     // `WarpRectilinear` (id 1), mandatory, N = 3: red, green, blue radial sets.
@@ -420,7 +423,7 @@ fn threaded_colour_develop_with_a_mandatory_warp_equals_single_threaded() {
             let want = single_colour(&s, &mosaic);
             assert_ne!(want, single_colour(&plain, &mosaic), "the warp is applied");
             let want_f32 = single_f32(&s, &mosaic);
-            for threads in [1, 2, 3, 8] {
+            for threads in [1, 2, 3, 4, 5, 7, 8, 13, 64] {
                 assert_eq!(
                     threaded_colour(&s, &mosaic, threads),
                     want,

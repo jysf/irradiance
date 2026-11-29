@@ -90,6 +90,14 @@ the patch lane files fixes here (`[Unreleased] → Fixed`), and a release spec
 
 ### Changed
 
+- **The threaded colour develop now threads a mandatory warp** (SPEC-108,
+  STAGE-041, PROJ-006, DEC-092). `develop_color_into_threaded` and
+  `develop_color_f32_into_threaded` with two or more threads no longer fall back
+  to one thread when the first `WarpRectilinear` is mandatory: they fill the
+  camera buffer over `ActiveArea` row bands, then gather the warped output over
+  output row bands, every orientation included. The output is unchanged, byte
+  for byte, at every thread count.
+
 - **The developed outputs apply the per-plane `WarpRectilinear`** (SPEC-100,
   STAGE-034, PROJ-006, DEC-088, amending DEC-084 items 1, 3, 6 and 7 and
   DEC-087 item 6, replacing DEC-086 item 6). The Leica Q2, Q3 and SL3 now

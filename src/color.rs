@@ -176,8 +176,8 @@
 //! See `docs/provenance-ledger.md`.
 
 use crate::demosaic::{
-    check_supported_bayer, develop_color_fused, develop_rows_banded, develop_rows_banded_in,
-    is_supported_bayer, run_row_bands,
+    band_count, check_supported_bayer, develop_color_fused, develop_rows_banded,
+    develop_rows_banded_in, is_supported_bayer, run_row_bands,
 };
 use crate::develop::{
     black_pattern_dims, normalize_range, oriented_dimensions, output_coords_from_crop,
@@ -389,8 +389,9 @@ pub fn to_srgb_linear_into(
 /// crop and orientation of `to_srgb_linear_into(warp_planes(ca(demosaic_into(
 /// n))))`. It takes no options: `warp_alpha` is 1 and the framing is the
 /// `DefaultCrop`. That path holds an `ActiveArea`-sized camera-RGB buffer
-/// (`3·A` samples) besides the green plane, and its threaded forms run it on
-/// one thread.
+/// (`3·A` samples) besides the green plane, and its threaded forms band it in
+/// two phases over that buffer (`SPEC-108`, `DEC-092`), every orientation
+/// included, with the same bytes.
 ///
 /// The per-channel level-normalize happens on the **mosaic, before demosaic**:
 /// black-subtract is per CFA colour and does not commute with interpolation, so
@@ -461,6 +462,20 @@ pub fn to_srgb_linear_into(
 ///
 /// Never panics.
 pub fn develop_color_into(sensor: &Sensor, src: &[u16], dst: &mut [u16]) -> Result<(), Error> {
+    develop_color_into_with_threads(sensor, src, dst, 1).map(|_| ())
+}
+
+/// [`develop_color_into`]'s body with a thread count for the warped body
+/// (`SPEC-108`, `DEC-092`), so the threaded entry runs the very same checks in
+/// the very same order on the calling thread. `threads` reaches only
+/// [`develop_color_warped`]; the unwarped body ignores it. Returns the warped
+/// body's band counts ([`develop_color_warped`]), `None` on any other path.
+fn develop_color_into_with_threads(
+    sensor: &Sensor,
+    src: &[u16],
+    dst: &mut [u16],
+    threads: usize,
+) -> Result<Option<(usize, usize)>, Error> {
     check_colour_required_processing(sensor)?;
     let (expected_src, output) = check_color_buffers(sensor, src.len(), dst.len())?;
     // The black pattern and the `GainMap`s resolve before any allocation or
@@ -483,6 +498,7 @@ pub fn develop_color_into(sensor: &Sensor, src: &[u16], dst: &mut [u16]) -> Resu
                 &coefficients,
                 dst,
                 store_u16,
+                threads,
             )
         });
     }
@@ -497,6 +513,7 @@ pub fn develop_color_into(sensor: &Sensor, src: &[u16], dst: &mut [u16]) -> Resu
             store_u16,
         )
     })
+    .map(|()| None)
 }
 
 /// Develop a raw **Bayer mosaic** (`width·height` `u16` samples) to interleaved
@@ -552,6 +569,17 @@ pub fn develop_color_into(sensor: &Sensor, src: &[u16], dst: &mut [u16]) -> Resu
 ///
 /// Never panics.
 pub fn develop_color_f32_into(sensor: &Sensor, src: &[u16], dst: &mut [f32]) -> Result<(), Error> {
+    develop_color_f32_into_with_threads(sensor, src, dst, 1).map(|_| ())
+}
+
+/// [`develop_color_f32_into`]'s body with a thread count for the warped body,
+/// as [`develop_color_into_with_threads`] (`SPEC-108`, `DEC-092`).
+fn develop_color_f32_into_with_threads(
+    sensor: &Sensor,
+    src: &[u16],
+    dst: &mut [f32],
+    threads: usize,
+) -> Result<Option<(usize, usize)>, Error> {
     check_colour_required_processing(sensor)?;
     let (expected_src, output) = check_color_buffers(sensor, src.len(), dst.len())?;
     // As in `develop_color_into`: resolve the black pattern and the
@@ -571,6 +599,7 @@ pub fn develop_color_f32_into(sensor: &Sensor, src: &[u16], dst: &mut [f32]) -> 
                 &coefficients,
                 dst,
                 store_f32_quantised,
+                threads,
             )
         });
     }
@@ -585,6 +614,7 @@ pub fn develop_color_f32_into(sensor: &Sensor, src: &[u16], dst: &mut [f32]) -> 
             store_f32_quantised,
         )
     })
+    .map(|()| None)
 }
 
 /// The colour develop's body for one resolved normalizer, shared by every
@@ -1762,9 +1792,10 @@ struct ColourWarp {
 }
 
 /// Whether the colour develop applies `sensor`'s warp (`DEC-088` item 2): its
-/// first `WarpRectilinear` is mandatory. The threaded forms ask this to fall
-/// back to the single-thread body; a list they cannot read answers `false`,
-/// and the banded path's own checks then refuse it exactly as the
+/// first `WarpRectilinear` is mandatory. The threaded forms ask this to route
+/// the sensor to the banded warped body (`SPEC-108`, `DEC-092`) through the
+/// single-thread entry's own checks; a list they cannot read answers `false`,
+/// and the unwarped banded path's own checks then refuse it exactly as the
 /// single-thread entry does.
 fn colour_warp_applies(sensor: &Sensor) -> bool {
     sensor.opcode_list_3.as_deref().is_some_and(|bytes| {
@@ -1837,6 +1868,15 @@ fn resolve_colour_warp(sensor: &Sensor) -> Result<Option<ColourWarp>, Error> {
 /// arithmetic of [`crate::warp::apply_warp_into`]; an identity `W` copies),
 /// and `store` (the matrix, the entry's own quantisation). So each pixel is
 /// the matrix of the warped CA-corrected camera triple, DNG's stage order.
+///
+/// With `threads >= 2` both halves are banded (`SPEC-108`, `DEC-092`):
+/// [`fill_camera_banded`] fills the same buffer over `ActiveArea` row bands,
+/// then, once it has joined, [`gather_warped_banded`] runs the same per-pixel
+/// gather over output row bands reading the buffer read-only. Every sample is
+/// the single-thread one, so the output does not depend on `threads`. Returns
+/// the two band counts, `(min(threads, A_h), min(threads, out_h))`, or `None`
+/// for the single-thread body (`threads <= 1`), which is unchanged.
+#[allow(clippy::too_many_arguments)]
 fn develop_color_warped<T, S, N>(
     sensor: &Sensor,
     expected_src: usize,
@@ -1845,10 +1885,12 @@ fn develop_color_warped<T, S, N>(
     coefficients: &[[f64; 3]; 3],
     dst: &mut [T],
     store: S,
-) -> Result<(), Error>
+    threads: usize,
+) -> Result<Option<(usize, usize)>, Error>
 where
-    S: Fn(&mut [T; 3], &[[f64; 3]; 3], [u16; 3]),
-    N: Fn(u32, u32) -> u16,
+    T: Send,
+    S: Fn(&mut [T; 3], &[[f64; 3]; 3], [u16; 3]) + Sync,
+    N: Fn(u32, u32) -> u16 + Sync,
 {
     let geometry = resolve_geometry(sensor)?;
     let (aw, ah) = (geometry.active_width, geometry.active_height);
@@ -1861,6 +1903,29 @@ where
             actual: dst.len(),
         })?;
     let mut camera = vec![0u16; samples];
+    let (out_width, out_height) = crate::develop::oriented_dimensions(
+        geometry.orientation,
+        geometry.crop_width,
+        geometry.crop_height,
+    );
+    let warp = &colour_warp.warp;
+    if threads >= 2 {
+        let to_usize = |v: u32| usize::try_from(v).unwrap_or(usize::MAX);
+        let bands = (
+            band_count(to_usize(ah), threads),
+            band_count(to_usize(out_height), threads),
+        );
+        fill_camera_banded(
+            sensor,
+            &geometry,
+            normalize,
+            colour_warp.shift.as_ref(),
+            &mut camera,
+            threads,
+        )?;
+        gather_warped_banded(&geometry, &camera, warp, coefficients, dst, &store, threads)?;
+        return Ok(Some(bands));
+    }
     {
         // The green plane lives only while the traversal runs.
         let mut green = vec![0u16; expected_src];
@@ -1895,12 +1960,6 @@ where
         }
     }
 
-    let (out_width, out_height) = crate::develop::oriented_dimensions(
-        geometry.orientation,
-        geometry.crop_width,
-        geometry.crop_height,
-    );
-    let warp = &colour_warp.warp;
     let identity = crate::warp::is_identity(warp);
     let aw_usize = usize::try_from(aw).unwrap_or(0);
     let read = |x: u32, y: u32, c: usize| -> u16 {
@@ -1930,7 +1989,153 @@ where
             store(group, coefficients, triple);
         }
     });
-    result
+    result.map(|()| None)
+}
+
+/// Phase 1 of the threaded warped colour develop (`SPEC-108`, `DEC-092` item
+/// 1): fill the `ActiveArea`-sized interleaved camera buffer over
+/// `min(threads, A_h)` disjoint bands of whole `ActiveArea` rows. Band
+/// `a0..a1` is sensor rows `top + a0..top + a1`, developed through
+/// [`develop_rows_banded`] (whose pixels equal the whole plane's, `DEC-044`);
+/// with the CA step it develops `H` more rows each side, clamped to the plane,
+/// through its own [`CaDelay`] that keeps only the band's rows, the rows form
+/// of [`srgb_linear_plane_rows_shifted`] (`DEC-087` item 4). Each pixel is
+/// written at its `ActiveArea` slot less the band's first, in the band's own
+/// slice. So the buffer equals the single-thread body's, sample for sample.
+fn fill_camera_banded<N>(
+    sensor: &Sensor,
+    geometry: &Geometry,
+    normalize: &N,
+    shift: Option<&ChromaticShift>,
+    camera: &mut [u16],
+    threads: usize,
+) -> Result<(), Error>
+where
+    N: Fn(u32, u32) -> u16 + Sync,
+{
+    let to_usize = |v: u32| usize::try_from(v).unwrap_or(usize::MAX);
+    let top = to_usize(geometry.active_top);
+    let active_width = to_usize(geometry.active_width);
+    let height = to_usize(sensor.height);
+    let row_len = active_width.saturating_mul(3);
+    let rows = to_usize(geometry.active_height);
+    run_row_bands(camera, row_len, rows, threads, |a0, a1, band| {
+        let (s0, s1) = (top.saturating_add(a0), top.saturating_add(a1));
+        // The band's first pixel, as an `ActiveArea` index: `band` starts there.
+        let first = a0.saturating_mul(active_width);
+        let mut slots = ActiveWindow::new(sensor.width, geometry);
+        let mut put = |pixel: usize, rgb: [u16; 3]| {
+            let Some(at) = slots
+                .slot_of(pixel)
+                .and_then(|i| i.checked_sub(first))
+                .and_then(|i| i.checked_mul(3))
+            else {
+                return;
+            };
+            if let Some(cell) = at.checked_add(3).and_then(|end| band.get_mut(at..end)) {
+                cell.copy_from_slice(&rgb);
+            }
+        };
+        match shift {
+            None => develop_rows_banded(sensor, (s0, s1), normalize, |pixel, r, g, b| {
+                put(pixel, [r, g, b]);
+            }),
+            Some(shift) => {
+                let halo = shift.halo();
+                let developed = (
+                    s0.saturating_sub(halo),
+                    core::cmp::min(s1.saturating_add(halo), height),
+                );
+                let mut ring = vec![0u16; ca_ring_len(halo, sensor.width)];
+                let mut delay = CaDelay::new(shift, sensor.width, s0..s1, &mut ring);
+                develop_rows_banded(sensor, developed, normalize, |pixel, r, g, b| {
+                    delay.push(pixel, [r, g, b], &mut put);
+                })?;
+                delay.flush(&mut put);
+                Ok(())
+            }
+        }
+    })
+}
+
+/// Phase 2 of the threaded warped colour develop (`SPEC-108`, `DEC-092` item
+/// 2): after phase 1 has joined, the gather over `min(threads, out_h)`
+/// disjoint bands of whole output rows, each visited in
+/// [`crate::develop::for_each_cropped_active_pixel_in_rows`]' tiles (so
+/// orientations 5 to 8 keep the single-thread walk's cache behaviour), reading
+/// the camera buffer read-only. Each pixel is computed exactly as
+/// [`develop_color_warped`]'s single-thread gather computes it: its
+/// `ActiveArea` position, the identity copy or [`crate::warp::warp_sample3`],
+/// and `store`, into the band's own slice of `dst`.
+fn gather_warped_banded<T, S>(
+    geometry: &Geometry,
+    camera: &[u16],
+    warp: &crate::opcode::WarpRect,
+    coefficients: &[[f64; 3]; 3],
+    dst: &mut [T],
+    store: &S,
+    threads: usize,
+) -> Result<(), Error>
+where
+    T: Send,
+    S: Fn(&mut [T; 3], &[[f64; 3]; 3], [u16; 3]) + Sync,
+{
+    let (aw, ah) = (geometry.active_width, geometry.active_height);
+    let (out_width, out_height) = crate::develop::oriented_dimensions(
+        geometry.orientation,
+        geometry.crop_width,
+        geometry.crop_height,
+    );
+    let identity = crate::warp::is_identity(warp);
+    let aw_usize = usize::try_from(aw).unwrap_or(0);
+    let read = |x: u32, y: u32, c: usize| -> u16 {
+        let index = usize::try_from(y)
+            .ok()
+            .and_then(|y| y.checked_mul(aw_usize))
+            .and_then(|v| v.checked_add(usize::try_from(x).ok()?))
+            .and_then(|v| v.checked_mul(3))
+            .and_then(|v| v.checked_add(c));
+        index.and_then(|i| camera.get(i)).copied().unwrap_or(0)
+    };
+    let to_usize = |v: u32| usize::try_from(v).unwrap_or(usize::MAX);
+    let row_len = to_usize(out_width);
+    let (groups, _remainder) = dst.as_chunks_mut::<3>();
+    run_row_bands(
+        groups,
+        row_len,
+        to_usize(out_height),
+        threads,
+        |oy0, oy1, band| {
+            let (Ok(start), Ok(end)) = (u32::try_from(oy0), u32::try_from(oy1)) else {
+                return Ok(());
+            };
+            // The band's first sample group, as a whole-output index.
+            let first = oy0.saturating_mul(row_len);
+            let mut result = Ok(());
+            crate::develop::for_each_cropped_active_pixel_in_rows(
+                geometry,
+                out_width,
+                start..end,
+                |out, x, y| {
+                    let triple = if identity {
+                        [read(x, y, 0), read(x, y, 1), read(x, y, 2)]
+                    } else {
+                        match crate::warp::warp_sample3(warp, aw, ah, x, y, read) {
+                            Ok(triple) => triple,
+                            Err(e) => {
+                                result = Err(e);
+                                return;
+                            }
+                        }
+                    };
+                    if let Some(group) = out.checked_sub(first).and_then(|i| band.get_mut(i)) {
+                        store(group, coefficients, triple);
+                    }
+                },
+            );
+            result
+        },
+    )
 }
 
 /// The sink-side delay ring of the CA step (`SPEC-099`, `DEC-087` item 4): the
@@ -2217,9 +2422,14 @@ fn check_plane_buffers(
 /// - **Orientations 5–8 (the 90° rotations) fall back to [`develop_color_into`]**:
 ///   an output row band there is fed by source *columns* spanning every source
 ///   row, so no contiguous source band feeds it. Correct, just not parallel.
-/// - **A mandatory first `WarpRectilinear` falls back to
-///   [`develop_color_into`]** too (`SPEC-100`, `DEC-088` item 2): its warped
-///   body runs on one thread, so the bytes are the same by construction.
+/// - **A mandatory first `WarpRectilinear` is threaded over two banded phases**
+///   (`SPEC-108`, `DEC-092`), every orientation 1 to 8 included: after
+///   [`develop_color_into`]'s own checks, on the calling thread, the
+///   `ActiveArea` camera buffer is filled over disjoint `ActiveArea` row bands
+///   (the CA step's rows form with its halo when it runs), then the warped
+///   gather runs over disjoint output row bands reading that buffer read-only.
+///   Every output sample is the same function of the same buffer, so the bytes
+///   are the single-thread warped body's (`SPEC-100`, `DEC-088` item 2).
 ///
 /// Every pixel is computed by the same kernel, from the same neighbours, with
 /// the same `f64` matrix, in the same order — there is no cross-thread
@@ -2245,19 +2455,35 @@ pub fn develop_color_into_threaded(
     dst: &mut [u16],
     threads: usize,
 ) -> Result<(), Error> {
+    develop_color_into_threaded_bands(sensor, src, dst, threads).map(|_| ())
+}
+
+/// [`develop_color_into_threaded`]'s body. Returns the warped body's band
+/// counts (`SPEC-108` AC1: [`develop_color_warped`]), `None` on every other
+/// path, so a unit test can see that a warped sensor really is banded.
+fn develop_color_into_threaded_bands(
+    sensor: &Sensor,
+    src: &[u16],
+    dst: &mut [u16],
+    threads: usize,
+) -> Result<Option<(usize, usize)>, Error> {
     // Its own door, so its own check (`SPEC-054`): the banded path below never
     // passes through `develop_color_into`.
     check_colour_required_processing(sensor)?;
-    // A warp the colour develop applies runs the single-thread body
-    // (`SPEC-100`, `DEC-088` item 2), as orientations 5 to 8 do (`DEC-044`).
-    if threads <= 1 || colour_warp_applies(sensor) {
-        return develop_color_into(sensor, src, dst);
+    if threads <= 1 {
+        return develop_color_into(sensor, src, dst).map(|()| None);
+    }
+    // A warp the colour develop applies runs the warped body in two banded
+    // phases (`SPEC-108`, `DEC-092`), after the single-thread entry's own
+    // checks, in its order.
+    if colour_warp_applies(sensor) {
+        return develop_color_into_with_threads(sensor, src, dst, threads);
     }
     let Some(plan) = colour_band_plan(sensor, src.len(), dst.len(), threads) else {
-        return develop_color_into(sensor, src, dst);
+        return develop_color_into(sensor, src, dst).map(|()| None);
     };
     // The single-thread sink's arithmetic, the same function (`develop_color_into`).
-    develop_color_bands(sensor, src, dst, threads, &plan, store_u16)
+    develop_color_bands(sensor, src, dst, threads, &plan, store_u16).map(|()| None)
 }
 
 /// [`develop_color_f32_into`] with opt-in output-row-band parallelism
@@ -2266,8 +2492,10 @@ pub fn develop_color_into_threaded(
 ///
 /// Same banding as [`develop_color_into_threaded`]: `threads <= 1` is a straight
 /// call to [`develop_color_f32_into`]; orientations 1–4 are threaded over
-/// disjoint output row bands; the 90° rotations (5–8) and a mandatory first
-/// `WarpRectilinear` (`SPEC-100`) fall back to [`develop_color_f32_into`].
+/// disjoint output row bands; the 90° rotations (5–8) fall back to
+/// [`develop_color_f32_into`]; a mandatory first `WarpRectilinear` is threaded
+/// over the two banded phases (`SPEC-108`, `DEC-092`), every orientation
+/// included.
 ///
 /// # Errors
 ///
@@ -2282,20 +2510,33 @@ pub fn develop_color_f32_into_threaded(
     dst: &mut [f32],
     threads: usize,
 ) -> Result<(), Error> {
+    develop_color_f32_into_threaded_bands(sensor, src, dst, threads).map(|_| ())
+}
+
+/// [`develop_color_f32_into_threaded`]'s body, returning the warped body's band
+/// counts as [`develop_color_into_threaded_bands`] does (`SPEC-108` AC1).
+fn develop_color_f32_into_threaded_bands(
+    sensor: &Sensor,
+    src: &[u16],
+    dst: &mut [f32],
+    threads: usize,
+) -> Result<Option<(usize, usize)>, Error> {
     // Its own door, so its own check (`SPEC-054`), as in
     // `develop_color_into_threaded`.
     check_colour_required_processing(sensor)?;
-    // A warp the colour develop applies runs the single-thread body
-    // (`SPEC-100`, `DEC-088` item 2), as orientations 5 to 8 do (`DEC-044`).
-    if threads <= 1 || colour_warp_applies(sensor) {
-        return develop_color_f32_into(sensor, src, dst);
+    if threads <= 1 {
+        return develop_color_f32_into(sensor, src, dst).map(|()| None);
+    }
+    // As in `develop_color_into_threaded` (`SPEC-108`, `DEC-092`).
+    if colour_warp_applies(sensor) {
+        return develop_color_f32_into_with_threads(sensor, src, dst, threads);
     }
     let Some(plan) = colour_band_plan(sensor, src.len(), dst.len(), threads) else {
-        return develop_color_f32_into(sensor, src, dst);
+        return develop_color_f32_into(sensor, src, dst).map(|()| None);
     };
     // The single-thread sink's quantise-then-divide, the same function
     // (`develop_color_f32_into`).
-    develop_color_bands(sensor, src, dst, threads, &plan, store_f32_quantised)
+    develop_color_bands(sensor, src, dst, threads, &plan, store_f32_quantised).map(|()| None)
 }
 
 /// The colour path's required-processing check (`SPEC-054`, `DEC-049`): it
@@ -5459,6 +5700,84 @@ mod tests {
         (0..24u32 * 20)
             .map(|i| u16::try_from((i * 7919 + 1234) % 50000 + 3000).unwrap())
             .collect()
+    }
+
+    /// SPEC-108 AC1 (`DEC-092`): with a mandatory warp, the threaded colour
+    /// entries take the banded warped path, phase 1 over `min(T, A_h)` bands
+    /// and phase 2 over `min(T, out_h)`, for every orientation 1 to 8, with the CA step (`N = 3`, sets that differ)
+    /// and without it (`N = 1`), and give the single-thread bytes. The
+    /// fallback (the single-thread body under a warp) reports `None` and fails
+    /// here, which the output-equality tests cannot see, so a fallback kept for
+    /// one orientation or for one phase-1 branch fails too (verify). `T = 22`
+    /// sits between the `ActiveArea` height (20) and the 90° rotations'
+    /// output height (24); `usize::MAX` is clamped to the rows.
+    #[test]
+    fn threaded_warped_colour_takes_the_banded_path() {
+        let src = ca_src();
+        // The third case is a red set that pulls red up to 40 % toward the
+        // centre, so its reads stay inside the frame, on a two-column
+        // `ActiveArea`, so the half-diagonal `m` is close to the half-height and
+        // the bound `H = ⌈B⌉ + 1` close to the rows a pixel really reads. A
+        // band that develops `H − 2` rows each side then reads rows that never
+        // arrived (verify). On the full-width fixtures the reach is two rows or
+        // more under `H`, so a short halo is invisible there. `H − 1` is still
+        // enough whenever `B` is not a whole number, by the bound's own `+ 1`.
+        let strong_red = [0.6, -0.04, -0.05, 0.01];
+        let narrow = crate::ifd::ActiveArea {
+            top: 0,
+            left: 10,
+            bottom: 20,
+            right: 12,
+        };
+        let cases = [
+            (ca_warp_list(&[CA_RED, CA_GREEN, CA_BLUE]), None),
+            (ca_warp_list(&[CA_GREEN]), None),
+            (ca_warp_list(&[strong_red, CA_GREEN, CA_BLUE]), Some(narrow)),
+        ];
+        for ((list, active_area), orientation) in cases
+            .iter()
+            .flat_map(|case| (1u32..=8).map(move |o| (case, o)))
+        {
+            let mut sensor = ca_sensor(list.clone());
+            sensor.active_area = *active_area;
+            sensor.orientation = Some(orientation);
+            let (ow, oh) = crate::develop::output_dimensions(&sensor).unwrap();
+            let n = usize::try_from(ow * oh * 3).unwrap();
+            let mut want = vec![0u16; n];
+            develop_color_into(&sensor, &src, &mut want).unwrap();
+            let mut want_f32 = vec![0f32; n];
+            develop_color_f32_into(&sensor, &src, &mut want_f32).unwrap();
+            for threads in [2usize, 4, 7, 22, usize::MAX] {
+                let bands = Some((threads.min(20), threads.min(usize::try_from(oh).unwrap())));
+                let mut got = vec![0xA5A5u16; n];
+                assert_eq!(
+                    develop_color_into_threaded_bands(&sensor, &src, &mut got, threads).unwrap(),
+                    bands,
+                    "orientation {orientation}, {threads} threads"
+                );
+                assert!(got == want, "orientation {orientation}, {threads} threads");
+                let mut got_f32 = vec![-1f32; n];
+                assert_eq!(
+                    develop_color_f32_into_threaded_bands(&sensor, &src, &mut got_f32, threads)
+                        .unwrap(),
+                    bands,
+                    "orientation {orientation}, {threads} threads (f32)"
+                );
+                assert!(
+                    got_f32
+                        .iter()
+                        .map(|v| v.to_bits())
+                        .eq(want_f32.iter().map(|v| v.to_bits())),
+                    "orientation {orientation}, {threads} threads (f32)"
+                );
+            }
+            // One thread is the single-thread entry, not the banded body.
+            let mut one = vec![0u16; n];
+            assert_eq!(
+                develop_color_into_threaded_bands(&sensor, &src, &mut one, 1).unwrap(),
+                None
+            );
+        }
     }
 
     /// Rule-clause map, DEC-087 item 2: a plane whose set equals green's is
