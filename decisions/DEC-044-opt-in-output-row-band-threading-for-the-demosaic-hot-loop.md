@@ -97,6 +97,10 @@ near-equal contiguous bands.
     rolling cache. **Fall back to single-thread** for these (correct, just not
     parallel). Record it as a known limit; a later spec can add a transposed
     output-band gather if the portrait case proves worth it.
+    *Amended by `DEC-092` (the SPEC-108 ship, 2026-11-29):* this fallback no longer
+    applies to the warped colour body (`DEC-088` item 2), which threads orientations 5
+    to 8 through a gather over its shared camera buffer. The unwarped colour develop
+    still falls back.
 
 ## Memory: no new persistent buffer
 
