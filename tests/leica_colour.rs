@@ -852,7 +852,7 @@ fn ac7_the_opcode_files_develop() {
         develop_color_into(&sensor, &src, &mut colour)
             .unwrap_or_else(|e| panic!("{path}: develop_color_into: {e}"));
         check("develop_color_into", fnv1a(&colour), developed.colour);
-        for threads in [2, 3, 8] {
+        for threads in [2, 3, 4, 5, 7, 8, 13, 16] {
             let mut t = vec![0xA5A5u16; n];
             develop_color_into_threaded(&sensor, &src, &mut t, threads)
                 .unwrap_or_else(|e| panic!("{path}: threaded: {e}"));
@@ -877,7 +877,7 @@ fn ac7_the_opcode_files_develop() {
             fnv1a_f32(&colour_f32),
             developed.colour_f32,
         );
-        for threads in [2, 3, 8] {
+        for threads in [2, 3, 4, 5, 7, 8, 13, 16] {
             let mut t = vec![-1.0f32; n];
             develop_color_f32_into_threaded(&sensor, &src, &mut t, threads)
                 .unwrap_or_else(|e| panic!("{path}: f32 threaded: {e}"));

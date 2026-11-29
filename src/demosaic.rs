@@ -720,7 +720,7 @@ where
     T: Send,
     F: Fn(usize, usize, &mut [T]) -> Result<(), Error> + Sync,
 {
-    let bands = core::cmp::max(core::cmp::min(threads, rows), 1);
+    let bands = band_count(rows, threads);
     let mut queue = Vec::with_capacity(bands);
     let mut rest = dst;
     for i in 0..bands {
@@ -770,6 +770,12 @@ where
         Some((_, e)) => Err(e),
         None => Ok(()),
     }
+}
+
+/// The bands [`run_row_bands`] splits `rows` rows into for `threads`:
+/// `min(threads, rows)`, at least one.
+pub(crate) fn band_count(rows: usize, threads: usize) -> usize {
+    core::cmp::max(core::cmp::min(threads, rows), 1)
 }
 
 /// Row `⌊rows · i / bands⌋` — the start of band `i` (and the end of band

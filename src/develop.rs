@@ -1191,8 +1191,23 @@ fn for_each_out_pixel(
     orientation: u32,
     out_width: u32,
     out_height: u32,
+    visit: impl FnMut(u32, u32),
+) {
+    for_each_out_pixel_in_rows(orientation, out_width, 0..out_height, visit);
+}
+
+/// [`for_each_out_pixel`] over output rows `rows` only (`SPEC-108`,
+/// `DEC-092`): the same tiles, starting at `rows.start` and clipped to
+/// `rows.end`, so one band of a threaded gather keeps the transposed walk's
+/// cache behaviour. Over `0..out_height` it is [`for_each_out_pixel`].
+#[inline]
+fn for_each_out_pixel_in_rows(
+    orientation: u32,
+    out_width: u32,
+    rows: core::ops::Range<u32>,
     mut visit: impl FnMut(u32, u32),
 ) {
+    let out_height = rows.end;
     let (tile_w, tile_h) = if (5..=8).contains(&orientation) {
         (ORIENT_TILE, ORIENT_TILE)
     } else {
@@ -1202,7 +1217,7 @@ fn for_each_out_pixel(
     // (`resolve_geometry`), but `max(1)` keeps this total.
     let step_x = usize::try_from(tile_w.max(1)).unwrap_or(usize::MAX);
     let step_y = usize::try_from(tile_h.max(1)).unwrap_or(usize::MAX);
-    for tile_y in (0..out_height).step_by(step_y) {
+    for tile_y in rows.step_by(step_y) {
         let end_y = tile_y.saturating_add(tile_h).min(out_height);
         for tile_x in (0..out_width).step_by(step_x) {
             let end_x = tile_x.saturating_add(tile_w).min(out_width);
@@ -1225,30 +1240,38 @@ pub(crate) fn for_each_cropped_active_pixel(
     geometry: &Geometry,
     out_width: u32,
     out_height: u32,
+    visit: impl FnMut(usize, u32, u32),
+) {
+    for_each_cropped_active_pixel_in_rows(geometry, out_width, 0..out_height, visit);
+}
+
+/// [`for_each_cropped_active_pixel`] over output rows `rows` only, in
+/// [`for_each_out_pixel_in_rows`]' order (`SPEC-108`, `DEC-092`): one band of
+/// the threaded warped gather. `out_index` is still the whole output's sample
+/// group index, and each pixel's `ActiveArea` position is the same map.
+pub(crate) fn for_each_cropped_active_pixel_in_rows(
+    geometry: &Geometry,
+    out_width: u32,
+    rows: core::ops::Range<u32>,
     mut visit: impl FnMut(usize, u32, u32),
 ) {
-    for_each_out_pixel(
-        geometry.orientation,
-        out_width,
-        out_height,
-        |out_x, out_y| {
-            let (crop_x, crop_y) = crop_source_coords(
-                geometry.orientation,
-                out_x,
-                out_y,
-                geometry.crop_width,
-                geometry.crop_height,
-            );
-            let active_x = geometry.crop_origin_x.saturating_add(crop_x);
-            let active_y = geometry.crop_origin_y.saturating_add(crop_y);
-            let out_index = u64::from(out_y)
-                .checked_mul(u64::from(out_width))
-                .and_then(|v| v.checked_add(u64::from(out_x)))
-                .and_then(|v| usize::try_from(v).ok())
-                .unwrap_or(usize::MAX);
-            visit(out_index, active_x, active_y);
-        },
-    );
+    for_each_out_pixel_in_rows(geometry.orientation, out_width, rows, |out_x, out_y| {
+        let (crop_x, crop_y) = crop_source_coords(
+            geometry.orientation,
+            out_x,
+            out_y,
+            geometry.crop_width,
+            geometry.crop_height,
+        );
+        let active_x = geometry.crop_origin_x.saturating_add(crop_x);
+        let active_y = geometry.crop_origin_y.saturating_add(crop_y);
+        let out_index = u64::from(out_y)
+            .checked_mul(u64::from(out_width))
+            .and_then(|v| v.checked_add(u64::from(out_x)))
+            .and_then(|v| usize::try_from(v).ok())
+            .unwrap_or(usize::MAX);
+        visit(out_index, active_x, active_y);
+    });
 }
 
 /// The crop+orient+normalize pass — the fast, no-warp path: reads directly
