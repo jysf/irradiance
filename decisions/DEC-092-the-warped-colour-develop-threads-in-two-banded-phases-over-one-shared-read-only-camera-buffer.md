@@ -21,7 +21,7 @@ repo:
 created_at: 2026-11-29
 supersedes: null
 superseded_by: null
-status: proposed                   # proposed at the SPEC-108 design; accepted at its ship
+status: accepted                   # at the SPEC-108 ship, 2026-11-29 (verify HANDOFF-218 approved it); jysf accepts by merging the ship PR
 deciders: [claude, jysf]
 
 affected_scope:
@@ -89,6 +89,15 @@ the warped body only. The unwarped colour develop still falls back for orientati
   band, freed before phase 2. Together they are about one green plane plus `threads` halos
   and rings. That is the single-thread body's green plane, partitioned, so the peak stays
   within a few MB of it (measured: +8.6 MB on the Q3 at 8 threads).
+- **The CA halo `H`.** Phase 1's halo is `H = ⌈B⌉ + 1` rows each side, the CA step's own
+  ring bound. A bilinear CA read lies at most `⌊B⌋ + 1` rows away, so `H − 1` rows give the
+  same bytes unless `B` is an exact integer, where the extra row is read with weight 0. The
+  verify's `H − 1` mutant therefore survives and is equivalent by construction, not a test
+  gap; `H − 2` is killed by a narrow two-column strong-CA fixture (recorded at the SPEC-108
+  ship from HANDOFF-218).
+- **Band edges** are `⌊rows · i / bands⌋` computed in `u128`, with
+  `bands = max(min(threads, rows), 1)` (`band_count`, shared with `run_row_bands`), so a
+  thread count above the row count gives one-row bands and `usize::MAX` is safe.
 
 **The ring that follows (SPEC-100 FU-3).** The next STAGE-041 spec replaces the full camera
 buffer with a ring. It must keep this decision's thread-count invariance and speed-up.
@@ -97,6 +106,8 @@ every camera row, so a ring cannot feed it. The ring spec therefore bands by `Ac
 rows: each band holds its own ring, develops its own camera rows and gathers its own warped
 rows, and scatters into `dst` through per-output-row segments, which are disjoint. That is
 a different phase 2 from this one, but the same invariance argument, and the same tests.
+Its bands need the same CA halo, so it carries the verify's narrow two-column strong-CA
+fixture (HANDOFF-218), the one that kills a halo two rows short.
 
 The design probe measured what that ring costs. `W`'s vertical reach, `max |sy − y|` over
 the `ActiveArea` (every 8th column), is 291 rows on the Q3, 257 on the Q2 and 24 on the
@@ -170,10 +181,16 @@ shape, `just perf-bench` at T = 8):
   time and peak targets hold against the SPEC-107 baseline.
 - Revisit if a body's T = 8 speed-up falls below 5× on this machine, or if the ring spec
   finds it cannot keep the invariance.
+- **Measured at the verify** (HANDOFF-218, `just perf-bench` on `58d711f`, M4 Pro, best of
+  5, T = 8, exit 0 against the baseline): Q2 478.0 and 482.6 ms (0.14× and 0.15×), Q3 608.1
+  and 602.1 ms (0.14×), SL3 629.3 and 620.1 ms (0.15× and 0.14×), every peak 1.01× its
+  baseline. Every other row within 1.05× time and 1.01× peak. An independent main-versus-PR
+  sweep over 16 DNGs at T = 1 to 64 matched all 400 lines.
 
 ## Amends
 
-Recorded at the SPEC-108 ship, as amendment lines in the earlier records:
+Recorded at the SPEC-108 ship (2026-11-29), as amendment lines in the earlier records
+(written there in italics):
 
 - `DEC-088` item 2, last bullet: with an applied warp the threaded forms run this
   decision's two banded phases, not the single-thread body. The bytes stay the same.

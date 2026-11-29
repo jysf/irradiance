@@ -87,6 +87,10 @@ independent of `warp_alpha`.
      corrected; this is recorded, not fixed.
    - **The threaded forms** produce the same bytes: with an applied warp they run the
      single-thread body, as orientations 5 to 8 already do (`DEC-044`).
+     *Amended by `DEC-092` (the SPEC-108 ship, 2026-11-29):* with an applied warp and
+     `threads >= 2` the threaded forms run `DEC-092`'s two banded phases over the shared,
+     read-only camera buffer, every orientation included, not the single-thread body. The
+     bytes stay the same.
 
 3. **The developed mix** (`DevelopOptions::mono_mix`). `DEC-084` rule 1 stays, with its
    two inputs named: the mixed plane is `mono_mix_plane_into`'s, which is CA-corrected

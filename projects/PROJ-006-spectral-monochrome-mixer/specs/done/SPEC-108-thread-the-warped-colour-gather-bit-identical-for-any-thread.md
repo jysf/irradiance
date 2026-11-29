@@ -11,7 +11,7 @@ task:
   priority: medium                 # critical | high | medium | low
   complexity: M                    # XS | S | M | L | XL | XXL — the EXPECTED size, set at design
                                    #   (XL/XXL almost certainly means it's a stage, not a spec)
-  complexity_actual: null          # stamped at ship: what it ACTUALLY took, same scale.
+  complexity_actual: M             # stamped at ship: what it ACTUALLY took, same scale.
                                    #   Expected-vs-actual drift is what `just calibration` reads.
   verify_verdict: approved  # approved | punch-list | rejected — the OUTCOME of the verify
                                    #   cycle, stamped by `just advance-cycle` when the spec leaves
@@ -73,35 +73,45 @@ cost:
       agent: claude-opus-5-5
       interface: other
       basis: transcript
-      tokens_total: 12144925
-      estimated_usd: 9.41
-      duration_minutes: 12
+      tokens_total: 16140603
+      estimated_usd: 11.74
+      duration_minutes: 24
       recorded_at: 2026-11-29
-      notes: "Design in a side session started by the PROJ-006 orchestrator: reading, a throwaway prototype of DEC-092 timed with just perf-bench on the Q2, Q3 and SL3 (T = 1 to 33) plus a warp-reach probe, DEC-092, this design, HANDOFF-217 and the build prompt. A FLOOR measured just before the commit over transcript 49041079-bd30-445a-a1f6-1fc4a3c0c4e2.jsonl (64 unique message.ids, all claude-opus-5-5, no subagents): input 127 + cache-creation 211,801 (all 1-hour) + cache-read 11,879,029 + output 53,968, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Duration is the transcript's first-to-last timestamp at measurement. The PR and CI watch that follow are not counted; the ship re-sums the whole transcript."
+      notes: "Design in a side session started by the PROJ-006 orchestrator: reading, a throwaway prototype of DEC-092 timed with just perf-bench on the Q2, Q3 and SL3 (T = 1 to 33) plus a warp-reach probe, DEC-092, this design, HANDOFF-217 and the build prompt. A FLOOR measured just before the commit over transcript 49041079-bd30-445a-a1f6-1fc4a3c0c4e2.jsonl (64 unique message.ids, all claude-opus-5-5, no subagents): input 127 + cache-creation 211,801 (all 1-hour) + cache-read 11,879,029 + output 53,968, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Duration is the transcript's first-to-last timestamp at measurement. The PR and CI watch that follow are not counted; the ship re-sums the whole transcript. Re-summed at ship (2026-11-29) over the whole transcript (79 unique message.ids, all claude-opus-5-5, no subagents): input 161 + cache-creation 224,801 (all 1-hour) + cache-read 15,853,242 + output 62,399, priced as above; the floor was 12,144,925 / 9.41 USD and 12 minutes. Duration is the whole transcript's first-to-last timestamp. Counted here, so the STAGE-041 orchestration cost must not count this transcript again."
     - cycle: build
       handoff: HANDOFF-217
       agent: claude-opus-5-5
       interface: other
       basis: transcript
-      tokens_total: 10201076
-      estimated_usd: 7.78
-      duration_minutes: 34
+      tokens_total: 13165134
+      estimated_usd: 9.58
+      duration_minutes: 45
       recorded_at: 2026-11-29
-      notes: "A FLOOR measured before the commit and the PR over transcript be221e7e-c968-4cd6-a46c-23e5a7fabb7c.jsonl (57 unique message.ids, all claude-opus-5-5, no subagents): input 122 + cache-creation 175,621 (all 1-hour) + cache-read 9,984,276 + output 41,057, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Duration is the transcript's first-to-last timestamp. The PR and CI watch are not counted."
+      notes: "A FLOOR measured before the commit and the PR over transcript be221e7e-c968-4cd6-a46c-23e5a7fabb7c.jsonl (57 unique message.ids, all claude-opus-5-5, no subagents): input 122 + cache-creation 175,621 (all 1-hour) + cache-read 9,984,276 + output 41,057, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Duration is the transcript's first-to-last timestamp. The PR and CI watch are not counted. Re-summed at ship (2026-11-29) over the whole transcript (70 unique message.ids, all claude-opus-5-5, no subagents): input 152 + cache-creation 188,492 (all 1-hour) + cache-read 12,927,429 + output 49,061, priced as above; the floor was 10,201,076 / 7.78 USD and 34 minutes. Duration is the whole transcript's first-to-last timestamp."
     - cycle: verify
       handoff: HANDOFF-218
       agent: claude-opus-5-5
       interface: other
       basis: transcript
-      tokens_total: 15181545
-      estimated_usd: 10.50
-      duration_minutes: 105
+      tokens_total: 19164995
+      estimated_usd: 13.05
+      duration_minutes: 116
       recorded_at: 2026-11-29
-      notes: "Verify in a side session started by the PROJ-006 orchestrator. A FLOOR measured before the handback commit over transcript 78b4cd9b-1385-414c-8e30-f9d831bc4612.jsonl (86 unique message.ids, claude-opus-5-5, no subagents): input 171 + cache-creation 182,055 (all 1-hour) + cache-read 14,950,999 + output 48,320, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The duration includes a machine crash and reboot mid-run. The commit, PR and CI wait come after."
+      notes: "Verify in a side session started by the PROJ-006 orchestrator. A FLOOR measured before the handback commit over transcript 78b4cd9b-1385-414c-8e30-f9d831bc4612.jsonl (86 unique message.ids, claude-opus-5-5, no subagents): input 171 + cache-creation 182,055 (all 1-hour) + cache-read 14,950,999 + output 48,320, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The duration includes a machine crash and reboot mid-run. The commit, PR and CI wait come after. Re-summed at ship (2026-11-29) over the whole transcript (101 unique message.ids, all claude-opus-5-5, no subagents): input 205 + cache-creation 201,347 (all 1-hour) + cache-read 18,900,144 + output 63,299, priced as above; the floor was 15,181,545 / 10.50 USD and 105 minutes. The crash (about 19:44 to 19:53 UTC) and the resume are both in this one transcript, one sessionId, and the resume appended to the same file: the first interrupted tool result after it is at 19:53:46. Deduplication by message.id counts each assistant message once (198 assistant lines, 102 ids, one of them a synthetic interruption message with no usage counted), so nothing from before the crash is counted twice. Duration is the whole transcript's first-to-last timestamp, crash included."
+    - cycle: ship
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 3052424
+      estimated_usd: 2.84
+      duration_minutes: 3
+      recorded_at: 2026-11-29
+      notes: "Ship in a side session started by the PROJ-006 orchestrator: re-summing the three earlier transcripts, DEC-092 promoted with the verify's notes and its amendment lines in DEC-088 and DEC-044, reflection, signal, the STAGE-041 backlog and the brief, archive, brag. A FLOOR, measured from transcript ad4fce22-be08-4973-acde-0b612b42ed1c.jsonl (23 unique message.ids, all claude-opus-5-5, no subagents) before the commit, the PR and the CI watch: input 48 + cache-creation 101,139 (all 1-hour) + cache-read 2,936,781 + output 14,456; duration is the first-to-last timestamp at measurement, priced as the design."
   totals:
-    tokens_total: 37527546
-    estimated_usd: 27.69
-    session_count: 3
+    tokens_total: 48470732
+    estimated_usd: 34.37
+    session_count: 4
+shipped_at: 2026-11-29
 ---
 
 # SPEC-108: Thread the warped colour gather, bit-identical for any thread count
@@ -389,22 +399,35 @@ describes the fallback moves:
 *Appended during **ship**. Three questions, short answers.*
 
 1. **What would I do differently next time?**
-   — <answer>
+   — Put a fixture in the design's Failing Tests whose real CA reach sits at the halo
+   bound. The design named "a band that skips its halo rows" as a mutant, and the build
+   killed the no-halo case, but the fixtures' reach sat two or more rows under `H` (the
+   bound uses the half-diagonal, the reach the half-height), so `H − 2` passed until the
+   verify built a narrow two-column strong-CA case. And name the band-walk invariant as a
+   tier-A test: a gather band that visits rows outside its range is invisible in the
+   output and costs only time.
 
 2. **Does any template, constraint, or decision need updating?**
-   — <answer — if yes but not done this session, record it in
-   `/guidance/signals.yaml`: `type: lesson` (with its N-count) for a recurring
-   coding pattern, `type: process-debt` for tooling/process friction. A close
-   then forces the decision. See `docs/signals.md`.>
+   — DEC-092 is promoted to accepted at this ship. It now records the CA halo bound and
+   that the `H − 1` mutant is equivalent by construction (`H = ⌈B⌉ + 1`, a bilinear read
+   lies at most `⌊B⌋ + 1` rows away), the `u128` band edges, the verify's measured numbers,
+   and that the ring spec carries the narrow strong-CA fixture. Its amendment lines are
+   written into DEC-088 item 2 and DEC-044. No template change. Signal
+   `token-estimate-undershoots-corpus-probing-specs` takes this spec as a mild undershoot
+   (about 1.2 times the four-cycle estimate), not the several-fold kind it tracks, so it
+   stays at N=2.
 
 3. **Is there a follow-up spec I should write now before I forget?**
-   — <answer>
+   — No new one. The camera-RGB ring (SPEC-100 FU-3) is the next STAGE-041 line, already
+   rewritten by this design to keep DEC-092's invariance (one ring per `ActiveArea` band,
+   about 260 MB off at T = 8); its spec should carry the verify's narrow strong-CA fixture.
+   No follow-up was filed by the build or the verify.
 
 4. **Where was the worst defect caught?** — one word from a fixed vocabulary so
    the defect-escape distribution is greppable across specs:
    `design` | `build` | `verify` | `ship` | `escaped` (reached prod/runtime) |
    `none` (clean first try).
-   — <one word>
+   — verify
    *(Runtime/operational defects — the escape-prone class — only exist once the
    artifact meets its real host. `escaped` here is a signal to strengthen the
    §12 behavioral pre-flight for that surface.)*
@@ -416,4 +439,8 @@ describes the fallback moves:
    `impact` field is transcribed from, and both halves are already written above
    (## Context is the before, ## Goal is the after): confirm the prediction,
    don't reconstruct it from memory.
-   — <answer | none>
+   — Before, the threaded colour develop fell back to one thread on every body with a
+   mandatory warp, so a Leica Q3 export took 4.3 s at 8 threads (4,273 ms against 4,309 ms
+   single-threaded). Now it runs in two banded phases and takes about 0.61 s at 8 threads
+   (608.1 ms `u16`, 602.1 ms `f32`, 0.14× the baseline) at the same peak memory (1.01×),
+   with the Q2 and SL3 at 0.14× to 0.15× too and every output byte unchanged.
