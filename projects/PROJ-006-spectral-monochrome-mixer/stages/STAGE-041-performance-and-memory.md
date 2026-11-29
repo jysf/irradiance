@@ -103,12 +103,15 @@ maintainer's call. The filter-presets stage does not depend on it.
 
 Format: `- [status] SPEC-ID (cycle) — one-line summary`
 
-- [ ] SPEC-107 (ship) — [M] A benchmark harness: time and peak memory for each colour, warp and mixer entry on the Leica Q2, Q3, SL3 and M11, a Pixel and a monochrome file; `just perf-bench`, local only (the `-PB` files never reach CI); the baseline recorded in this stage (DEC-091)
-- [ ] (not yet written) — [M] The warped colour develop holds a camera-RGB ring instead of a full buffer (SPEC-100 FU-3, about 300 MB less on the Q3), and drops the separate green plane if the design shows it can
-- [ ] (not yet written) — [M] Thread the warped colour gather, bit-identical for any thread count (SPEC-100 FU-4)
-- [ ] (not yet written) — [S] Speed up the sensor-geometry CA step (SPEC-099 FU-8, about 0.3–0.5 s of the Q3's 1.3 s added)
+- [x] SPEC-107 (shipped on 2026-11-29, PR 389; 36.1M / $28.26, est. 70M) — [M] A benchmark harness: time and peak memory for each colour, warp and mixer entry on the Leica Q2, Q3, SL3 and M11, a Pixel and a monochrome file; `just perf-bench`, local only (the `-PB` files never reach CI); the baseline recorded in this stage (DEC-091 accepted; design PR 386, build PR 387, verify PR 388)
+- [ ] (not yet written) — [M] Thread the warped colour gather, bit-identical for any thread count (SPEC-100 FU-4). Baseline: the warped threaded forms fall back (Q3 `colour_u16_threaded` 4,273 ms against 4,309 ms single-thread), while the unwarped M11 and Pixel thread at 7.2x and 6.9x; up to about 3.7 s off the Q3's 4.3 s
+- [ ] (not yet written) — [M] The warped colour develop holds a camera-RGB ring instead of a full buffer (SPEC-100 FU-3), and drops the separate green plane if the design shows it can. Baseline: Q3 `colour_u16` peak 1,062 MB, delta less dst 486 MB (the camera buffer plus the green plane, within 0.4 %); about 360 MB off, about 480 MB with the green plane, and the `f32` form peaks at 1,424 MB
+- [ ] (not yet written) — [S] Speed up the sensor-geometry CA step (SPEC-099 FU-8). Baseline: Q3 `srgb_plane_u16` 2,352 ms and `mix_plane` 2,403 ms against the unwarped M11's 955 ms and 995 ms at the same pixel count; at most about 1.4 s
+- [ ] (candidate, not yet written) — [M] The developed mix's cost (3.4 s on the Q3 against 0.94 s for the mono develop): find where it goes and cut it, output-identical. Baseline: Q3 `developed_mix` 3,418 ms at 577 MB, `develop` 944 ms at 577 MB
 
-**Count:** 0 shipped / 1 active / 3 pending
+**Count:** 1 shipped / 0 active / 4 pending (one a candidate)
+
+*Order set at the SPEC-107 ship (2026-11-29) from `reports/perf/stage-041-baseline.toml`, as the build recommended: the largest time win first, then the largest memory win, then the CA step's bounded gain. The developed-mix line is a candidate until a design shows where its time goes.*
 
 ## Design Notes
 
@@ -119,8 +122,8 @@ Format: `- [status] SPEC-ID (cycle) — one-line summary`
   N, with peak memory from the OS (not an allocator estimate). Record the machine.
 - **Numbers are local.** The `-PB` files never reach CI, so CI cannot gate time or memory.
   Where a spec needs a CI guard, use allocation counts or buffer sizes on synthetic files.
-- **Order by the harness.** The backlog order above is a guess. The harness's baseline
-  decides what is worth doing, and a line it shows to be small can be dropped.
+- **Order by the harness.** The backlog order above was set from the SPEC-107 baseline.
+  A line a later measurement shows to be small can be dropped.
 - SPEC-100 FU-2 (a hostile halo makes each strip develop the whole plane; bounded, no
   panic) is a candidate only if the harness shows it matters on a real file.
 
