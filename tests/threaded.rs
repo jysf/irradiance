@@ -381,14 +381,6 @@ fn threaded_errors_match_the_single_thread_errors() {
     assert_eq!(format!("{single:?}"), format!("{threaded:?}"));
 }
 
-/// `SPEC-100` AC8 (`DEC-088` item 2) and `SPEC-108` AC2 (`DEC-092`): with a
-/// mandatory per-plane `WarpRectilinear` (N = 3, sets that differ) the threaded
-/// colour entries band the warped body in two phases (the camera buffer over
-/// `ActiveArea` row bands with the CA halo, then the gather over output row
-/// bands), and every thread count gives the single-thread bytes, on every Bayer
-/// phase and orientation of the odd-top geometry. 64 is above both the output
-/// and the `ActiveArea` height, so some bands would be empty.
-
 /// 64-bit FNV-1a, continued from `hash` over `bytes` (`tests/determinism.rs`'s
 /// hash; `0xcbf2_9ce4_8422_2325` starts one).
 fn fnv1a_from(mut hash: u64, bytes: impl IntoIterator<Item = u8>) -> u64 {
@@ -409,6 +401,14 @@ const WARPED_MAIN_PINS: [u64; 4] = [
     0x8d11135ccdacbeb5,
 ];
 
+/// `SPEC-100` AC8 (`DEC-088` item 2), `SPEC-108` AC2 and `SPEC-109` AC2
+/// (`DEC-093`): with a mandatory per-plane `WarpRectilinear` (N = 3, sets that
+/// differ) the colour entries run one ring path for every thread count (bands
+/// of crop rows, each streaming the camera rows it reads through its own ring
+/// with the CA halo), and every thread count gives the single-thread bytes,
+/// which are `main`'s before the ring path (`WARPED_MAIN_PINS`), on every Bayer
+/// phase and orientation of the odd-top geometry. 64 is above both the output
+/// and the `ActiveArea` height.
 #[test]
 fn threaded_colour_develop_with_a_mandatory_warp_equals_single_threaded() {
     // `WarpRectilinear` (id 1), mandatory, N = 3: red, green, blue radial sets.

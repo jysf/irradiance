@@ -791,6 +791,10 @@ const AC8_MAIN_PINS: [u64; 12] = [
     0x80420496772eb4fd,
 ];
 
+/// AC8 (`SPEC-108` `DEC-092`; `SPEC-109` `DEC-093`): the warped body is one
+/// ring path for every thread count, bands of crop rows each streaming its own
+/// camera-row ring, so every threaded form gives the single-thread bytes, and
+/// those are `main`'s before the ring path (`AC8_MAIN_PINS`).
 #[test]
 fn ac8_threads_give_the_same_bytes() {
     let src = mosaic();

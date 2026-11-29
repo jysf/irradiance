@@ -654,9 +654,54 @@ pub(crate) fn develop_rows_banded_in<N, Sink>(
     rows: (usize, usize),
     normalize: &N,
     work: &mut [u16],
+    emit: Sink,
+) -> Result<(), Error>
+where
+    N: Fn(u32, u32) -> u16,
+    Sink: FnMut(usize, u16, u16, u16),
+{
+    develop_rows_banded_green_in::<GreenPlane, N, Sink>(sensor, rows, normalize, work, emit)
+}
+
+/// The samples [`develop_rows_banded_ring_in`] reads from `work` for a
+/// `w`-wide plane: the `RING·w` ring and the [`GREEN_RING_ROWS`]`·w` green
+/// ring, whatever the band's height (`SPEC-109`, `DEC-093`).
+pub(crate) fn band_ring_work_len(w: usize) -> usize {
+    RING.saturating_add(GREEN_RING_ROWS).saturating_mul(w)
+}
+
+/// [`develop_rows_banded_in`] with the four-row green ring in place of the
+/// band's green rows (`SPEC-109`, `DEC-093`): `work` holds the `RING·w` ring
+/// and then the [`GREEN_RING_ROWS`]`·w` green ring
+/// ([`band_ring_work_len`]). The kernel reads the same green values in the
+/// same order ([`GreenRing`]), so every emitted pixel is the plane form's, bit
+/// for bit. The warped colour develop's band traversal.
+pub(crate) fn develop_rows_banded_ring_in<N, Sink>(
+    sensor: &Sensor,
+    rows: (usize, usize),
+    normalize: &N,
+    work: &mut [u16],
+    emit: Sink,
+) -> Result<(), Error>
+where
+    N: Fn(u32, u32) -> u16,
+    Sink: FnMut(usize, u16, u16, u16),
+{
+    develop_rows_banded_green_in::<GreenRing, N, Sink>(sensor, rows, normalize, work, emit)
+}
+
+/// The band traversal for green storage `G`: [`develop_rows_banded_in`]
+/// (`G` = [`GreenPlane`]) and [`develop_rows_banded_ring_in`] (`G` =
+/// [`GreenRing`]).
+fn develop_rows_banded_green_in<G, N, Sink>(
+    sensor: &Sensor,
+    rows: (usize, usize),
+    normalize: &N,
+    work: &mut [u16],
     mut emit: Sink,
 ) -> Result<(), Error>
 where
+    G: GreenRows,
     N: Fn(u32, u32) -> u16,
     Sink: FnMut(usize, u16, u16, u16),
 {
@@ -666,8 +711,8 @@ where
     let (lo, hi) = band_extent(h, rows);
     let local_rows = hi.saturating_sub(lo);
 
-    // The ring first, then the band's green rows.
-    let needed = band_work_len(w, h, rows);
+    // The ring first, then the band's green rows (or the green ring).
+    let needed = G::rows(local_rows).saturating_add(RING).saturating_mul(w);
     let actual = work.len();
     let (cache, green) = work
         .get_mut(..needed)
@@ -687,28 +732,28 @@ where
 
     let offset = lo.saturating_mul(w);
     let keep = s0.saturating_mul(w)..s1.saturating_mul(w);
-    develop_color_fused_in(sensor, local_height, green, cache, &local_normalize, || {
-        Ok(move |pixel: usize, r: u16, g: u16, b: u16| {
-            let whole = pixel.saturating_add(offset);
-            if keep.contains(&whole) {
-                emit(whole, r, g, b);
-            }
-        })
-    })
+    develop_color_fused_green_in::<G, _, _, _>(
+        sensor,
+        local_height,
+        green,
+        cache,
+        &local_normalize,
+        || {
+            Ok(move |pixel: usize, r: u16, g: u16, b: u16| {
+                let whole = pixel.saturating_add(offset);
+                if keep.contains(&whole) {
+                    emit(whole, r, g, b);
+                }
+            })
+        },
+    )
 }
 
 /// Split `dst` (`rows` rows of `row_len` items) into `min(threads, rows)`
 /// contiguous, near-equal row bands and run `work(y0, y1, band)` on each, over
-/// `std::thread::scope` (`SPEC-051`, `DEC-044`). Each band is a **disjoint**
-/// `&mut` slice carved with `split_at_mut_checked`, so no two threads can touch
-/// the same item; the band edges are a pure function of `(rows, threads)`.
-///
-/// The bands sit in a shared queue that the spawned threads **and the calling
-/// thread** drain, so a thread the OS refuses to spawn (`Builder::spawn_scoped`
-/// returns an error rather than panicking) only means fewer workers — every band
-/// is still run exactly once, and the output is the same. The first error by
-/// band order is returned (deterministic); a panic inside `work` (none of the
-/// kernels can panic) is re-raised on join rather than swallowed.
+/// [`run_bands`] (`SPEC-051`, `DEC-044`). Each band is a **disjoint** `&mut`
+/// slice carved with `split_at_mut_checked`, so no two threads can touch the
+/// same item; the band edges are a pure function of `(rows, threads)`.
 pub(crate) fn run_row_bands<T, F>(
     dst: &mut [T],
     row_len: usize,
@@ -735,41 +780,58 @@ where
                 actual: remaining,
             });
         };
-        queue.push((i, y0, y1, band));
+        queue.push((y0, y1, band));
         rest = tail;
     }
+    run_bands(queue, |(y0, y1, band)| work(y0, y1, band)).map(|_| ())
+}
 
+/// Run `work` once on each of `payloads` (one per band) over
+/// `std::thread::scope`, and return the results in band order (`SPEC-051`,
+/// `DEC-044`; split out of [`run_row_bands`] by `SPEC-109`, `DEC-093` item 3,
+/// so a band can carry a list of row segments).
+///
+/// The bands sit in a shared queue that `payloads.len() − 1` spawned threads
+/// **and the calling thread** drain, so a thread the OS refuses to spawn
+/// (`Builder::spawn_scoped` returns an error rather than panicking) only means
+/// fewer workers — every band is still run exactly once, and the output is
+/// the same. One band runs on the calling thread alone. The first error by
+/// band order is returned (deterministic); a panic inside `work` (none of the
+/// kernels can panic) is re-raised on join rather than swallowed.
+pub(crate) fn run_bands<P, R, F>(payloads: Vec<P>, work: F) -> Result<Vec<R>, Error>
+where
+    P: Send,
+    R: Send,
+    F: Fn(P) -> Result<R, Error> + Sync,
+{
+    let bands = payloads.len();
+    let queue: Vec<(usize, P)> = payloads.into_iter().enumerate().collect();
     let queue = Mutex::new(queue);
     let next_band = || queue.lock().unwrap_or_else(PoisonError::into_inner).pop();
     let drain = || {
-        let mut errors = Vec::new();
-        while let Some((i, y0, y1, band)) = next_band() {
-            if let Err(e) = work(y0, y1, band) {
-                errors.push((i, e));
-            }
+        let mut results = Vec::new();
+        while let Some((i, payload)) = next_band() {
+            results.push((i, work(payload)));
         }
-        errors
+        results
     };
 
-    let mut errors = std::thread::scope(|scope| {
+    let mut results = std::thread::scope(|scope| {
         let drain = &drain;
         let handles: Vec<_> = (1..bands)
             .filter_map(|_| std::thread::Builder::new().spawn_scoped(scope, drain).ok())
             .collect();
-        let mut errors = drain();
+        let mut results = drain();
         for handle in handles {
             match handle.join() {
-                Ok(more) => errors.extend(more),
+                Ok(more) => results.extend(more),
                 Err(payload) => std::panic::resume_unwind(payload),
             }
         }
-        errors
+        results
     });
-    errors.sort_by_key(|(i, _)| *i);
-    match errors.into_iter().next() {
-        Some((_, e)) => Err(e),
-        None => Ok(()),
-    }
+    results.sort_by_key(|(i, _)| *i);
+    results.into_iter().map(|(_, result)| result).collect()
 }
 
 /// The bands [`run_row_bands`] splits `rows` rows into for `threads`:
@@ -780,7 +842,7 @@ pub(crate) fn band_count(rows: usize, threads: usize) -> usize {
 
 /// Row `⌊rows · i / bands⌋` — the start of band `i` (and the end of band
 /// `i − 1`). Computed in `u128` so it cannot overflow; `bands ≥ 1`.
-fn band_edge(rows: usize, bands: usize, i: usize) -> usize {
+pub(crate) fn band_edge(rows: usize, bands: usize, i: usize) -> usize {
     let edge = (rows as u128)
         .saturating_mul(i as u128)
         .checked_div(bands as u128)
@@ -798,8 +860,11 @@ fn u32_from(v: usize) -> u32 {
 /// The **fused** colour-develop demosaic (`SPEC-049`, `DEC-042`): the same
 /// Hamilton-Adams kernel as [`demosaic_into`], but driven as a single
 /// output-row sweep that normalises each mosaic sample **exactly once** into a
-/// small rolling ring of normalised rows, keeps the finalised green in a
-/// caller-owned `w·h` `green` plane (not in `dst`), and hands each pixel's
+/// small rolling ring of normalised rows, keeps the finalised green in
+/// caller-owned `green` storage (not in `dst`; its indexing a type parameter,
+/// [`GreenRows`]: the `w·h` plane here and for every caller but one, a
+/// four-row ring for the warped colour develop, `SPEC-109`, `DEC-093`), and
+/// hands each pixel's
 /// camera-RGB triple to `emit` rather than writing a `camera_rgb` intermediate.
 /// [`crate::color::develop_color_into`] supplies `normalize` (per-CFA-slot level
 /// normalisation) and an `emit` that applies the colour matrix straight into
@@ -892,6 +957,92 @@ where
     Setup: FnOnce() -> Result<Sink, Error>,
     Sink: FnMut(usize, u16, u16, u16),
 {
+    develop_color_fused_green_in::<GreenPlane, N, Setup, Sink>(
+        sensor, height, green, cache, normalize, setup,
+    )
+}
+
+/// Where the fused kernel keeps its finalised green (`DEC-042`; `SPEC-109`,
+/// `DEC-093`): the index of each green sample in the caller's `green`
+/// storage. The kernel finalises green row `y + 1` before it emits row `y`,
+/// and red/blue for row `y` read green rows `y − 1` to `y + 1` only (the
+/// border path reflects into the same rows), so any storage that keeps those
+/// rows apart gives the same values. Two forms, each a monomorphised copy of
+/// the one kernel: [`GreenPlane`] (`row·w`, every caller's since `SPEC-049`)
+/// and [`GreenRing`] (`(row & 3)·w`, the warped colour develop's).
+pub(crate) trait GreenRows {
+    /// The index of green row `row`'s first sample in a `w`-wide store.
+    fn row_base(row: usize, w: usize) -> Option<usize>;
+    /// The index of the green sample at the in-range `(x, y)` of a
+    /// `width`-wide store (the reflecting border path's read).
+    fn sample_index(width: u32, x: u32, y: u32) -> Option<usize>;
+    /// The rows the store holds for a plane of `height` rows.
+    fn rows(height: usize) -> usize;
+}
+
+/// The `w·h` green plane: row `y` at `y·w` (`DEC-042`), today's code.
+pub(crate) struct GreenPlane;
+
+impl GreenRows for GreenPlane {
+    #[inline(always)]
+    fn row_base(row: usize, w: usize) -> Option<usize> {
+        row.checked_mul(w)
+    }
+
+    #[inline(always)]
+    fn sample_index(width: u32, x: u32, y: u32) -> Option<usize> {
+        plane_index(width, x, y)
+    }
+
+    #[inline(always)]
+    fn rows(height: usize) -> usize {
+        height
+    }
+}
+
+/// The rows [`GreenRing`] holds: four, so the three rows red/blue read and the
+/// row the frontier writes next never share a slot.
+pub(crate) const GREEN_RING_ROWS: usize = 4;
+
+/// `row & GREEN_RING_MASK` is a row's slot in [`GreenRing`].
+const GREEN_RING_MASK: usize = GREEN_RING_ROWS - 1;
+
+/// The four-row green ring (`SPEC-109`, `DEC-093`): row `y` at `(y & 3)·w`.
+pub(crate) struct GreenRing;
+
+impl GreenRows for GreenRing {
+    #[inline(always)]
+    fn row_base(row: usize, w: usize) -> Option<usize> {
+        (row & GREEN_RING_MASK).checked_mul(w)
+    }
+
+    #[inline(always)]
+    fn sample_index(width: u32, x: u32, y: u32) -> Option<usize> {
+        let mask = u32::try_from(GREEN_RING_MASK).unwrap_or(0);
+        plane_index(width, x, y & mask)
+    }
+
+    #[inline(always)]
+    fn rows(_height: usize) -> usize {
+        GREEN_RING_ROWS
+    }
+}
+
+/// [`develop_color_fused_in`] for green storage `G` ([`GreenRows`]).
+fn develop_color_fused_green_in<G, N, Setup, Sink>(
+    sensor: &Sensor,
+    height: u32,
+    green: &mut [u16],
+    cache: &mut [u16],
+    normalize: &N,
+    setup: Setup,
+) -> Result<(), Error>
+where
+    G: GreenRows,
+    N: Fn(u32, u32) -> u16,
+    Setup: FnOnce() -> Result<Sink, Error>,
+    Sink: FnMut(usize, u16, u16, u16),
+{
     let cfa = sensor
         .color_filter
         .as_ref()
@@ -944,7 +1095,7 @@ where
             let g = green_done;
             let gu = u32_from(g);
             let g_interior = g >= 2 && g < row_interior_end;
-            let g_base = g.checked_mul(w);
+            let g_base = G::row_base(g, w);
             for x in 0..w {
                 let xu = u32_from(x);
                 let parity = (
@@ -995,9 +1146,9 @@ where
                 (xu.wrapping_sub(active_left) & 1) == 1,
             );
             let (red, blue) = if y_interior && x >= 2 && x < col_interior_end {
-                cache_rgb_interior(&phase, cache, RING, w, green, (x, y), parity).unwrap_or_else(
-                    || {
-                        fused_interpolate_red_blue(
+                cache_rgb_interior::<G>(&phase, cache, RING, w, green, (x, y), parity)
+                    .unwrap_or_else(|| {
+                        fused_interpolate_red_blue::<G, N>(
                             &phase,
                             normalize,
                             green,
@@ -1006,10 +1157,9 @@ where
                             (xu, yu),
                             (active_top, active_left),
                         )
-                    },
-                )
+                    })
             } else {
-                fused_interpolate_red_blue(
+                fused_interpolate_red_blue::<G, N>(
                     &phase,
                     normalize,
                     green,
@@ -1020,7 +1170,11 @@ where
                 )
             };
             let pixel = y_base.and_then(|b| b.checked_add(x));
-            let gc = pixel.and_then(|p| green.get(p)).copied().unwrap_or(0);
+            let gc = G::row_base(y, w)
+                .and_then(|b| b.checked_add(x))
+                .and_then(|p| green.get(p))
+                .copied()
+                .unwrap_or(0);
             if let Some(p) = pixel {
                 emit(p, red, gc, blue);
             }
@@ -1123,7 +1277,7 @@ fn cache_green_interior(
 /// neighbours in the same order, so the result is bit-identical. The site's own
 /// primary at a red/blue site is its normalised sample. `None` only if an index
 /// escapes a buffer (impossible for an interior pixel); never panics.
-fn cache_rgb_interior(
+fn cache_rgb_interior<G: GreenRows>(
     phase: &BayerPhase,
     cache: &[u16],
     ring: usize,
@@ -1138,7 +1292,7 @@ fn cache_rgb_interior(
         cache_cell(cache, ring, w, row, col).map(i32::from)
     };
     let g_at = |row: usize, col: usize| -> Option<i32> {
-        row.checked_mul(w)?
+        G::row_base(row, w)?
             .checked_add(col)
             .and_then(|i| green.get(i))
             .copied()
@@ -1222,10 +1376,10 @@ fn norm_sample_i32<N: Fn(u32, u32) -> u16>(
 /// green plane, the counterpart of [`green_sample`] (which reads green from the
 /// interleaved `dst`). `0` if the index somehow does not resolve — unreachable
 /// after a reflect into range, but never a panic.
-fn green_plane_sample(green: &[u16], width: u32, height: u32, x: i64, y: i64) -> i32 {
+fn green_plane_sample<G: GreenRows>(green: &[u16], width: u32, height: u32, x: i64, y: i64) -> i32 {
     let rx = reflect(x, width);
     let ry = reflect(y, height);
-    let g = plane_index(width, rx, ry)
+    let g = G::sample_index(width, rx, ry)
         .and_then(|i| green.get(i))
         .copied()
         .unwrap_or(0);
@@ -1276,7 +1430,7 @@ fn fused_green_at_site<N: Fn(u32, u32) -> u16>(
 /// shared [`colour_difference`] / [`diagonal_from_neighbours`] kernels on the
 /// same neighbours in the same order, so the result is bit-identical. The site's
 /// own primary at a red/blue site is its normalised sample.
-fn fused_interpolate_red_blue<N: Fn(u32, u32) -> u16>(
+fn fused_interpolate_red_blue<G: GreenRows, N: Fn(u32, u32) -> u16>(
     phase: &BayerPhase,
     normalize: &N,
     green: &[u16],
@@ -1292,7 +1446,7 @@ fn fused_interpolate_red_blue<N: Fn(u32, u32) -> u16>(
     let here = phase.colour(row_odd, col_odd);
     let xi = i64::from(x);
     let yi = i64::from(y);
-    let gc = green_plane_sample(green, width, height, xi, yi);
+    let gc = green_plane_sample::<G>(green, width, height, xi, yi);
 
     match here {
         Colour::Green => {
@@ -1300,16 +1454,16 @@ fn fused_interpolate_red_blue<N: Fn(u32, u32) -> u16>(
             let val_h = colour_difference(
                 norm_sample_i32(normalize, width, height, xi.saturating_sub(1), yi),
                 norm_sample_i32(normalize, width, height, xi.saturating_add(1), yi),
-                green_plane_sample(green, width, height, xi.saturating_sub(1), yi),
+                green_plane_sample::<G>(green, width, height, xi.saturating_sub(1), yi),
                 gc,
-                green_plane_sample(green, width, height, xi.saturating_add(1), yi),
+                green_plane_sample::<G>(green, width, height, xi.saturating_add(1), yi),
             );
             let val_v = colour_difference(
                 norm_sample_i32(normalize, width, height, xi, yi.saturating_sub(1)),
                 norm_sample_i32(normalize, width, height, xi, yi.saturating_add(1)),
-                green_plane_sample(green, width, height, xi, yi.saturating_sub(1)),
+                green_plane_sample::<G>(green, width, height, xi, yi.saturating_sub(1)),
                 gc,
-                green_plane_sample(green, width, height, xi, yi.saturating_add(1)),
+                green_plane_sample::<G>(green, width, height, xi, yi.saturating_add(1)),
             );
             if horizontal == Colour::Red {
                 (val_h, val_v)
@@ -1319,12 +1473,12 @@ fn fused_interpolate_red_blue<N: Fn(u32, u32) -> u16>(
         }
         Colour::Red => {
             let red = normalize(x, y);
-            let blue = fused_diagonal_directed(normalize, green, width, height, xi, yi, gc);
+            let blue = fused_diagonal_directed::<G, N>(normalize, green, width, height, xi, yi, gc);
             (red, blue)
         }
         Colour::Blue => {
             let blue = normalize(x, y);
-            let red = fused_diagonal_directed(normalize, green, width, height, xi, yi, gc);
+            let red = fused_diagonal_directed::<G, N>(normalize, green, width, height, xi, yi, gc);
             (red, blue)
         }
     }
@@ -1334,7 +1488,7 @@ fn fused_interpolate_red_blue<N: Fn(u32, u32) -> u16>(
 /// normalise-on-read twin of [`diagonal_directed`], reading the four diagonal
 /// normalised samples and their greens from the green plane and calling the
 /// shared [`diagonal_from_neighbours`] kernel, so the result is bit-identical.
-fn fused_diagonal_directed<N: Fn(u32, u32) -> u16>(
+fn fused_diagonal_directed<G: GreenRows, N: Fn(u32, u32) -> u16>(
     normalize: &N,
     green: &[u16],
     width: u32,
@@ -1371,28 +1525,28 @@ fn fused_diagonal_directed<N: Fn(u32, u32) -> u16>(
         xi.saturating_add(1),
         yi.saturating_add(1),
     );
-    let g_nw = green_plane_sample(
+    let g_nw = green_plane_sample::<G>(
         green,
         width,
         height,
         xi.saturating_sub(1),
         yi.saturating_sub(1),
     );
-    let g_ne = green_plane_sample(
+    let g_ne = green_plane_sample::<G>(
         green,
         width,
         height,
         xi.saturating_add(1),
         yi.saturating_sub(1),
     );
-    let g_sw = green_plane_sample(
+    let g_sw = green_plane_sample::<G>(
         green,
         width,
         height,
         xi.saturating_sub(1),
         yi.saturating_add(1),
     );
-    let g_se = green_plane_sample(
+    let g_se = green_plane_sample::<G>(
         green,
         width,
         height,
@@ -2037,5 +2191,127 @@ mod tests {
         assert_eq!(abs_i32(-5), 5);
         assert_eq!(abs_i32(5), 5);
         assert_eq!(abs_i32(i32::MIN), i32::MAX); // saturating, not a panic
+    }
+
+    /// A `width × height` Bayer sensor of CFA `pattern` whose `ActiveArea`
+    /// starts at `(left, top)` (the phase origin, `DEC-040`).
+    fn ring_sensor(width: u32, height: u32, pattern: [u8; 4], origin: (u32, u32)) -> Sensor {
+        use crate::ifd::{ActiveArea, Cfa, Compression};
+        let (left, top) = origin;
+        Sensor {
+            ifd_index: 0,
+            width,
+            height,
+            bits_per_sample: 16,
+            samples_per_pixel: 1,
+            photometric: 32803,
+            compression: Compression::Uncompressed,
+            rows_per_strip: None,
+            strip_offsets: vec![],
+            strip_byte_counts: vec![],
+            tile_width: None,
+            tile_length: None,
+            tile_offsets: vec![],
+            tile_byte_counts: vec![],
+            black_level: None,
+            white_level: None,
+            black_level_repeat_dim: None,
+            active_area: Some(ActiveArea {
+                top,
+                left,
+                bottom: height,
+                right: width,
+            }),
+            masked_areas: vec![],
+            default_crop_origin: None,
+            default_crop_size: None,
+            orientation: None,
+            opcode_lists: [false, false, false],
+            opcode_list_1: None,
+            opcode_list_2: None,
+            opcode_list_3: None,
+            color_filter: Some(Cfa {
+                repeat_dim: [2, 2],
+                pattern: pattern.to_vec(),
+                plane_color: vec![0, 1, 2],
+                layout: 1,
+            }),
+            color_matrix_1: None,
+            color_matrix_2: None,
+            forward_matrix_1: None,
+            forward_matrix_2: None,
+            as_shot_neutral: None,
+            calibration_illuminant_1: None,
+            calibration_illuminant_2: None,
+            camera_calibration_1: None,
+            camera_calibration_2: None,
+            analog_balance: None,
+            camera_calibration_signature: None,
+            profile_calibration_signature: None,
+            black_levels: vec![],
+            black_levels_exact: vec![],
+            white_levels: vec![],
+            dng_version: None,
+            dng_backward_version: None,
+            sample_format: None,
+            linearization_table: None,
+            black_level_delta_h: None,
+            black_level_delta_v: None,
+            sub_tile_block_size: None,
+            row_interleave_factor: None,
+            column_interleave_factor: None,
+            malformed_tags: vec![],
+        }
+    }
+
+    /// SPEC-109 AC2 (`DEC-093`, the green ring): the band traversal with the
+    /// four-row green ring emits the same `(pixel, r, g, b)` sequence as with
+    /// the green rows of the plane, for every Bayer phase, odd and even band
+    /// tops and phase origins, bands at the top and bottom edges (where the
+    /// border path reflects), one-row bands, and the whole plane, on planes of
+    /// one to nineteen rows. A three-row ring fails it (mutant 7).
+    #[test]
+    fn green_ring_traversal_equals_the_plane() {
+        let patterns = [[0, 1, 1, 2], [2, 1, 1, 0], [1, 0, 2, 1], [1, 2, 0, 1]];
+        let normalize = |x: u32, y: u32| -> u16 {
+            let v = x.wrapping_mul(7919) ^ y.wrapping_mul(104_729) ^ (x * y);
+            u16::try_from(v % 60000).unwrap_or(0)
+        };
+        let run = |sensor: &Sensor, rows: (usize, usize), ring: bool| {
+            let w = sensor.width as usize;
+            let h = sensor.height as usize;
+            let mut out = Vec::new();
+            let emit = |pixel: usize, r: u16, g: u16, b: u16| out.push((pixel, r, g, b));
+            if ring {
+                let mut work = vec![0xA5A5u16; band_ring_work_len(w)];
+                develop_rows_banded_ring_in(sensor, rows, &normalize, &mut work, emit).unwrap();
+            } else {
+                let mut work = vec![0xA5A5u16; band_work_len(w, h, rows)];
+                develop_rows_banded_in(sensor, rows, &normalize, &mut work, emit).unwrap();
+            }
+            out
+        };
+        for pattern in patterns {
+            for origin in [(0, 0), (1, 1), (2, 3)] {
+                for height in [1u32, 2, 3, 4, 5, 6, 12, 19] {
+                    let sensor = ring_sensor(13, height, pattern, origin);
+                    let h = height as usize;
+                    let mut bands = vec![(0, h)];
+                    for s0 in 0..h {
+                        for len in [1, 2, 5, 8] {
+                            bands.push((s0, (s0 + len).min(h)));
+                        }
+                    }
+                    for rows in bands {
+                        let plane = run(&sensor, rows, false);
+                        assert_eq!(plane.len(), (rows.1 - rows.0) * 13, "{rows:?}");
+                        assert!(
+                            run(&sensor, rows, true) == plane,
+                            "{pattern:?} origin {origin:?} height {height} rows {rows:?}"
+                        );
+                    }
+                }
+            }
+        }
     }
 }
