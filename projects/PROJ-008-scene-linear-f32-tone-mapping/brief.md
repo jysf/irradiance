@@ -125,9 +125,10 @@ These were the recommended defaults in the planning discussion, all accepted.
    `tone` already accepts any `u16` buffer with no `Sensor`, so a buffer-generic `f32`
    entry has precedent within `library-not-application`. Parameters are a typed,
    `#[non_exhaustive]` options struct (DEC-058's precedent): the curve, a linear exposure
-   multiplier, and a white point for extended Reinhard. There is no auto-exposure, because
+   multiplier, and a white point shared by every curve (per-curve default; see the app
+   author's review below). There is no auto-exposure, because
    a log-average key is a transcendental and a reduction over the image (DEC-002), and
-   Hable's shoulder constants are not exposed.
+   Hable's shoulder constants are not exposed (its white point is, through the shared field).
 
 ## The app author's review (2026-11-28, planning only)
 
@@ -137,7 +138,10 @@ the 16-bit quantisation before the sRGB tables, the defaults, a linear exposure 
 no in-place form, and Reinhard before Hable. They asked for:
 
 1. Hable's linear white `W` (usually 11.2) exposed as an option, or recorded as fixed and at
-   what value. SPEC-103.
+   what value. **Answered in a follow-up:** exposed, through the same `white_point` field
+   ("the input level that maps to 1.0"), with per-curve defaults of 4.0 (Reinhard) and 11.2
+   (Hable) and the same range. SPEC-101 makes the field `Option<f64>` so the default follows
+   the curve (AC12); SPEC-103 adds Hable's default.
 2. Each curve's formula and constants documented exactly, so the app's GPU preview shader
    can match the CPU output within a tolerance. SPEC-101 AC11, and SPEC-103 for Hable.
 3. `white_point = 1.0` allowed and the identity on `[0, 1]`, with a test. SPEC-101 AC1.
@@ -148,6 +152,11 @@ no in-place form, and Reinhard before Hable. They asked for:
    diffuse white with `exposure`.
 6. A doc line that every channel is mapped, alpha included, so callers pass RGB only.
    SPEC-101 AC11.
+
+Their follow-up also asked, for SPEC-103, that Hable's built-in exposure bias of 2.0 be left
+out so `exposure` is the only multiplier, or else stated in the documented formula, so a GPU
+port is not off by a stop. They accepted the DNG scale caveat: the app places diffuse white
+with `exposure` on the DNG path.
 
 ## Facts found while framing (2026-11-28, read-only)
 
@@ -192,7 +201,7 @@ nothing that exists today changes.
 
 ### In scope
 - A scene-linear `f32` tone-map entry in `tone`: a typed `#[non_exhaustive]` options struct
-  with a `Default`, a curve enum, exposure, and the extended-Reinhard white point, each with
+  with a `Default`, a curve enum, exposure, and a white point shared by the curves, each with
   a stated valid range and a typed refusal outside it.
 - Extended Reinhard and Hable, per channel, in basic-operations `f64`.
 - Two encoders from `[0, 1]` `f32` to 16- and 8-bit sRGB through the existing tables.
@@ -210,6 +219,10 @@ nothing that exists today changes.
   clamp at 0 (roadmap, `later`).
 - Auto-exposure, histograms or any reduction over the image (DEC-002).
 - Exposing Hable's shoulder and toe constants, or any other tuning surface.
+- **Parked, not this project:** exposing the DNG `BaselineExposure` tag on `Sensor`, so the
+  app could start a DNG at `2^(BaselineExposure + user EV)` instead of guessing. Suggested by
+  the app's author on 2026-11-28 as a future idea; it belongs to the parser, not `tone`, and
+  needs a `docs/future-plans.md` entry when that file is next edited.
 - Any change to `develop_into`, DEC-018's `u16` output, the existing `tone` encoders or the
   committed tables.
 

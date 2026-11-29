@@ -86,7 +86,7 @@ Format: `- [status] SPEC-ID (cycle) — one-line summary`
 
 - [ ] SPEC-101 (design) [M] — `ToneMapOptions`, `tone_map_f32_into`, its refusals and extended Reinhard, with the oracle, red-proof, sweep test and hashes; `DEC-089`
 - [ ] (not yet written) [S] — the `[0, 1]` `f32` to sRGB16/sRGB8 encoders through the existing tables
-- [ ] (not yet written) [S] — Hable as a second `ToneMapCurve`; decides whether Hable's linear white `W` (11.2) is an option or fixed and documented (the app author's item 1), and documents the formula exactly
+- [ ] (not yet written) [S] — Hable as a second `ToneMapCurve`, with default white point 11.2 through SPEC-101's shared `white_point` and no built-in exposure bias (or the bias stated in the documented formula); documents the formula exactly
 
 **Count:** 0 shipped / 1 active / 2 pending
 
