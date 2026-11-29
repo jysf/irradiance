@@ -11,7 +11,7 @@ task:
   priority: medium                 # critical | high | medium | low
   complexity: L                    # XS | S | M | L | XL | XXL — the EXPECTED size, set at design
                                    #   (XL/XXL almost certainly means it's a stage, not a spec)
-  complexity_actual: null          # stamped at ship: what it ACTUALLY took, same scale.
+  complexity_actual: L             # stamped at ship: what it ACTUALLY took, same scale.
                                    #   Expected-vs-actual drift is what `just calibration` reads.
   verify_verdict: approved  # approved | punch-list | rejected — the OUTCOME of the verify
                                    #   cycle, stamped by `just advance-cycle` when the spec leaves
@@ -73,35 +73,45 @@ cost:
       agent: claude-opus-5-5
       interface: other
       basis: transcript
-      tokens_total: 17904935
-      estimated_usd: 14.81
-      duration_minutes: 20
+      tokens_total: 23084759
+      estimated_usd: 17.75
+      duration_minutes: 29
       recorded_at: 2026-11-28
-      notes: "Design in a side session started by the PROJ-006 orchestrator: reading, the probe (the colour develop in both matrix orders, the developed mix under five options, dng_validate -3 in camera RGB and through the entry), DEC-088 and its amendment lines, this design, HANDOFF-212. A FLOOR measured just before the commit over transcript c67dc3fa-932b-4172-a1a4-12fdfbbaa17a.jsonl (68 unique message.ids, all claude-opus-5-5, no subagents): input 136 + cache-creation 336,137 (all 1-hour) + cache-read 17,460,050 + output 108,612, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Duration is the transcript's first-to-last timestamp. Re-sum at ship; counted here, so the STAGE-034 orchestration cost must not count this transcript again."
+      notes: "Design in a side session started by the PROJ-006 orchestrator: reading, the probe (the colour develop in both matrix orders, the developed mix under five options, dng_validate -3 in camera RGB and through the entry), DEC-088 and its amendment lines, this design, HANDOFF-212. A FLOOR measured just before the commit over transcript c67dc3fa-932b-4172-a1a4-12fdfbbaa17a.jsonl (68 unique message.ids, all claude-opus-5-5, no subagents): input 136 + cache-creation 336,137 (all 1-hour) + cache-read 17,460,050 + output 108,612, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Re-summed at ship (2026-11-28) over the whole transcript (81 unique message.ids, all claude-opus-5-5, no subagents): input 164 + cache-creation 348,827 (all 1-hour) + cache-read 22,617,662 + output 118,106, priced as above; the floor was 17,904,935 / 14.81 USD. Duration is the transcript's first-to-last timestamp. Counted here, so the STAGE-034 orchestration cost must not count this transcript again."
     - cycle: build
       handoff: HANDOFF-212
       agent: claude-opus-5-5
       interface: other
       basis: transcript
-      tokens_total: 44470294
-      estimated_usd: 30.36
-      duration_minutes: 47
+      tokens_total: 55899621
+      estimated_usd: 36.44
+      duration_minutes: 59
       recorded_at: 2026-11-28
-      notes: "Build in a side session started by the PROJ-006 orchestrator. A FLOOR measured just before the final commit over transcript bf11e18e-c2f6-4e4b-9ee0-d47bc9ea2619.jsonl (131 unique message.ids, all claude-opus-5-5, no subagents): input 269 + cache-creation 440,409 (all 1-hour) + cache-read 43,868,672 + output 160,944. The commit, push and CI wait come after; re-measure at ship."
+      notes: "Build in a side session started by the PROJ-006 orchestrator. A FLOOR measured just before the final commit over transcript bf11e18e-c2f6-4e4b-9ee0-d47bc9ea2619.jsonl (131 unique message.ids, all claude-opus-5-5, no subagents): input 269 + cache-creation 440,409 (all 1-hour) + cache-read 43,868,672 + output 160,944. Re-summed at ship (2026-11-28) over the whole transcript (154 unique message.ids, all claude-opus-5-5, no subagents): input 317 + cache-creation 455,668 (all 1-hour) + cache-read 55,273,939 + output 169,697, priced as the design; the floor was 44,470,294 / 30.36 USD. Duration is the transcript's first-to-last timestamp."
     - cycle: verify
       handoff: HANDOFF-213
       agent: claude-opus-5-5
       interface: other
       basis: transcript
-      tokens_total: 22710169
-      estimated_usd: 15.53
-      duration_minutes: 59
+      tokens_total: 25610307
+      estimated_usd: 17.24
+      duration_minutes: 60
       recorded_at: 2026-11-28
-      notes: "Verify in a side session started by the PROJ-006 orchestrator. A FLOOR measured just before the commit over transcript 2180f04f-c3e0-4e75-86ae-23ce4c1454d3.jsonl (99 unique message.ids, all claude-opus-5-5, no subagents): input 197 + cache-creation 272,990 (all 1-hour) + cache-read 22,372,342 + output 64,640, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The commit, PR and CI wait come after."
+      notes: "Verify in a side session started by the PROJ-006 orchestrator. A FLOOR measured just before the commit over transcript 2180f04f-c3e0-4e75-86ae-23ce4c1454d3.jsonl (99 unique message.ids, all claude-opus-5-5, no subagents): input 197 + cache-creation 272,990 (all 1-hour) + cache-read 22,372,342 + output 64,640, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Re-summed at ship (2026-11-28) over the whole transcript (108 unique message.ids, all claude-opus-5-5, no subagents): input 217 + cache-creation 281,636 (all 1-hour) + cache-read 25,256,658 + output 71,796, priced as the design; the floor was 22,710,169 / 15.53 USD. Duration is the transcript's first-to-last timestamp."
+    - cycle: ship
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 3203665
+      estimated_usd: 2.87
+      duration_minutes: 3
+      recorded_at: 2026-11-28
+      notes: "Ship in a side session started by the PROJ-006 orchestrator: re-summing the three earlier transcripts, DEC-088 promotion with FU-1 and FU-2, reflection, follow-ups, signal, stage and brief, archive, brag. A FLOOR, measured from transcript 01fc0e09-132e-4ee5-aa4a-7d75af6fd9d0.jsonl (25 unique message.ids, all claude-opus-5-5, no subagents) before the commit, the PR and the CI watch: input 51 + cache-creation 97,920 (all 1-hour) + cache-read 3,091,735 + output 13,959; duration is the first-to-last timestamp at measurement, priced as the design."
   totals:
-    tokens_total: 85085398
-    estimated_usd: 60.70
-    session_count: 3
+    tokens_total: 107798352
+    estimated_usd: 74.30
+    session_count: 4
+shipped_at: 2026-11-28
 ---
 
 # SPEC-100: The per-plane warp on the developed colour output and the developed mix
@@ -638,31 +648,52 @@ None blocks the build.
 *Appended during **ship**. Three questions, short answers.*
 
 1. **What would I do differently next time?**
-   — <answer>
+   — Write the order mutants against every earlier rank, not only the adjacent one, and
+   give the geometry fixtures an `ActiveArea` with unequal, odd offsets from the start.
+   SPEC-099's reflection put the order mutants first and the build did, but only for the
+   neighbouring rank (the CFA check); the verify's four gaps were the per-plane checks
+   moved ahead of the levels and `OpcodeList1`, the scan's direction and its place before
+   the fold, and a gather that the equal (2, 2) offsets could not tell from a swapped one.
 
 2. **Does any template, constraint, or decision need updating?**
-   — <answer — if yes but not done this session, record it in
-   `/guidance/signals.yaml`: `type: lesson` (with its N-count) for a recurring
-   coding pattern, `type: process-debt` for tooling/process friction. A close
-   then forces the decision. See `docs/signals.md`.>
+   — DEC-088 is promoted to accepted at this ship, with one line in item 5 recording that
+   the developed mix reads `CFAPlaneColor` at the `OpcodeList3` rank (FU-1, the built
+   behaviour, not moved) and an informational note on the hostile-halo case (FU-2). No
+   template change. Signal `token-estimate-undershoots-corpus-probing-specs` takes this
+   spec as a second counter-instance: the 125M four-cycle estimate covered a spec that
+   took 107.8M (14 percent under), so it stays at N=2 undershoots.
 
 3. **Is there a follow-up spec I should write now before I forget?**
-   — <answer>
+   — No. The build's two optimisations (a ring for the colour develop's camera buffer,
+   FU-3; threading the warped colour gather, FU-4) are recorded below for the
+   maintainer's planned optimisation stage, not specced. SPEC-100 is STAGE-034's last
+   spec, so the stage is ready to close.
 
-4. **Where was the worst defect caught?** — one word from a fixed vocabulary so
-   the defect-escape distribution is greppable across specs:
-   `design` | `build` | `verify` | `ship` | `escaped` (reached prod/runtime) |
-   `none` (clean first try).
-   — <one word>
-   *(Runtime/operational defects — the escape-prone class — only exist once the
-   artifact meets its real host. `escaped` here is a signal to strengthen the
-   §12 behavioral pre-flight for that surface.)*
+4. **Where was the worst defect caught?**
+   — verify
 
-5. **What can a user do now that they couldn't before?** — one sentence,
-   before → after; quote the confirming number if one exists, name the outcome
-   if not. Write `none` if this spec has no user-visible outcome — that is a
-   real, greppable result, not a blank. This is the line a downstream work-log's
-   `impact` field is transcribed from, and both halves are already written above
-   (## Context is the before, ## Goal is the after): confirm the prediction,
-   don't reconstruct it from memory.
-   — <answer | none>
+5. **What can a user do now that they couldn't before?**
+   — Before, `develop_color_into`, `develop_color_f32_into` and their threaded forms
+   refused the Leica Q2, Q3 and SL3 with `UnsupportedRequiredOpcode { list: 3, id: 1 }`,
+   and the developed mix refused their mandatory three-plane warp. Now both give a
+   developed output: the colour develop applies the CA step then green's warp to the
+   camera triple before the matrix, and the developed mix applies green's warp at
+   `warp_alpha` to the CA-corrected mixed plane, as onyx's viewport does. All 21
+   pre-registered digests matched; in camera RGB red and blue land within 0.042 px of
+   `dng_validate`'s green-only baseline (0.406 px or more without the CA step) and the mix
+   within 0.056 px; across 16 corpus DNGs and 14 entries no other file's pixels change.
+   On the Q3 the colour develop takes 4.2 s at 1.06 GB peak and the mix 3.4 s at 0.58 GB.
+
+## Follow-ups
+
+Raised in HANDOFF-212 (build) and HANDOFF-213 (verify). The verify numbered FU-1 and FU-2;
+FU-3 and FU-4 are the build's, numbered here. The verify's tests are in PR 379, merged into
+PR 377 and squashed into `89753ca`.
+
+| id | finding | disposition |
+|---|---|---|
+| `FU-1` | Under the developed mix, with `N = 3`, `CFAPlaneColor` is read at the `OpcodeList3` rank, so `UnsupportedCfaPlaneColor` outranks a coexisting unsupported CFA pattern or layout; DEC-088 item 5 named the read only for `scratch_len` | `fixed` — at ship, one line in DEC-088 item 5 recording the built behaviour; the check is not moved |
+| `FU-2` | A hostile file whose halo `H` reaches the `ActiveArea` height caps `H` at the height, and each strip then develops the whole plane (about `h / 512` times the work) | `closed` — informational: bounded, no panic, no held file near it; noted in DEC-088 item 5 |
+| `FU-3` | The colour develop holds a `3A` camera buffer; a delay ring in its place would save about 300 MB on the Q3 (peak 1.06 GB) | `open` — optimisation, not specced; for the maintainer's planned optimisation stage |
+| `FU-4` | The warped colour develop runs single-threaded (the threaded forms fall back to the single-thread body, DEC-088 item 2); the warped gather could be threaded over output rows | `open` — optimisation, not specced; for the maintainer's planned optimisation stage |
+| `FU-5` | Verify gaps V1, V1b, V16, V17 and the equal-offset `ActiveArea`: the per-plane refusals against every earlier rank, the tangential scan's order and its place before the fold, an odd unequal `ActiveArea`, the mix's strip edges with an offset frame under Orientation 8 | `fixed` — verify, `ac6_colour_per_plane_refusals_rank_after_the_earlier_checks`, `ac6_colour_tangential_scan_is_first_in_plane_order_and_beats_the_fold`, the `Skewed` variant, `ac4_ca_strips_tile_with_an_offset_frame_and_orientation_8` |

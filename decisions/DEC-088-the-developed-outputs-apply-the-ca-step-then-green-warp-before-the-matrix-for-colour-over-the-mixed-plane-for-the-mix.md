@@ -21,7 +21,7 @@ repo:
 created_at: 2026-11-28
 supersedes: null                   # amends DEC-084 items 1, 3, 6 and 7, DEC-086 item 6 and DEC-087 item 6; all three stay active
 superseded_by: null
-status: proposed                   # at SPEC-100's design, 2026-11-28; accepted at its ship
+status: accepted                   # at the SPEC-100 ship, 2026-11-28 (verify HANDOFF-213 approved it at 7f9f802); jysf accepts by merging the ship PR
 deciders: [claude, jysf]
 
 affected_scope:
@@ -33,7 +33,7 @@ affected_scope:
   - decisions/DEC-084-the-developed-mix-is-the-mono-develop-geometry-over-the-mixed-plane-mixed-in-row-strips-into-caller-scratch.md
   - decisions/DEC-086-the-colour-entries-fix-bad-pixels-from-the-four-nearest-same-colour-photosites-and-sensor-geometry-passes-the-warp-through.md
   - decisions/DEC-087-the-sensor-geometry-planes-resample-red-and-blue-to-green-geometry-and-leave-green-warp-to-the-consumer.md
-  - projects/PROJ-006-spectral-monochrome-mixer/specs/SPEC-100-the-per-plane-warp-on-the-developed-colour-output-and-the-de.md
+  - projects/PROJ-006-spectral-monochrome-mixer/specs/done/SPEC-100-the-per-plane-warp-on-the-developed-colour-output-and-the-de.md
 
 tags:
   - warp
@@ -137,6 +137,13 @@ independent of `warp_alpha`.
      `CFAPlaneColor` (`UnsupportedCfaPlaneColor`) and the fold (`UnsupportedWarpFold`),
      because `H` needs green's set. It still reads no levels or calibration.
      `output_dimensions_with` is unchanged.
+   - **On the developed mix itself**, with `N = 3`, `CFAPlaneColor` is read at the
+     `OpcodeList3` rank, so `UnsupportedCfaPlaneColor` is reported ahead of an unsupported
+     CFA pattern or layout on the same file. This records the built behaviour; the check is
+     not moved (clarified at the SPEC-100 ship, SPEC-100/FU-1).
+   - *Informational:* a hostile file whose CA halo `H` reaches the `ActiveArea` height has
+     `H` capped at the height, so each strip develops the whole plane. The work is bounded
+     and nothing panics; no held file comes near it (SPEC-100/FU-2).
 
 6. **Versions.** Neither `DEVELOP_VERSION` (`"8"`) nor `MONO_MIX_VERSION` (`"1"`) moves.
    - The colour develop changes only for files with a mandatory `WarpRectilinear`, which

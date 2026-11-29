@@ -146,7 +146,7 @@ existing output.
 Format: `- [status] STAGE-ID — one-line summary`
 
 - [x] STAGE-031 (shipped on 2026-11-27) — Colour to mono: SPEC-091 the white-balanced linear RGB step + working-space DEC (DEC-079), SPEC-092 the mixer at sensor geometry + the fade near clip (DEC-083), SPEC-093 the developed mix on `develop_with_into` (DEC-084)
-- [ ] STAGE-034 (active; framed in PR 357; SPEC-097 shipped 2026-11-27 with DEC-085; SPEC-098 shipped 2026-11-28 with DEC-086; SPEC-099, the per-plane warp at sensor geometry and the accessor, shipped 2026-11-28 with DEC-087; SPEC-100, the developed outputs, designed 2026-11-28 with DEC-088 and in build) — Leica colour bodies reach the colour path: SPEC-097 the M10 and M11 lossless-JPEG precision below `BitsPerSample`, then mandatory `FixBadPixelsConstant`/`WarpRectilinear` on the colour entries (the Q2, Q3 and SL3 files). Every onyx target body is refused until both ship
+- [ ] STAGE-034 (active; framed in PR 357; SPEC-097 shipped 2026-11-27 with DEC-085; SPEC-098 shipped 2026-11-28 with DEC-086; SPEC-099, the per-plane warp at sensor geometry and the accessor, shipped 2026-11-28 with DEC-087; SPEC-100, the developed outputs, shipped 2026-11-28 with DEC-088; all four specs shipped, ready to close) — Leica colour bodies reach the colour path: SPEC-097 the M10 and M11 lossless-JPEG precision below `BitsPerSample`, then mandatory `FixBadPixelsConstant`/`WarpRectilinear` on the colour entries (the Q2, Q3 and SL3 files). Every onyx target body is refused until both ship
 - [ ] (not yet framed) — Filter presets: five named weight sets ledgered as approximations, Q3 and M11 colour fixtures, judged on a colour Leica file
 - [ ] (not yet framed) — The release: publish the mixer to crates.io, additions only, semver clean
 
@@ -248,6 +248,17 @@ the CA ratio is held at its rim value rather than extrapolated from the DNG poly
 which is undefined there (DEC-087 item 3). On the held files the difference is under
 0.2 px at the sensor corner. No answer is needed; onyx may say if it prefers
 extrapolation.
+
+**For the maintainer's next message to onyx (FYI from SPEC-100, shipped 2026-11-28):**
+- Every onyx target body (Q2, Q3, SL3, M10, M11) now reaches every colour and mixer
+  entry: the sensor-geometry planes, the developed colour output and the developed mix.
+- The developed colour output warps the camera triple before the matrix (DNG's stage
+  order, the CA step then green's set) and takes no options: `warp_alpha` 1, the
+  `DefaultCrop`, orientation applied; optional warps are still skipped (DEC-088 item 2).
+  An options-taking colour entry would be a new, additive one.
+- Peak memory on the Q3 (release, single thread): 1.06 GB for the colour develop and
+  0.58 GB for the developed mix. Optimisations are recorded for a later stage
+  (SPEC-100/FU-3 and FU-4).
 
 ## Dependencies
 

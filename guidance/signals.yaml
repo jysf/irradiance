@@ -2117,7 +2117,7 @@ signals:
   - id: token-estimate-undershoots-corpus-probing-specs
     type: lesson
     summary: "Design's tokens_estimate for a STAGE-034 spec undershot its actual several-fold: the estimate was sized like the build alone, while the design itself and the verify each ran on 60 MP corpus files and long sweeps."
-    evidence: "N=2. SPEC-097 (2026-11-27): estimate 18M, actual 65.0M over four cycles (design 20.7M, build 19.8M, verify 18.5M, ship 6.0M), complexity S as expected. SPEC-098 (2026-11-28, SPEC-098/FU-8): estimate 22M at complexity M, the build alone about 41.0M (34.8M floor) and the whole spec 119.1M over four cycles, complexity actual L. In both the design ran a prototype over the corpus and the verify ran a main-versus-PR sweep on the 60 MP files. Counter-instance, SPEC-099 (2026-11-28): estimate 100M, set at design after this signal was raised and covering all four cycles; actual 102.2M (design 22.7M, build 54.4M, verify 21.5M, ship 3.7M as a floor), within 3 percent, complexity M expected and L actual. Still N=2 undershoots."
+    evidence: "N=2. SPEC-097 (2026-11-27): estimate 18M, actual 65.0M over four cycles (design 20.7M, build 19.8M, verify 18.5M, ship 6.0M), complexity S as expected. SPEC-098 (2026-11-28, SPEC-098/FU-8): estimate 22M at complexity M, the build alone about 41.0M (34.8M floor) and the whole spec 119.1M over four cycles, complexity actual L. In both the design ran a prototype over the corpus and the verify ran a main-versus-PR sweep on the 60 MP files. Counter-instance, SPEC-099 (2026-11-28): estimate 100M, set at design after this signal was raised and covering all four cycles; actual 102.2M (design 22.7M, build 54.4M, verify 21.5M, ship 3.7M as a floor), within 3 percent, complexity M expected and L actual. Second counter-instance, SPEC-100 (2026-11-28): estimate 125M covering all four cycles; actual 107.8M (design 23.1M, build 55.9M, verify 25.6M, ship 3.2M as a floor), 14 percent under, complexity L expected and L actual. Still N=2 undershoots."
     bar: "N=3 same-outcome"
     status: watch
     disposition_at: stage-close
@@ -2137,6 +2137,13 @@ signals:
       drifted (M expected, L actual by the repo's band, where M tops out near 75M), so the
       token estimate was right while the size label undershot. Candidate note if it
       recurs: a design whose four-cycle estimate exceeds the M band labels the spec L.
+      ══ SPEC-100 SHIP, 2026-11-28: a second counter-instance. ══
+      The design summed four cycles and its corpus work (the probe in both matrix orders,
+      the SDK stage-3 runs, the verify's 16-file, 14-entry sweep) to 125M and labelled the
+      spec L from the start; it took 107.8M, so both the estimate and the label held. Two
+      four-cycle estimates in a row have landed; at stage close the disposition can lean
+      to codifying the four-cycle sum as the design-template line rather than waiting for
+      a third undershoot.
   - id: parallel-pr-changelog-entries-land-under-the-promoted-version
     type: process-debt
     summary: "A PR that adds CHANGELOG entries under [Unreleased] and merges after a release prep (which renamed [Unreleased] to the version and opened a fresh one) merges cleanly, but its entries land under the released version's heading, and anything else merged before the tag would be in the release."
