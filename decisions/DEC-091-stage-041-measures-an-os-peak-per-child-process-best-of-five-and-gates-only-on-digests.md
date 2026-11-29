@@ -21,7 +21,7 @@ repo:
 created_at: 2026-11-28
 supersedes: null
 superseded_by: null
-status: proposed                   # at SPEC-107's design, 2026-11-28; accepted at its ship
+status: accepted                   # at the SPEC-107 ship, 2026-11-29 (verify HANDOFF-216 approved it); jysf accepts by merging the ship PR
 deciders: [claude, jysf]
 
 affected_scope:
@@ -51,8 +51,10 @@ Every time and memory number in STAGE-041 comes from `just perf-bench`
    numbers never mix entries in one process.
 2. **Time** is `Instant` around the entry call alone, in a release build. The headline is
    the **best of 5** timed calls after **1 warm-up**, and the median (index `len / 2` of the
-   sorted runs) is also recorded. The threaded forms run at **T = 8**. `runs`, `T` and
-   `available_parallelism` are recorded with every result.
+   sorted runs) is also recorded. The threaded forms run at **T = 8**. `runs`, `T`,
+   `available_parallelism` and `time_tool` (the `/usr/bin/time` invocation that took the
+   peak) are recorded in `[settings]` with every result (`time_tool` added at build,
+   recorded at the SPEC-107 ship).
 3. **Peak memory** is the child's **maximum resident set size from the OS**, read from
    `/usr/bin/time` (`-l` on macOS, in bytes; `-v` on Linux, in kbytes × 1024). On macOS the
    harness also records `peak memory footprint`, the figure iPadOS's memory limit counts. No
@@ -61,11 +63,20 @@ Every time and memory number in STAGE-041 comes from `just perf-bench`
 4. **Attribution.** Each row records `delta = entry_peak − load_peak`, the output's
    `dst_bytes` and the caller scratch's `scratch_bytes`. `delta − dst − scratch` is the
    entry's internal allocation. That is the number STAGE-041's memory specs target.
+   - The absolute peak includes the raw file the child holds for the whole measurement
+     (`std::fs::read`, about 90 MB on the Q3); the delta cancels it (noted at the SPEC-107
+     ship from the verify, HANDOFF-216).
 5. **Digest gate.** Each row's output digest is FNV-1a-64 over its little-endian bytes
    (`u16`, or `f32` bits), the scheme of the pinned tests (`tests/leica_colour.rs:128`,
    `:397`). A run fails (exit 1) when any timed run differs from its warm-up, when a
-   threaded form differs from its single-thread form, or when a digest differs from the
-   baseline. **Time and memory never fail a run.**
+   partner form differs from its base form (each threaded form against its single-thread
+   form, and `developed_mix_scratch` against `developed_mix`), or when a digest differs
+   from the baseline. **Time and memory never fail a run.** (The scratch-mix pair was
+   named at the SPEC-107 ship; the build gated it from the start, as AC2 requires.)
+   - *Informational follow-ups, cosmetic, not scheduled:* SPEC-107 AC6's "six SKIP lines"
+     is true of stdout only, because the corpus helper prints six more on stderr; and a
+     failure line prints twice, once live during the sweep and once in the closing
+     summary.
 6. **The baseline** is `reports/perf/stage-041-baseline.toml`: a `[machine]` table, a
    `[settings]` table and one `[[result]]` per body and entry, holding scalars and digests
    only and no pixel data. It is summarised in the STAGE-041 file's `## Baseline`. An

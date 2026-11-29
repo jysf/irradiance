@@ -11,7 +11,7 @@ task:
   priority: medium                 # critical | high | medium | low
   complexity: M                    # XS | S | M | L | XL | XXL — the EXPECTED size, set at design
                                    #   (XL/XXL almost certainly means it's a stage, not a spec)
-  complexity_actual: null          # stamped at ship: what it ACTUALLY took, same scale.
+  complexity_actual: M             # stamped at ship: what it ACTUALLY took, same scale.
                                    #   Expected-vs-actual drift is what `just calibration` reads.
   verify_verdict: approved  # approved | punch-list | rejected — the OUTCOME of the verify
                                    #   cycle, stamped by `just advance-cycle` when the spec leaves
@@ -73,35 +73,45 @@ cost:
       agent: claude-opus-5-5
       interface: other
       basis: transcript
-      tokens_total: 6573567
-      estimated_usd: 5.68
-      duration_minutes: 40
+      tokens_total: 9683017
+      estimated_usd: 7.58
+      duration_minutes: 21
       recorded_at: 2026-11-28
-      notes: "Design in a side session started by the PROJ-006 orchestrator: reading, the probe (every entry once under /usr/bin/time on the six bodies), DEC-091, this design, HANDOFF-215 and the build prompt. A FLOOR measured just before the commit over transcript 5f527543-ef43-4943-9a7e-c044ad33a1f4.jsonl (47 unique message.ids, all claude-opus-5-5, no subagents): input 94 + cache-creation 141,647 + cache-read 6,389,120 + output 42,706, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Duration is an estimate. Counted here, so the STAGE-041 orchestration cost must not count this transcript again."
+      notes: "Design in a side session started by the PROJ-006 orchestrator: reading, the probe (every entry once under /usr/bin/time on the six bodies), DEC-091, this design, HANDOFF-215 and the build prompt. A FLOOR measured just before the commit over transcript 5f527543-ef43-4943-9a7e-c044ad33a1f4.jsonl (47 unique message.ids, all claude-opus-5-5, no subagents): input 94 + cache-creation 141,647 + cache-read 6,389,120 + output 42,706, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Re-summed at ship (2026-11-29) over the whole transcript (63 unique message.ids, all claude-opus-5-5, no subagents): input 132 + cache-creation 155,663 (all 1-hour) + cache-read 9,475,809 + output 51,413, priced as above; the floor was 6,573,567 / 5.68 USD. Duration is the transcript's first-to-last timestamp (the floor's 40 was an estimate). Counted here, so the STAGE-041 orchestration cost must not count this transcript again."
     - cycle: build
       handoff: HANDOFF-215
       agent: claude-opus-5-5
       interface: other
       basis: transcript
-      tokens_total: 10619029
-      estimated_usd: 8.51
-      duration_minutes: 70
+      tokens_total: 13615935
+      estimated_usd: 10.24
+      duration_minutes: 63
       recorded_at: 2026-11-28
-      notes: "Build of the perf-bench harness and the STAGE-041 baseline. Sweep 722 s on an M4 Pro. Every pinned digest holds; AC4 is off by 0.39 percent; AC5 is inside the band. Tokens are a FLOOR taken before the handback commit."
+      notes: "Build of the perf-bench harness and the STAGE-041 baseline. Sweep 722 s on an M4 Pro. Every pinned digest holds; AC4 is off by 0.39 percent; AC5 is inside the band. The handback's figure, 10,619,029 / 8.51 USD, was a FLOOR taken before the handback commit over transcript c15d5e8b (61 messages). Re-summed at ship (2026-11-29) over the whole transcript c15d5e8b-bb55-48d7-acce-c383cc50ab7a.jsonl (74 unique message.ids, all claude-opus-5-5, no subagents): input 152 + cache-creation 179,954 (all 1-hour) + cache-read 13,365,535 + output 70,294, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Duration is the transcript's first-to-last timestamp, including the 12-minute sweep and a 20-minute wait for another session's builds."
     - cycle: verify
       handoff: HANDOFF-216
       agent: claude-opus-5-5
       interface: other
       basis: transcript
-      tokens_total: 6817982
-      estimated_usd: 5.58
-      duration_minutes: 35
+      tokens_total: 9605356
+      estimated_usd: 7.37
+      duration_minutes: 38
       recorded_at: 2026-11-28
-      notes: "Verify in a side session started by the PROJ-006 orchestrator. A FLOOR measured just before the handback commit over transcript 36797786-22b7-4368-a011-8c683a984c29.jsonl (41 unique message.ids, all claude-opus-5-5, no subagents): input 82 + cache-creation 150,774 (all 1-hour) + cache-read 6,636,851 + output 30,275, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The commit, PR and CI wait come after."
+      notes: "Verify in a side session started by the PROJ-006 orchestrator. A FLOOR measured just before the handback commit over transcript 36797786-22b7-4368-a011-8c683a984c29.jsonl (41 unique message.ids, all claude-opus-5-5, no subagents): input 82 + cache-creation 150,774 (all 1-hour) + cache-read 6,636,851 + output 30,275, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Re-summed at ship (2026-11-29) over the whole transcript (54 unique message.ids, all claude-opus-5-5, no subagents): input 110 + cache-creation 165,309 (all 1-hour) + cache-read 9,399,260 + output 40,677, priced as above; the floor was 6,817,982 / 5.58 USD. Duration is the transcript's first-to-last timestamp."
+    - cycle: ship
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 3234234
+      estimated_usd: 3.07
+      duration_minutes: 3
+      recorded_at: 2026-11-29
+      notes: "Ship in a side session started by the PROJ-006 orchestrator: re-summing the three earlier transcripts, DEC-091 promotion with the verify's notes, reflection, follow-ups, signal, the STAGE-041 backlog reordered from the baseline, brief, archive, brag. A FLOOR, measured from transcript 6a51ff45-7473-4e6c-9b18-6f79fef5830c.jsonl (25 unique message.ids, all claude-opus-5-5, no subagents) before the commit, the PR and the CI watch: input 52 + cache-creation 112,089 (all 1-hour) + cache-read 3,106,390 + output 15,703; duration is the first-to-last timestamp at measurement, priced as the design."
   totals:
-    tokens_total: 24010578
-    estimated_usd: 19.77
-    session_count: 3
+    tokens_total: 36138542
+    estimated_usd: 28.26
+    session_count: 4
+shipped_at: 2026-11-29
 ---
 
 # SPEC-107: A benchmark harness for the colour, warp and mixer entries with a recorded baseline
@@ -232,7 +242,8 @@ M10 is one line, not this spec.
    `--out` (default `target/perf-bench/latest.toml`), with a `[machine]` table (model, CPU,
    arch, logical cores, memory bytes, OS version, `rustc -V`, `git describe --always
    --dirty`, profile `release`), a `[settings]` table (runs, warm-up 1, threads,
-   available_parallelism) and one `[[result]]` per body and entry: `body`, `entry`,
+   available_parallelism, and `time_tool`, the `/usr/bin/time` invocation that took the
+   peak; added at build, listed here at ship) and one `[[result]]` per body and entry: `body`, `entry`,
    `applicable`, `best_ns`, `median_ns`, `peak_rss_bytes`, `peak_footprint_bytes`,
    `load_peak_rss_bytes`, `dst_bytes`, `scratch_bytes`, `digest`. A field the platform cannot
    give is omitted, never written as zero.
@@ -438,31 +449,53 @@ the value.
 
 
 1. **What would I do differently next time?**
-   — <answer>
+   — List the harness's wiring in the Failing Tests from the start, not only its pure
+   logic. The build's 14 tests pinned the parsers, the digest and the results file, but
+   the verify's hand mutants found 12 survivors, all in the routing: a flag setting the
+   wrong field, `--child` with runs and threads swapped, partners compared across bodies,
+   the delta and the ratios reversed, a short digest or a foreign line prefix accepted.
+   And price a sweep by its messages, not its wall time: two 12-minute sweeps cost few
+   tokens.
 
 2. **Does any template, constraint, or decision need updating?**
-   — <answer — if yes but not done this session, record it in
-   `/guidance/signals.yaml`: `type: lesson` (with its N-count) for a recurring
-   coding pattern, `type: process-debt` for tooling/process friction. A close
-   then forces the decision. See `docs/signals.md`.>
+   — DEC-091 is promoted to accepted at this ship. Item 5 now names the scratch-mix pair
+   alongside the threaded pairs, item 2 records `time_tool` in `[settings]`, item 4 notes
+   that the absolute peak includes the raw file the child holds (about 90 MB on the Q3)
+   while the delta cancels it, and item 5 carries the two cosmetic notes as informational
+   follow-ups. Item 6 of this spec lists `time_tool`. No template change. Signal
+   `token-estimate-undershoots-corpus-probing-specs` takes this spec as a data point the
+   other way: the 70M four-cycle estimate covered a spec that took 36.1M (an overshoot),
+   so it stays at N=2 undershoots.
 
 3. **Is there a follow-up spec I should write now before I forget?**
-   — <answer>
+   — No. STAGE-041's backlog is reordered from the committed baseline: threading the
+   warped colour gather (SPEC-100 FU-4) first, then the camera-RGB ring (SPEC-100 FU-3),
+   then the CA step (SPEC-099 FU-8), plus a new candidate line for the developed mix's
+   cost (3.4 s on the Q3 against 0.94 s for the mono develop). Each is written when the
+   stage reaches it.
 
-4. **Where was the worst defect caught?** — one word from a fixed vocabulary so
-   the defect-escape distribution is greppable across specs:
-   `design` | `build` | `verify` | `ship` | `escaped` (reached prod/runtime) |
-   `none` (clean first try).
-   — <one word>
-   *(Runtime/operational defects — the escape-prone class — only exist once the
-   artifact meets its real host. `escaped` here is a signal to strengthen the
-   §12 behavioral pre-flight for that surface.)*
+4. **Where was the worst defect caught?**
+   — verify
 
-5. **What can a user do now that they couldn't before?** — one sentence,
-   before → after; quote the confirming number if one exists, name the outcome
-   if not. Write `none` if this spec has no user-visible outcome — that is a
-   real, greppable result, not a blank. This is the line a downstream work-log's
-   `impact` field is transcribed from, and both halves are already written above
-   (## Context is the before, ## Goal is the after): confirm the prediction,
-   don't reconstruct it from memory.
-   — <answer | none>
+5. **What can a user do now that they couldn't before?**
+   — Before, STAGE-041's numbers came from one-off probes with no recorded machine or
+   command and no check that a timed run produced the right pixels. Now `just perf-bench`
+   measures every colour, warp, mixer, develop and unpack entry on six held bodies (57
+   measured rows) in about 12 minutes, with the OS peak and a digest gate against the
+   committed baseline: on the Q3 the colour develop takes 4.31 s at 1,062 MB and the
+   developed mix 3.42 s at 577 MB, and the verify's independent sweep matched all 66
+   digests, every peak within 0.12 percent and the median time ratio 1.002.
+
+## Follow-ups
+
+Raised in HANDOFF-215 (build) and HANDOFF-216 (verify), numbered here. The verify's tests
+are in PR 388, merged into PR 387 and squashed into `9e10494`.
+
+| id | finding | disposition |
+|---|---|---|
+| `FU-1` | DEC-091 item 5 names only the threaded pairs as gated partners; the build also gates `developed_mix_scratch` against `developed_mix` (AC2 requires it) | `fixed` — at ship, item 5 names the scratch-mix pair |
+| `FU-2` | The build added `time_tool` to `[settings]`; spec item 6 and DEC-091 did not list it | `fixed` — at ship, in spec item 6 and DEC-091 item 2 |
+| `FU-3` | Every child holds the whole raw file (`std::fs::read`, about 90 MB on the Q3) for the measurement, so the absolute peak includes it; the delta cancels it | `fixed` — at ship, one line in DEC-091 item 4 |
+| `FU-4` | AC6's "six SKIP lines" is true of stdout only: the corpus helper prints six more `SKIP ... MISSING` lines on stderr | `closed` — informational, cosmetic; noted in DEC-091 item 5 |
+| `FU-5` | A failure line prints twice: once live during the sweep and once in the closing summary | `closed` — informational, cosmetic; noted in DEC-091 item 5 |
+| `FU-6` | 12 hand mutants of `tests/support/perf_bench.rs` survived the build's 14 tests (flag routing, partner and baseline comparison wiring) | `fixed` — verify, five tests in `tests/perf_bench.rs` (PR 388); all 24 mutants now fail a test |
