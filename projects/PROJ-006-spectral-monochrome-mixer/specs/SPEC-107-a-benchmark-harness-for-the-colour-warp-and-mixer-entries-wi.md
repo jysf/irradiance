@@ -6,7 +6,7 @@
 task:
   id: SPEC-107
   type: story                      # epic | story | task | bug | chore
-  cycle: build  # frame | design | build | verify | ship
+  cycle: verify  # frame | design | build | verify | ship
   blocked: false
   priority: medium                 # critical | high | medium | low
   complexity: M                    # XS | S | M | L | XL | XXL — the EXPECTED size, set at design
@@ -78,10 +78,20 @@ cost:
       duration_minutes: 40
       recorded_at: 2026-11-28
       notes: "Design in a side session started by the PROJ-006 orchestrator: reading, the probe (every entry once under /usr/bin/time on the six bodies), DEC-091, this design, HANDOFF-215 and the build prompt. A FLOOR measured just before the commit over transcript 5f527543-ef43-4943-9a7e-c044ad33a1f4.jsonl (47 unique message.ids, all claude-opus-5-5, no subagents): input 94 + cache-creation 141,647 + cache-read 6,389,120 + output 42,706, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Duration is an estimate. Counted here, so the STAGE-041 orchestration cost must not count this transcript again."
+    - cycle: build
+      handoff: HANDOFF-215
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 10619029
+      estimated_usd: 8.51
+      duration_minutes: 70
+      recorded_at: 2026-11-28
+      notes: "Build of the perf-bench harness and the STAGE-041 baseline. Sweep 722 s on an M4 Pro. Every pinned digest holds; AC4 is off by 0.39 percent; AC5 is inside the band. Tokens are a FLOOR taken before the handback commit."
   totals:
-    tokens_total: 0
-    estimated_usd: 0
-    session_count: 0
+    tokens_total: 17192596
+    estimated_usd: 14.19
+    session_count: 2
 ---
 
 # SPEC-107: A benchmark harness for the colour, warp and mixer entries with a recorded baseline
