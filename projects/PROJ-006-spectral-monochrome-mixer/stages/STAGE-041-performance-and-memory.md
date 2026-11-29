@@ -1,0 +1,157 @@
+---
+# Maps to ContextCore epic-level conventions.
+# A Stage is a coherent chunk of work within a Project.
+# It has a spec backlog and ships as a unit when the backlog is done.
+
+stage:
+  id: STAGE-041                     # stable, zero-padded, continuous across the repo
+  status: proposed                  # proposed | active | shipped | cancelled | on_hold
+  priority: medium                  # critical | high | medium | low
+  target_complete: null             # optional: YYYY-MM-DD
+
+project:
+  id: PROJ-006                      # parent project
+repo:
+  id: irradiance
+
+created_at: 2026-11-28
+shipped_at: null
+
+# What part of the project's value thesis this stage advances.
+# If you can't articulate value_contribution, the stage may be
+# infrastructure-only — acceptable but flag it.
+value_contribution:
+  advances: "the mixer and the colour path are fast and lean enough for onyx's iPad export on 60 MP Leica files, with output unchanged"
+  delivers:
+    - "A repeatable benchmark that reports time and peak memory for each colour, warp and mixer entry on each held body"
+    - "A lower peak memory and run time for the warped colour develop, the developed mix and the sensor-geometry planes, every output bit-identical"
+  explicitly_does_not:
+    - "change any output (every pinned digest holds; DEVELOP_VERSION and MONO_MIX_VERSION do not move)"
+    - "a streaming or tiled raw decode (its own later stage if wanted)"
+    - "GPU paths or SIMD intrinsics beyond what the compiler does"
+
+# Orchestration cost — the spend that has no spec to attach to (roadmap:
+# orchestration + framing cost attribution). Framing a stage, deciding the spec
+# breakdown, and cross-spec steering all happen BEFORE/BETWEEN specs, so today
+# they are invisible and recorded cost is systematically under-counted.
+#
+# THE ORCHESTRATOR FILLS THIS — not the human. At stage close, read your own
+# session total (`/cost` in Claude Code; the `usage` object via API) and append
+# one entry. Stage grain ONLY: do not try to split orchestration across specs —
+# that is a division you cannot observe, so any per-spec number is invented.
+# ⚠ GATED since PATCH-002 (DEC-022 amends DEC-013 §5, which said warn-only).
+# `just cost-audit` FAILS if a stage with status: shipped has no real entry
+# here. "A null here is honest; a guess is not" still stands — if a stage's
+# orchestration genuinely has no observable split, add it to
+# STAGE_ORCH_COST_GRANDFATHERED by name rather than inventing a figure.
+orchestration_cost:
+  sessions: []                      # - tokens_total: N
+                                    #   estimated_usd: N
+                                    #   recorded_at: YYYY-MM-DD
+                                    #   notes: "framing + spec breakdown"
+---
+
+# STAGE-041: Performance and memory
+
+## What This Stage Is
+
+Make the colour, warp and mixer paths that STAGE-031 and STAGE-034 built cheaper in time
+and memory without changing a single output value. It starts with a benchmark that
+measures each entry on each held body, so every later spec has a baseline and a number to
+beat, and the existing digests prove nothing moved.
+
+## Why Now
+
+STAGE-034 made every onyx target body develop, and it made the costs visible. On the Leica
+Q3 (9536×6344 `ActiveArea`, about 60.5M pixels), single-threaded release builds:
+
+- `develop_color_into`: 4.2–4.4 s, peak memory 1.06 GB. SPEC-100 added a full camera-RGB
+  buffer (about 363 MB) and a green plane (about 121 MB) for the warp, and with a warp the
+  threaded forms run single-threaded.
+- The default developed mix: 3.4 s, peak 0.58 GB.
+- `srgb_linear_plane_into`: 0.96 s before SPEC-099's CA step, 2.27 s after.
+
+onyx exports on iPad, where 1 GB for one frame is a real limit. The release stage would
+publish these paths as they stand, so whether this stage comes before the release is the
+maintainer's call. The filter-presets stage does not depend on it.
+
+## Success Criteria
+
+- A benchmark harness reports time and peak memory per entry for the held Leica colour
+  bodies, a Pixel and a monochrome file, and its baseline is recorded in this stage.
+- Each optimisation spec lowers a measured number against that baseline, by a target
+  pre-registered at its design.
+- Every output stays bit-identical: all pinned digests hold, and `DEVELOP_VERSION` and
+  `MONO_MIX_VERSION` do not move.
+- The scratch forms still allocate nothing.
+
+## Scope
+
+### In scope
+- A benchmark harness and its baseline (time and peak memory per entry and body).
+- Memory: the warped colour develop's camera buffer and green plane.
+- Speed: threading the warped colour gather; the sensor-geometry CA step.
+- Any further output-identical win the harness finds, as its own spec.
+
+### Explicitly out of scope
+- Any output change.
+- A streaming or tiled raw decode, and a new tiled colour-develop API for callers. These
+  are possible later work, and the API only if onyx asks.
+- GPU paths, explicit SIMD, new dependencies.
+
+## Spec Backlog
+
+Format: `- [status] SPEC-ID (cycle) — one-line summary`
+
+- [ ] (not yet written) — [M] A benchmark harness: time and peak memory for each colour, warp and mixer entry on the Leica Q2, Q3, SL3 and M11, a Pixel and a monochrome file; a `just` recipe, local only (the `-PB` files never reach CI); the baseline recorded in this stage
+- [ ] (not yet written) — [M] The warped colour develop holds a camera-RGB ring instead of a full buffer (SPEC-100 FU-3, about 300 MB less on the Q3), and drops the separate green plane if the design shows it can
+- [ ] (not yet written) — [M] Thread the warped colour gather, bit-identical for any thread count (SPEC-100 FU-4)
+- [ ] (not yet written) — [S] Speed up the sensor-geometry CA step (SPEC-099 FU-8, about 0.3–0.5 s of the Q3's 1.3 s added)
+
+**Count:** 0 shipped / 0 active / 4 pending
+
+## Design Notes
+
+- **Output-identical is the gate.** Each spec runs the corpus sweep (main against the
+  branch, every entry) and must show no byte changed. A spec that cannot keep that is not
+  an optimisation and leaves this stage.
+- **Measure before and after with the same harness,** release build, same machine, best of
+  N, with peak memory from the OS (not an allocator estimate). Record the machine.
+- **Numbers are local.** The `-PB` files never reach CI, so CI cannot gate time or memory.
+  Where a spec needs a CI guard, use allocation counts or buffer sizes on synthetic files.
+- **Order by the harness.** The backlog order above is a guess. The harness's baseline
+  decides what is worth doing, and a line it shows to be small can be dropped.
+- SPEC-100 FU-2 (a hostile halo makes each strip develop the whole plane; bounded, no
+  panic) is a candidate only if the harness shows it matters on a real file.
+
+## Dependencies
+
+### Depends on
+- STAGE-034 (shipped): the warped colour develop, the developed mix and the CA step.
+- The held corpus under `IRRADIANCE_CORPUS_DIR`.
+
+### Enables
+- The release stage: publishing the mixer with its measured cost, lower where this stage
+  wins.
+- onyx's iPad export of 60 MP Leica files.
+
+## Stage-Level Reflection
+
+*Filled in when status moves to shipped. Run Prompt 1c (Stage Ship) in
+FIRST_SESSION_PROMPTS.md to draft this.*
+
+- **Did we deliver the outcome in "What This Stage Is"?** <yes/no + notes>
+- **How many specs did it actually take?** <number vs. plan>
+- **How many outlines survived unchanged?** <n of m — only if this stage was
+  framed with `just frame-stage`. Counts outlines whose scope held from frame to
+  ship. A low number means framing ran ahead of what was knowable; a high one
+  means it's paying for itself.>
+- **What changed between starting and shipping?** <one sentence>
+- **Lessons that should update AGENTS.md, templates, or constraints?**
+  - <one-line updates>
+- **Signals dispositioned at this close?** (Prompt 1d step 7) Every
+  `type: lesson` signal in `/guidance/signals.yaml` owned by this stage close
+  was walked — codified (at its bar), left `watch`, or dropped. No silent carry.
+  - <note what codified / what's still watch + its N>
+- **Should any spec-level reflections be promoted to stage-level lessons?**
+  - <one-line items — record below-bar ones as `watch` signals; don't codify yet>
