@@ -388,6 +388,27 @@ fn threaded_errors_match_the_single_thread_errors() {
 /// bands), and every thread count gives the single-thread bytes, on every Bayer
 /// phase and orientation of the odd-top geometry. 64 is above both the output
 /// and the `ActiveArea` height, so some bands would be empty.
+
+/// 64-bit FNV-1a, continued from `hash` over `bytes` (`tests/determinism.rs`'s
+/// hash; `0xcbf2_9ce4_8422_2325` starts one).
+fn fnv1a_from(mut hash: u64, bytes: impl IntoIterator<Item = u8>) -> u64 {
+    for b in bytes {
+        hash ^= u64::from(b);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash
+}
+
+/// The warped test's digests computed on `main` (ed02a01, the full camera
+/// buffer) before `SPEC-109` (`DEC-093`) replaced it: one per Bayer phase, over
+/// orientations 1 to 8 of the single-thread `u16` then `f32` outputs.
+const WARPED_MAIN_PINS: [u64; 4] = [
+    0x8321980e56d257b5,
+    0x677c3fbe6aa6d9dd,
+    0x9586472a141249b5,
+    0x8d11135ccdacbeb5,
+];
+
 #[test]
 fn threaded_colour_develop_with_a_mandatory_warp_equals_single_threaded() {
     // `WarpRectilinear` (id 1), mandatory, N = 3: red, green, blue radial sets.
@@ -412,7 +433,9 @@ fn threaded_colour_develop_with_a_mandatory_warp_equals_single_threaded() {
     list.extend_from_slice(&params);
 
     let mosaic = noisy_mosaic(GEO_W, GEO_H);
+    let mut digests = Vec::new();
     for pattern in BAYER_PHASES {
+        let mut digest = 0xcbf2_9ce4_8422_2325u64;
         for orientation in 1..=8 {
             let mut s = geometry_sensor(&pattern, Some(orientation));
             s.opcode_list_3 = Some(list.clone());
@@ -423,6 +446,12 @@ fn threaded_colour_develop_with_a_mandatory_warp_equals_single_threaded() {
             let want = single_colour(&s, &mosaic);
             assert_ne!(want, single_colour(&plain, &mosaic), "the warp is applied");
             let want_f32 = single_f32(&s, &mosaic);
+            digest = fnv1a_from(
+                digest,
+                want.iter()
+                    .flat_map(|v| v.to_le_bytes())
+                    .chain(want_f32.iter().flat_map(|v| v.to_le_bytes())),
+            );
             for threads in [1, 2, 3, 4, 5, 7, 8, 13, 64] {
                 assert_eq!(
                     threaded_colour(&s, &mosaic, threads),
@@ -436,5 +465,7 @@ fn threaded_colour_develop_with_a_mandatory_warp_equals_single_threaded() {
                 );
             }
         }
+        digests.push(digest);
     }
+    assert_eq!(digests, WARPED_MAIN_PINS, "{digests:#x?}");
 }

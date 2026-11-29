@@ -5877,4 +5877,303 @@ mod tests {
             assert_eq!(mono[i], mono_mix_pixel(&row, tri), "mono pixel {i}");
         }
     }
+
+    // ─────────────────────────────────────────────────────────────────────
+    // SPEC-109 (DEC-093): the warped colour develop's fixtures and their
+    // digests computed on `main` (ed02a01) before the ring path replaced the
+    // full camera buffer, so tier A can say the bytes did not move.
+    // ─────────────────────────────────────────────────────────────────────
+
+    /// 64-bit FNV-1a over `bytes`, as `tests/determinism.rs` hashes.
+    fn fnv1a(bytes: impl IntoIterator<Item = u8>) -> u64 {
+        let mut hash = 0xcbf2_9ce4_8422_2325u64;
+        for b in bytes {
+            hash ^= u64::from(b);
+            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        hash
+    }
+
+    /// A one-`WarpRectilinear` `OpcodeList3` with `sets` and the optical
+    /// centre `(cx, cy)`.
+    fn warp_list_at(sets: &[[f64; 4]], cx: f64, cy: f64) -> Vec<u8> {
+        let mut list = ca_warp_list(sets);
+        let at = list.len() - 16;
+        list[at..at + 8].copy_from_slice(&cx.to_be_bytes());
+        list[at + 8..].copy_from_slice(&cy.to_be_bytes());
+        list
+    }
+
+    /// One ring-path fixture: a `width × height` sensor (the `ca_sensor`
+    /// calibration and RGGB), its `ActiveArea` and its `OpcodeList3`.
+    struct RingFixture {
+        name: &'static str,
+        width: u32,
+        height: u32,
+        active: Option<crate::ifd::ActiveArea>,
+        list: Vec<u8>,
+    }
+
+    impl RingFixture {
+        fn sensor(&self, orientation: u32) -> Sensor {
+            let mut sensor = ca_sensor(self.list.clone());
+            sensor.width = self.width;
+            sensor.height = self.height;
+            sensor.active_area = self.active;
+            sensor.orientation = Some(orientation);
+            sensor
+        }
+
+        fn src(&self) -> Vec<u16> {
+            (0..self.width * self.height)
+                .map(|i| u16::try_from((i * 7919 + 1234) % 50000 + 3000).unwrap())
+                .collect()
+        }
+    }
+
+    fn active(top: u32, left: u32, bottom: u32, right: u32) -> Option<crate::ifd::ActiveArea> {
+        Some(crate::ifd::ActiveArea {
+            top,
+            left,
+            bottom,
+            right,
+        })
+    }
+
+    /// The fixtures `warped_colour_is_main_s_bytes` pins, in order:
+    /// - the three cases of `warped_colour_runs_the_ring_and_never_misses`
+    ///   (SPEC-108's AC1 cases: `N = 3` differing sets, `N = 1`, and the
+    ///   verify's narrow two-column strong-red `ActiveArea`);
+    /// - `tall`, `tall-n1`: 36 × 160 `ActiveArea`s that keep several bands
+    ///   under the hostile cap, with and without the CA step;
+    /// - `overlap`: a 6 × 400 `ActiveArea` whose `W` folds (`f = 1 − 0.9 u²`),
+    ///   so the edge bands read rows of their neighbours and a tile's raw
+    ///   per-row bounds are not monotone;
+    /// - `hostile`, `hostile-huge`: the two `W`s of
+    ///   `the_hostile_cap_halves_the_bands` (every row reading across the
+    ///   frame, and a huge `kr1` that overflows to a non-finite `sy`).
+    fn ring_fixtures() -> Vec<RingFixture> {
+        let strong_red = [0.6, -0.04, -0.05, 0.01];
+        vec![
+            RingFixture {
+                name: "n3",
+                width: 24,
+                height: 20,
+                active: None,
+                list: ca_warp_list(&[CA_RED, CA_GREEN, CA_BLUE]),
+            },
+            RingFixture {
+                name: "n1",
+                width: 24,
+                height: 20,
+                active: None,
+                list: ca_warp_list(&[CA_GREEN]),
+            },
+            RingFixture {
+                name: "narrow",
+                width: 24,
+                height: 20,
+                active: active(0, 10, 20, 12),
+                list: ca_warp_list(&[strong_red, CA_GREEN, CA_BLUE]),
+            },
+            RingFixture {
+                name: "tall",
+                width: 40,
+                height: 164,
+                active: active(3, 2, 163, 38),
+                list: ca_warp_list(&[CA_RED, CA_GREEN, CA_BLUE]),
+            },
+            RingFixture {
+                name: "tall-n1",
+                width: 40,
+                height: 164,
+                active: active(3, 2, 163, 38),
+                list: warp_list_at(&[CA_GREEN], 0.4, 0.55),
+            },
+            RingFixture {
+                name: "overlap",
+                width: 12,
+                height: 404,
+                active: active(2, 3, 402, 9),
+                list: ca_warp_list(&[[1.0, 0.0, -0.9, 0.0]]),
+            },
+            RingFixture {
+                name: "hostile",
+                width: 40,
+                height: 164,
+                active: active(3, 2, 163, 38),
+                list: ca_warp_list(&[[1.0, -2.0, 0.0, 0.0]]),
+            },
+            RingFixture {
+                name: "hostile-huge",
+                width: 40,
+                height: 164,
+                active: active(3, 2, 163, 38),
+                list: ca_warp_list(&[[1.0, 1e308, 0.0, 0.0]]),
+            },
+        ]
+    }
+
+    /// The digest of `fixture` at `orientation`: the `u16` bytes, then the
+    /// `f32` bit patterns, of the single-thread entries.
+    fn ring_digest(fixture: &RingFixture, orientation: u32, threads: usize) -> u64 {
+        let sensor = fixture.sensor(orientation);
+        let src = fixture.src();
+        let (ow, oh) = crate::develop::output_dimensions(&sensor).unwrap();
+        let n = usize::try_from(ow * oh * 3).unwrap();
+        let mut a = vec![0xA5A5u16; n];
+        let mut b = vec![-1f32; n];
+        if threads == 1 {
+            develop_color_into(&sensor, &src, &mut a).unwrap();
+            develop_color_f32_into(&sensor, &src, &mut b).unwrap();
+        } else {
+            develop_color_into_threaded(&sensor, &src, &mut a, threads).unwrap();
+            develop_color_f32_into_threaded(&sensor, &src, &mut b, threads).unwrap();
+        }
+        fnv1a(
+            a.iter()
+                .flat_map(|v| v.to_le_bytes())
+                .chain(b.iter().flat_map(|v| v.to_bits().to_le_bytes())),
+        )
+    }
+
+    /// Each fixture's digests at orientations 1 to 8, computed on `main`
+    /// (ed02a01, the full-buffer body) by the single-thread entries.
+    const MAIN_RING_PINS: [(&str, [u64; 8]); 8] = [
+        (
+            "n3",
+            [
+                0x7791b02c7b0bee71,
+                0x419a79420b26346d,
+                0xd2a7dcfde3b63ed9,
+                0x3a18ccc45213bf1d,
+                0x248dac2397979a39,
+                0xb41160f3d8d7f7e9,
+                0xa9ec43ebed930499,
+                0x89f258409e27cc89,
+            ],
+        ),
+        (
+            "n1",
+            [
+                0x3f936d19f22e2e43,
+                0x8c5ec99c3e406ef7,
+                0x050ff539f6e6723f,
+                0x53229e38f490d513,
+                0xc11871817c55bc2b,
+                0x0ce57c726f33248f,
+                0x09dd8678897277af,
+                0xb44d3954b91ee7f3,
+            ],
+        ),
+        (
+            "narrow",
+            [
+                0xd574a4f494509076,
+                0x54696ae4a91667ba,
+                0x36e8183e6acfb596,
+                0x22c7abe2b32abf92,
+                0x62563947faec36a6,
+                0xc2cf05fa17e8f932,
+                0xcd04b6b440761056,
+                0x688b4af93db225f2,
+            ],
+        ),
+        (
+            "tall",
+            [
+                0x43e13d37318a4a9b,
+                0x2f7db99e2c0ec517,
+                0x9b604e7916879917,
+                0xfa374da9f38bdb93,
+                0x310fed262cac20d3,
+                0x881c0caace76bc77,
+                0xd6608b375fdc8077,
+                0x4dcac43863d1df6b,
+            ],
+        ),
+        (
+            "tall-n1",
+            [
+                0xdc47dd130ac370f3,
+                0x26769850bc91a50f,
+                0xe332b92247fdc3fb,
+                0x562a0ab933e88127,
+                0x81a46b4a5e96a3fb,
+                0x4cd154c58a4edecb,
+                0xde02c3a3f1226083,
+                0x90df6716952f136b,
+            ],
+        ),
+        (
+            "overlap",
+            [
+                0xc79856c3ddda7e85,
+                0x44ef0d34f815e159,
+                0x5287d689b331b42d,
+                0x72646c5c10506979,
+                0x6a86721634afc42d,
+                0x363c4216c5af5ad5,
+                0x85a068d42eec240d,
+                0x1014ab1bbe782705,
+            ],
+        ),
+        (
+            "hostile",
+            [
+                0x19fed278a0081c5b,
+                0x44c9a6f310671bef,
+                0xc4c4378bd69f7d47,
+                0xb14db6e233ed4a3b,
+                0xad0209620b24eb83,
+                0xb4c3d4838e7a3adf,
+                0x42d17d0106266edf,
+                0xdeca5c51dd2df35b,
+            ],
+        ),
+        (
+            "hostile-huge",
+            [
+                0x30534eebed5f6265,
+                0x1f17d826e3e03a65,
+                0xd9f1b73e5cb03d65,
+                0xead489b012e56565,
+                0x79b461c4cd63f865,
+                0xc499cce132e1ba65,
+                0x3ec53fccec5ec865,
+                0x02ebcde09bccc065,
+            ],
+        ),
+    ];
+
+    /// SPEC-109 AC2 (`DEC-093`): every warped entry, single-thread and
+    /// threaded at T = 1, 2, 3, 4, 5, 7, 8, 13 and 64, gives `main`'s bytes on
+    /// every ring fixture and orientation. The old body is gone, so these
+    /// pins are tier A's only oracle for "unchanged".
+    #[test]
+    fn warped_colour_is_main_s_bytes() {
+        let fixtures = ring_fixtures();
+        let got: Vec<(&str, [u64; 8])> = fixtures
+            .iter()
+            .map(|f| {
+                (
+                    f.name,
+                    core::array::from_fn(|o| ring_digest(f, o as u32 + 1, 1)),
+                )
+            })
+            .collect();
+        assert_eq!(got.as_slice(), MAIN_RING_PINS.as_slice(), "{got:#x?}");
+        for (fixture, (_, pins)) in fixtures.iter().zip(MAIN_RING_PINS) {
+            for (orientation, pin) in (1u32..=8).zip(pins) {
+                for threads in [2usize, 3, 4, 5, 7, 8, 13, 64] {
+                    assert_eq!(
+                        ring_digest(fixture, orientation, threads),
+                        pin,
+                        "{} orientation {orientation}, {threads} threads",
+                        fixture.name
+                    );
+                }
+            }
+        }
+    }
 }

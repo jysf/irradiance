@@ -762,16 +762,51 @@ fn ac6_colour_tangential_scan_is_first_in_plane_order_and_beats_the_fold() {
 // AC8: threads
 // ─────────────────────────────────────────────────────────────────────────────
 
+/// 64-bit FNV-1a, continued from `hash` over `bytes` (`tests/determinism.rs`'s
+/// hash; `0xcbf2_9ce4_8422_2325` starts one).
+fn fnv1a_from(mut hash: u64, bytes: impl IntoIterator<Item = u8>) -> u64 {
+    for b in bytes {
+        hash ^= u64::from(b);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash
+}
+
+/// AC8's digests computed on `main` (ed02a01, the full camera buffer) before
+/// `SPEC-109` (`DEC-093`) replaced it: one per variant and set list, in
+/// `ac8_threads_give_the_same_bytes`' order, over orientations 1 to 8 of the
+/// single-thread `u16` then `f32` outputs.
+const AC8_MAIN_PINS: [u64; 12] = [
+    0x07e8eff0052bddcd,
+    0xce122b1f61635bfd,
+    0xfd8cd1fc8a06b2c5,
+    0xe67c5adc593dcc35,
+    0x145ade238745806d,
+    0xf968f0953360e9ad,
+    0xbac1dbc9811d572d,
+    0x5888f35823894fc5,
+    0x5e4591623353d365,
+    0x90e61858cb13f675,
+    0x3d8097d13fa059f5,
+    0x80420496772eb4fd,
+];
+
 #[test]
 fn ac8_threads_give_the_same_bytes() {
     let src = mosaic();
+    let mut digests = Vec::new();
     for variant in Variant::ALL {
         let (cx, cy) = variant.centre();
         for sets in [vec![RED, GREEN, BLUE], vec![RED, GREEN, GREEN], vec![GREEN]] {
             let list = warp_list(&sets, cx, cy, MANDATORY);
+            let mut digest = 0xcbf2_9ce4_8422_2325u64;
             for orientation in 1..=8 {
                 let sensor = sensor_with(&src, Some(&list), variant, orientation);
                 let one = four(&sensor, &src, 1).unwrap();
+                digest = fnv1a_from(
+                    digest,
+                    one[0].iter().chain(&one[1]).flat_map(|v| v.to_le_bytes()),
+                );
                 assert!(one[0] == one[2] && one[1] == one[3], "threaded at 1");
                 for threads in [2, 3, 4, 5, 7, 8, 13, 64] {
                     let got = four(&sensor, &src, threads).unwrap();
@@ -782,6 +817,8 @@ fn ac8_threads_give_the_same_bytes() {
                     );
                 }
             }
+            digests.push(digest);
         }
     }
+    assert_eq!(digests, AC8_MAIN_PINS, "{digests:#x?}");
 }
