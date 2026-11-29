@@ -5702,18 +5702,44 @@ mod tests {
             .collect()
     }
 
-    /// SPEC-108 AC1 (`DEC-092`): with a mandatory `N = 3` warp whose sets
-    /// differ, the threaded colour entries take the banded warped path, phase
-    /// 1 over `min(T, A_h)` bands and phase 2 over `min(T, out_h)`, for
-    /// orientations 1 and 8, and give the single-thread bytes. The fallback
-    /// (the single-thread body under a warp) reports `None` and fails here,
-    /// which the output-equality tests cannot see. `T = 22` sits between the
-    /// `ActiveArea` height (20) and orientation 8's output height (24).
+    /// SPEC-108 AC1 (`DEC-092`): with a mandatory warp, the threaded colour
+    /// entries take the banded warped path, phase 1 over `min(T, A_h)` bands
+    /// and phase 2 over `min(T, out_h)`, for every orientation 1 to 8, with the CA step (`N = 3`, sets that differ)
+    /// and without it (`N = 1`), and give the single-thread bytes. The
+    /// fallback (the single-thread body under a warp) reports `None` and fails
+    /// here, which the output-equality tests cannot see, so a fallback kept for
+    /// one orientation or for one phase-1 branch fails too (verify). `T = 22`
+    /// sits between the `ActiveArea` height (20) and the 90° rotations'
+    /// output height (24); `usize::MAX` is clamped to the rows.
     #[test]
     fn threaded_warped_colour_takes_the_banded_path() {
         let src = ca_src();
-        for orientation in [1u32, 8] {
-            let mut sensor = ca_sensor(ca_warp_list(&[CA_RED, CA_GREEN, CA_BLUE]));
+        // The third case is a red set that pulls red up to 40 % toward the
+        // centre, so its reads stay inside the frame, on a two-column
+        // `ActiveArea`, so the half-diagonal `m` is close to the half-height and
+        // the bound `H = ⌈B⌉ + 1` close to the rows a pixel really reads. A
+        // band that develops `H − 2` rows each side then reads rows that never
+        // arrived (verify). On the full-width fixtures the reach is two rows or
+        // more under `H`, so a short halo is invisible there. `H − 1` is still
+        // enough whenever `B` is not a whole number, by the bound's own `+ 1`.
+        let strong_red = [0.6, -0.04, -0.05, 0.01];
+        let narrow = crate::ifd::ActiveArea {
+            top: 0,
+            left: 10,
+            bottom: 20,
+            right: 12,
+        };
+        let cases = [
+            (ca_warp_list(&[CA_RED, CA_GREEN, CA_BLUE]), None),
+            (ca_warp_list(&[CA_GREEN]), None),
+            (ca_warp_list(&[strong_red, CA_GREEN, CA_BLUE]), Some(narrow)),
+        ];
+        for ((list, active_area), orientation) in cases
+            .iter()
+            .flat_map(|case| (1u32..=8).map(move |o| (case, o)))
+        {
+            let mut sensor = ca_sensor(list.clone());
+            sensor.active_area = *active_area;
             sensor.orientation = Some(orientation);
             let (ow, oh) = crate::develop::output_dimensions(&sensor).unwrap();
             let n = usize::try_from(ow * oh * 3).unwrap();
@@ -5721,7 +5747,7 @@ mod tests {
             develop_color_into(&sensor, &src, &mut want).unwrap();
             let mut want_f32 = vec![0f32; n];
             develop_color_f32_into(&sensor, &src, &mut want_f32).unwrap();
-            for threads in [4usize, 22] {
+            for threads in [2usize, 4, 7, 22, usize::MAX] {
                 let bands = Some((threads.min(20), threads.min(usize::try_from(oh).unwrap())));
                 let mut got = vec![0xA5A5u16; n];
                 assert_eq!(

@@ -2446,6 +2446,77 @@ mod tests {
         }
     }
 
+    /// `SPEC-108` verify (`DEC-092` item 2): one band of the threaded warped
+    /// gather walks exactly its own output rows. For every orientation, frames
+    /// smaller and larger than `ORIENT_TILE` (so a band edge falls inside a
+    /// tile), and band splits that do and do not divide the height (T = 1, 2,
+    /// 3, 7, 13, the height and more than the height, as `run_row_bands` cuts
+    /// them), each band visits every pixel of its rows once and nothing
+    /// outside them, and each pixel's `(out_index, active_x, active_y)` is the
+    /// whole walk's. The output tests cannot see a band that also walks rows
+    /// outside its range (its stores are dropped), only its time.
+    #[test]
+    fn a_row_range_walk_visits_exactly_its_rows_with_the_whole_walks_map() {
+        use std::collections::HashMap;
+        for (crop_w, crop_h) in [(1u32, 1u32), (5, 3), (64, 64), (130, 70), (65, 129)] {
+            for orientation in 1u32..=8 {
+                let mut sensor = base_sensor();
+                sensor.width = crop_w + 3;
+                sensor.height = crop_h + 2;
+                sensor.active_area = Some(ActiveArea {
+                    top: 1,
+                    left: 2,
+                    bottom: crop_h + 2,
+                    right: crop_w + 3,
+                });
+                sensor.orientation = Some(orientation);
+                let geometry = resolve_geometry(&sensor).unwrap();
+                let (ow, oh) =
+                    oriented_dimensions(orientation, geometry.crop_width, geometry.crop_height);
+                let mut whole = HashMap::new();
+                for_each_cropped_active_pixel(&geometry, ow, oh, |out, x, y| {
+                    assert!(
+                        whole.insert(out, (x, y)).is_none(),
+                        "the whole walk repeats {out}"
+                    );
+                });
+                let pixels = usize::try_from(ow * oh).unwrap();
+                assert_eq!(whole.len(), pixels);
+                for threads in [1u32, 2, 3, 7, 13, oh, oh + 5] {
+                    let bands = threads.clamp(1, oh);
+                    let mut seen = 0usize;
+                    for i in 0..bands {
+                        let (y0, y1) = (oh * i / bands, oh * (i + 1) / bands);
+                        let mut band = HashMap::new();
+                        for_each_out_pixel_in_rows(orientation, ow, y0..y1, |x, y| {
+                            assert!(
+                                x < ow && (y0..y1).contains(&y),
+                                "{x},{y} outside {y0}..{y1}"
+                            );
+                        });
+                        for_each_cropped_active_pixel_in_rows(
+                            &geometry,
+                            ow,
+                            y0..y1,
+                            |out, x, y| {
+                                assert_eq!(whole.get(&out), Some(&(x, y)), "pixel {out}");
+                                assert!(band.insert(out, ()).is_none(), "band repeats {out}");
+                            },
+                        );
+                        let expected = usize::try_from((y1 - y0) * ow).unwrap();
+                        assert_eq!(
+                            band.len(),
+                            expected,
+                            "orientation {orientation}, {crop_w}x{crop_h}, band {y0}..{y1}"
+                        );
+                        seen += band.len();
+                    }
+                    assert_eq!(seen, pixels, "orientation {orientation}, {threads} bands");
+                }
+            }
+        }
+    }
+
     #[test]
     fn normalize_maps_the_endpoints_and_an_interior_point() {
         assert_eq!(normalize(512, 512, 16383), 0);
