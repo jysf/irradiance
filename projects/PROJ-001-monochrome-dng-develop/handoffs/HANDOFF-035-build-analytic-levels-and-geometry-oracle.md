@@ -208,7 +208,7 @@ this — it transcribes it. The reflection questions are part of completion.*
 - **Estimated USD:** $24.15 (per-component: input $3, output $15, 1h cache-write $6, cache-read $0.30 per MTok — published Sonnet-tier rates)
 - **Duration (minutes):** ~65
 - **Source of the number:** harness report — this session's own transcript file,
-  `~/.claude/projects/-Users-jyashinsky-PSeven-experiments-crustimg-redo-plus-irradiance/69b4c29b-d5cc-4fd8-8ef7-d2da3fdf661c.jsonl`,
+  `~/.claude/projects/-Users-<user>-PSeven-experiments-crustimg-redo-plus-irradiance/69b4c29b-d5cc-4fd8-8ef7-d2da3fdf661c.jsonl`,
   identified by the **scratchpad-dir uuid** (`69b4c29b-d5cc-4fd8-8ef7-d2da3fdf661c`), not by
   content match — the same project transcript directory also holds the orchestrator's own live
   session from writing this handoff (signal `orchestrator-transcript-looks-like-a-prior-attempt`).

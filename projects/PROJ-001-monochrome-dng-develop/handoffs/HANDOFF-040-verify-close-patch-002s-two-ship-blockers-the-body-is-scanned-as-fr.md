@@ -220,9 +220,9 @@ rustup show active-toolchain                      nightly-aarch64-apple-darwin (
 # just lint-ci  (the list I ran)
 PATH="$HOME/.cargo/bin:$PATH" cargo +stable clippy --version
                                                   clippy 0.1.98 (88d9e12ae1 2026-08-18)
-command -v cargo-clippy      (under that PATH)    /Users/jyashinsky/.cargo/bin/cargo-clippy
-readlink -f  "                "                  /Users/jyashinsky/.cargo/bin/rustup   ← shim
-rustup which --toolchain stable cargo-clippy      /Users/jyashinsky/.rustup/toolchains/
+command -v cargo-clippy      (under that PATH)    ~/.cargo/bin/cargo-clippy
+readlink -f  "                "                  ~/.cargo/bin/rustup   ← shim
+rustup which --toolchain stable cargo-clippy      ~/.rustup/toolchains/
                                                     stable-aarch64-apple-darwin/bin/cargo-clippy
 ```
 

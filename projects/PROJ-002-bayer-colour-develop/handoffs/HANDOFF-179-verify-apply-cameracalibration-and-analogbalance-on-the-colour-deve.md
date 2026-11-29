@@ -94,12 +94,12 @@ SPEC-085 implements DEC-076:
   file, the six re-pins and their causes, the AC6 mutant table and two approved
   deviations. Check each claim yourself.
 - **The SDK:** objects at
-  `/Users/jyashinsky/PSeven/experiments/crustimg_redo_plus/tools/dng_sdk/build/obj`,
+  `~/PSeven/experiments/crustimg_redo_plus/tools/dng_sdk/build/obj`,
   headers under `.../tools/dng_sdk/src/dng_sdk_1_7_1/dng_sdk/source`. Its
   `dng_color_spec.cpp` is the class-4 reference for DEC-076 §2, §4 and §5.
 - **Toolchain:**
   - AGENTS.md §5–6. Run `just test`, never `just test --all-features`.
-  - Set `IRRADIANCE_CORPUS_DIR=/Users/jyashinsky/PSeven/experiments/crustimg_redo_plus/images`
+  - Set `IRRADIANCE_CORPUS_DIR=~/PSeven/experiments/crustimg_redo_plus/images`
     and use the files in place.
   - Give every mutant copy its own `CARGO_TARGET_DIR`, and read each panic message.
 

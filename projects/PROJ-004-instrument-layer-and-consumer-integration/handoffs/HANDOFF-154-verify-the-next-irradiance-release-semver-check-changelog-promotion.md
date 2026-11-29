@@ -97,7 +97,7 @@ honestly described?"** Return exactly one verdict.
 - **Toolchain:**
   - AGENTS.md §5–6. `just test` takes about 3 min with the corpus.
   - For tier B, set
-    `IRRADIANCE_CORPUS_DIR=/Users/jyashinsky/PSeven/experiments/crustimg_redo_plus/images`.
+    `IRRADIANCE_CORPUS_DIR=~/PSeven/experiments/crustimg_redo_plus/images`.
 
 ## The verify contract
 

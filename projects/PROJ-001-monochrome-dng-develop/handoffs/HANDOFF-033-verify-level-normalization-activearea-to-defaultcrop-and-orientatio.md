@@ -615,7 +615,7 @@ would catch on a **future** change, plus two documentation inaccuracies.
 - **Estimated USD: $31.15**
 - **Duration (minutes): ~25**
 - **Source of the number:** this session's own transcript,
-  `~/.claude/projects/-Users-jyashinsky-PSeven-experiments-crustimg-redo-plus-irradiance/152ae964-ca8c-4e65-8fbf-d9867b04bd82.jsonl`,
+  `~/.claude/projects/-Users-<user>-PSeven-experiments-crustimg-redo-plus-irradiance/152ae964-ca8c-4e65-8fbf-d9867b04bd82.jsonl`,
   **deduped by `message.id`** — 143 usage objects, **76 unique ids**, all reporting
   `message.model = claude-opus-5`. No sub-agent was used, so there is no `subagent_tokens`
   split.

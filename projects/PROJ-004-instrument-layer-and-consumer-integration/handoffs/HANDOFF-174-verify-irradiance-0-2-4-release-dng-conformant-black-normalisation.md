@@ -87,10 +87,10 @@ decides whether the user tags this tree.
 - **What's released:** DEC-070 (both §3 amendments), SPEC-078, SPEC-080, and the scripts from
   SPEC-079/080/083.
 - **The SDK:** `dng_validate` at
-  `/Users/jyashinsky/PSeven/experiments/crustimg_redo_plus/tools/dng_sdk/build/dng_validate`.
+  `~/PSeven/experiments/crustimg_redo_plus/tools/dng_sdk/build/dng_validate`.
   Write outputs into your scratchpad only, never into any checkout.
 - **Toolchain:** AGENTS.md §5–6. Run `just test`, never `just test --all-features`. Set
-  `IRRADIANCE_CORPUS_DIR=/Users/jyashinsky/PSeven/experiments/crustimg_redo_plus/images`.
+  `IRRADIANCE_CORPUS_DIR=~/PSeven/experiments/crustimg_redo_plus/images`.
   Run long suites in the foreground, or keep working until they finish; don't end your turn
   while a run is still going.
 

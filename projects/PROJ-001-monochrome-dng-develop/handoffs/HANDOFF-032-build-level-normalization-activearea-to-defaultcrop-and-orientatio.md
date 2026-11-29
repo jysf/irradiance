@@ -242,7 +242,7 @@ No ship-blockers found.
 ### Token accounting
 
 Computed from this session's own transcript
-(`~/.claude/projects/-Users-jyashinsky-PSeven-experiments-crustimg-redo-plus-irradiance/2a8063c7-df8a-4c92-9dc4-86383047d490.jsonl`),
+(`~/.claude/projects/-Users-<user>-PSeven-experiments-crustimg-redo-plus-irradiance/2a8063c7-df8a-4c92-9dc4-86383047d490.jsonl`),
 deduped by `message.id` (142 unique assistant turns with usage), all on
 `claude-sonnet-5` — no sub-agent, so no `subagent_tokens` split. Session span
 07:40:32 → 08:16:00 UTC = **35 minutes**.

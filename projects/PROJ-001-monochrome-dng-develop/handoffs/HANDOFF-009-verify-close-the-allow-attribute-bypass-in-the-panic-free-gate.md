@@ -483,7 +483,7 @@ placement *in*.
 - **Source of the number:** summed the `usage` objects in this session's own
   transcript — the same data `/cost` derives from. `/cost` is a client-side slash
   command the assistant cannot execute as a tool. Transcript:
-  `~/.claude/projects/-Users-jyashinsky-PSeven-experiments-crustimg-redo-plus-irradiance-verify-spec-006/42350191-f9e4-4121-bca2-9b4b876ef5bb.jsonl`,
+  `~/.claude/projects/-Users-<user>-PSeven-experiments-crustimg-redo-plus-irradiance-verify-spec-006/42350191-f9e4-4121-bca2-9b4b876ef5bb.jsonl`,
   deduplicated by `message.id`.
 - **Composition:** input 84 + output 44,391 + cache-write 137,798 + cache-read
   4,632,484 over 42 deduplicated assistant turns. **Cache-read share: 96.2%** —

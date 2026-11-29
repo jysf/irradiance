@@ -115,7 +115,7 @@ no new `Error` variant, no version bump and no change to any existing output.
   report a mismatch rather than editing it.
 - **The manifest values in Design §5** were measured on disk: sha256, bytes, dnglab
   checksums, and exiftool's preview pins.
-- **Probe source** (not in the repo): `/Users/jyashinsky/Library/Application Support/Claude/side-session-notes/local_b96e1f4e-3647-4291-8ea1-c0380156642b/spec-097-design-probe.rs.txt`.
+- **Probe source** (not in the repo): `~/Library/Application Support/Claude/side-session-notes/local_b96e1f4e-3647-4291-8ea1-c0380156642b/spec-097-design-probe.rs.txt`.
   - It ran as a throwaway `examples/` file with `cargo build --release --example` against
     a `check_precision` patched to `>`.
   - It reads `dng_validate` stage-1 and stage-2 TIFFs from a scratch directory. The build

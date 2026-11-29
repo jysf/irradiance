@@ -18,8 +18,7 @@ metadata:
   business:
     criticality: medium               # critical | high | medium | low
     owner: jysf
-    contacts:
-      - "jyashinsky@gmail.com"
+    contacts: []                      # intentionally empty: public repo, use GitHub issues
 
 spec:
   stack:

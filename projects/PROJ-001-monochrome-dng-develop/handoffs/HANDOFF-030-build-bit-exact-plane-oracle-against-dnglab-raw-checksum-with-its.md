@@ -331,7 +331,7 @@ on the build cycle specifically). No ship-blockers.
 ### 8. Cost
 
 Read from this session's own transcript
-(`~/.claude/projects/-Users-jyashinsky-PSeven-experiments-crustimg-redo-plus-irradiance/67c1e250-1ea3-488c-b3ba-1918e609e6f0.jsonl`),
+(`~/.claude/projects/-Users-<user>-PSeven-experiments-crustimg-redo-plus-irradiance/67c1e250-1ea3-488c-b3ba-1918e609e6f0.jsonl`),
 **deduped by `message.id`**: 142 distinct usage-bearing messages, all
 `claude-sonnet-5`. Component breakdown (fresh input 284, cache-read
 38,554,181, cache-creation 359,645 — this session's 1-hour cache TTL, output
