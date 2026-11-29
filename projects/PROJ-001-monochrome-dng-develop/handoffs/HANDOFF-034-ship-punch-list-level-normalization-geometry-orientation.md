@@ -357,7 +357,7 @@ reconstruct it.*
 - **Estimated USD: $12.19**
 - **Duration (minutes): ~40**
 - **Source of the number:** this session's own transcript
-  (`~/.claude/projects/-Users-jyashinsky-PSeven-experiments-crustimg-redo-plus-irradiance/1600fcb0-173b-43a7-a240-21fb2c66a001.jsonl`
+  (`~/.claude/projects/-Users-USER-PSeven-experiments-crustimg-redo-plus-irradiance/1600fcb0-173b-43a7-a240-21fb2c66a001.jsonl`
   — its UUID matches this session's own scratchpad directory, confirming it, not a
   guess), **deduped by `message.id`**: 128 unique usage-bearing messages, all reporting
   `message.model = claude-sonnet-5`, matching the system prompt exactly.

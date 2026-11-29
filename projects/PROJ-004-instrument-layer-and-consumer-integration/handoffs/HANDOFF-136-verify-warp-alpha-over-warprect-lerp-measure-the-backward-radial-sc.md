@@ -121,7 +121,7 @@ The build delivers:
 - **Toolchain:** AGENTS.md §5–6 and `guidance/toolchain-brief.md`.
   - `just test` already passes `--all-features`; add no flag.
   - For tier B, set
-    `IRRADIANCE_CORPUS_DIR=/Users/jyashinsky/PSeven/experiments/crustimg_redo_plus/images`.
+    `IRRADIANCE_CORPUS_DIR=~/PSeven/experiments/crustimg_redo_plus/images`.
     Use the files in place; never copy them into the repo.
   - The tier-B `warp_alpha` binary takes about 7 min in debug; run it in the background.
 

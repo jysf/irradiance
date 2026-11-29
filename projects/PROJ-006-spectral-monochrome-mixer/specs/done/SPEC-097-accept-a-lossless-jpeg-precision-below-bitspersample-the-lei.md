@@ -279,7 +279,7 @@ today.
 
 **Facts the design probe measured (2026-11-27, release build, this machine).** The probe
 relaxed `check_precision` to `P > BitsPerSample` in an uncommitted prototype. Its source,
-not in the repo: `/Users/jyashinsky/Library/Application Support/Claude/side-session-notes/local_b96e1f4e-3647-4291-8ea1-c0380156642b/spec-097-design-probe.rs.txt`
+not in the repo: `~/Library/Application Support/Claude/side-session-notes/local_b96e1f4e-3647-4291-8ea1-c0380156642b/spec-097-design-probe.rs.txt`
 (its output is `spec-097-design-probe-output.txt` and the synthetic-fixture dumper is
 `spec-097-design-synth-fixtures.rs.txt`, in the same folder).
 

@@ -95,7 +95,7 @@ SPEC-087 implements DEC-078:
   deviations. Check each claim yourself.
 - **Toolchain:**
   - AGENTS.md §5–6. Run `just test`, never `just test --all-features`.
-  - Set `IRRADIANCE_CORPUS_DIR=/Users/jyashinsky/PSeven/experiments/crustimg_redo_plus/images`
+  - Set `IRRADIANCE_CORPUS_DIR=~/PSeven/experiments/crustimg_redo_plus/images`
     and use the files in place.
   - Give every mutant copy its own `CARGO_TARGET_DIR`, with touched sources, and read each
     panic message. (The SPEC-086 verify once ran a stale binary by reusing a target dir.)

@@ -184,7 +184,7 @@ matches the SDK's within the pre-registered bound (AC4). On the Pixel 7 Pro that
   the colour MD5 pins in `tests/gain_map_corpus.rs` and anywhere else a colour develop
   of a held file is pinned.
 - **The SDK:** `dng_validate`'s objects are built at
-  `/Users/jyashinsky/PSeven/experiments/crustimg_redo_plus/tools/dng_sdk/build/obj`.
+  `~/PSeven/experiments/crustimg_redo_plus/tools/dng_sdk/build/obj`.
   HANDOFF-178 carries the probe harness's source and link line.
 
 ## Outputs

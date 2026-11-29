@@ -104,14 +104,14 @@ Also:
     `tests/gain_map_corpus.rs` (colour pins), `scripts/sdk-stage2.sh` (the SDK-recipe
     conventions to copy).
 - **The SDK:**
-  - Objects: `/Users/jyashinsky/PSeven/experiments/crustimg_redo_plus/tools/dng_sdk/build/obj`
+  - Objects: `~/PSeven/experiments/crustimg_redo_plus/tools/dng_sdk/build/obj`
     (link all except `dng_validate.o`) plus `../jxl_stubs.o`.
-  - Headers: `/Users/jyashinsky/PSeven/experiments/crustimg_redo_plus/tools/dng_sdk/src/dng_sdk_1_7_1/dng_sdk/source`.
+  - Headers: `~/PSeven/experiments/crustimg_redo_plus/tools/dng_sdk/src/dng_sdk_1_7_1/dng_sdk/source`.
   - `dng_color_spec.cpp` is the class-4 reference for DEC-076 §2, §4 and §5. Read it;
     copy nothing.
 - **Toolchain:**
   - AGENTS.md §5–6.
-  - Set `IRRADIANCE_CORPUS_DIR=/Users/jyashinsky/PSeven/experiments/crustimg_redo_plus/images`.
+  - Set `IRRADIANCE_CORPUS_DIR=~/PSeven/experiments/crustimg_redo_plus/images`.
   - `just test` already passes `--all-features`.
   - Give every red-proof copy its own `CARGO_TARGET_DIR`.
 

@@ -345,7 +345,7 @@ test tests::error_type_is_public_and_non_exhaustive ... ok
 test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 TEST      EXIT=0
 ──────────────────────────────────────────────────────────────
-$ /Users/jyashinsky/.cargo/bin/cargo +1.90.0 check --all-targets --all-features
+$ ~/.cargo/bin/cargo +1.90.0 check --all-targets --all-features
     Checking irradiance v0.1.0 (/Users/…/irradiance-verify-spec-001)
     Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.09s
 MSRV      EXIT=0

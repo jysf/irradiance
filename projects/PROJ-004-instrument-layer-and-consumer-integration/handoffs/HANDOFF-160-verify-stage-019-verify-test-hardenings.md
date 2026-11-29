@@ -86,7 +86,7 @@ and that nothing else changed.
   of HANDOFF-138, HANDOFF-140 and HANDOFF-142.
 - **Toolchain:**
   - AGENTS.md §5–6.
-  - Set `IRRADIANCE_CORPUS_DIR=/Users/jyashinsky/PSeven/experiments/crustimg_redo_plus/images`
+  - Set `IRRADIANCE_CORPUS_DIR=~/PSeven/experiments/crustimg_redo_plus/images`
     and use the files in place. Never copy them.
   - `just test` already passes `--all-features`.
   - Give every mutant copy its own `CARGO_TARGET_DIR`, and read each panic message.

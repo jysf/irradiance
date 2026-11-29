@@ -97,10 +97,10 @@ This is one CI-gated, fully reversible PR. **You never tag, publish or yank.**
   SPEC-060).
 - **Toolchain:**
   - AGENTS.md §5–6.
-  - Set `IRRADIANCE_CORPUS_DIR=/Users/jyashinsky/PSeven/experiments/crustimg_redo_plus/images`
+  - Set `IRRADIANCE_CORPUS_DIR=~/PSeven/experiments/crustimg_redo_plus/images`
     and use the files in place.
   - Optional SDK cross-check: `scripts/sdk-stage2.sh`, with the `dng_validate` at
-    `/Users/jyashinsky/PSeven/experiments/crustimg_redo_plus/tools/dng_sdk/build/dng_validate`.
+    `~/PSeven/experiments/crustimg_redo_plus/tools/dng_sdk/build/dng_validate`.
     Write its outputs to your scratchpad and point `IRRADIANCE_SDK_STAGE2_DIR` at them.
   - `cargo-semver-checks` is already installed.
 

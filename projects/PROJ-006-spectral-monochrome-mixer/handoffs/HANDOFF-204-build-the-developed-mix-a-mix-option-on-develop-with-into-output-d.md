@@ -116,7 +116,7 @@ and no change to any existing output.
 - Opcode lists on the held colour files: Canon and Nikon none in `OpcodeList3`; Pixel 3a and 7 Pro an **optional non-identity** radial `WarpRectilinear` (no tangential terms); Pixel 4a an optional **identity** warp (skipped). Pixel 7 Pro is Orientation 3. The Q2 Monochrom's `FixBadPixelsConstant` and `WarpRectilinear` are both **mandatory** (flags 0).
 - AC4's digests and `scratch_len` numbers were computed by the §2 oracle, not by an implementation. Record them as given; a mismatch is reported.
 - Strips of 512 rows through the public band entry cost 0.99× to 1.06× of the whole-plane mix (256 rows: up to 1.12×).
-- Probe source (not in the repo): `/Users/jyashinsky/Library/Application Support/Claude/side-session-notes/local_b96e1f4e-3647-4291-8ea1-c0380156642b/spec-093-design-probe.rs.txt`. It ran as a throwaway `examples/` file with `cargo run --release --all-features --example`.
+- Probe source (not in the repo): `~/Library/Application Support/Claude/side-session-notes/local_b96e1f4e-3647-4291-8ea1-c0380156642b/spec-093-design-probe.rs.txt`. It ran as a throwaway `examples/` file with `cargo run --release --all-features --example`.
 
 ## Expected Deliverables
 

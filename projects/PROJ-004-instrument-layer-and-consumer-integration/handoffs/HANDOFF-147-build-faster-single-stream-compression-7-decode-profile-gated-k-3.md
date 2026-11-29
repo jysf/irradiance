@@ -119,7 +119,7 @@ and this handoff.
   - `guidance/toolchain-brief.md`;
   - `just test` already passes `--all-features`; add no flag;
   - for tier B, set
-    `IRRADIANCE_CORPUS_DIR=/Users/jyashinsky/PSeven/experiments/crustimg_redo_plus/images`.
+    `IRRADIANCE_CORPUS_DIR=~/PSeven/experiments/crustimg_redo_plus/images`.
     Use the files in place and never copy them into the repo;
   - the full suite takes about 25 min; run it in the background. **Run the ljpeg fuzz
     target for 60 s before it.**

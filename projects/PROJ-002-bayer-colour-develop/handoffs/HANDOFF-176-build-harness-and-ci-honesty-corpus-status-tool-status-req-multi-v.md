@@ -126,7 +126,7 @@ as implementer) for the **`build`** cycle.
 - Run `just test`, not `just test --all-features` (the recipe already passes it).
 - Use `cargo test --no-fail-fast` for totals; a plain run stops at the first failing
   binary.
-- Corpus: `IRRADIANCE_CORPUS_DIR=/Users/jyashinsky/PSeven/experiments/crustimg_redo_plus/images`.
+- Corpus: `IRRADIANCE_CORPUS_DIR=~/PSeven/experiments/crustimg_redo_plus/images`.
   Use the files in place; never copy them into the repo.
 - Don't force-push, merge, tag or publish.
 
@@ -180,7 +180,7 @@ If you cannot complete the task:
   - **AC3(b), a 12-bit expected sample flipped** (3567 to 3568). Same command; it failed with `12-bit Little bytes [AB, CD, EF]`, left `[2748, 3567]`, right `[2748, 3568]`.
   - **AC3(b) extra, `low12` broken** (mask `0x07FF`). Same command; left `[700, 1519]`, right `[2748, 3567]`.
   - **AC4 and AC5 have no meaningful mutant.** A runner outage cannot be staged, and a message has nothing to falsify it.
-- **AC7 gates, local.** Corpus `IRRADIANCE_CORPUS_DIR=/Users/jyashinsky/PSeven/experiments/crustimg_redo_plus/images`, used in place; `exiftool` and `dnglab` are on PATH at `/opt/homebrew/bin`.
+- **AC7 gates, local.** Corpus `IRRADIANCE_CORPUS_DIR=~/PSeven/experiments/crustimg_redo_plus/images`, used in place; `exiftool` and `dnglab` are on PATH at `/opt/homebrew/bin`.
   - **`just test`:** pre-flight `12/12 present … no tier-B test will skip`; 793 passed, 0 failed, 1 ignored over 46 result lines; about 3.5 min. That is 790 before plus the 3 new tests.
   - **`cargo test --all-features --profile corpus --no-fail-fast`** with the corpus: 779 passed, 0 failed, 1 ignored. The 14-test gap to 793 is the three debug `*_alloc` binaries, which `just test` runs separately.
   - **Green:** `just lint-ci`, `just lint`, `cargo fmt --check`, `just lint-no-allow`, `just doc-check` (2 surfaces, 0 warnings), `just typecheck`, `just msrv`, `just validate` (88 artifacts, 387 parse), `scripts/validate-red-proof.sh`, `scripts/gate-audit.sh` (13 scripts), `just gate-audit-red-proof`, `just lint-red-proof`, `scripts/name-length-check.sh` (911 paths), `scripts/cost-audit.sh`, `scripts/decisions-index.sh --check` (75 decisions).

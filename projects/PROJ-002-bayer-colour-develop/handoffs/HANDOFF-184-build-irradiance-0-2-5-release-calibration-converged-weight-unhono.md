@@ -104,9 +104,9 @@ Read these, in this order:
   - the version bump and the promoted `## [0.2.5]` section;
   - the release notes and the internal record;
   - the filled pre-flight.
-- Use `IRRADIANCE_CORPUS_DIR=/Users/jyashinsky/PSeven/experiments/crustimg_redo_plus/images`.
+- Use `IRRADIANCE_CORPUS_DIR=~/PSeven/experiments/crustimg_redo_plus/images`.
   The SDK objects and `dng_validate` are under
-  `/Users/jyashinsky/PSeven/experiments/crustimg_redo_plus/tools/dng_sdk`.
+  `~/PSeven/experiments/crustimg_redo_plus/tools/dng_sdk`.
 - Run `scripts/sdk-colour.sh` and `scripts/sdk-stage2.sh` into your scratchpad, never
   into the repository.
 - **Stop and report, do not fix,** if:
