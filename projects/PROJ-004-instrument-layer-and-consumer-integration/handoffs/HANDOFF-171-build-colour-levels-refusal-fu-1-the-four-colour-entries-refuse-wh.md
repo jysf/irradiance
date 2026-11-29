@@ -89,11 +89,11 @@ merged.** Cut `claude/spec-080-build` from that `origin/main`.
   `src/develop.rs` (`resolve_levels`, `resolve_levels_with`), `src/lib.rs`
   (`Error::InvalidLevels`), `scripts/sdk-stage2.sh`, `scripts/validate.sh`.
 - **The SDK** for AC6's byte-identity re-run: `dng_validate` at
-  `/Users/jyashinsky/PSeven/experiments/crustimg_redo_plus/tools/dng_sdk/build/dng_validate`.
+  `~/PSeven/experiments/crustimg_redo_plus/tools/dng_sdk/build/dng_validate`.
   SPEC-079's handback (HANDOFF-169) lists the expected sha256s.
 - **Toolchain:**
   - AGENTS.md §5–6. Run `just test`, never `just test --all-features`.
-  - Set `IRRADIANCE_CORPUS_DIR=/Users/jyashinsky/PSeven/experiments/crustimg_redo_plus/images`
+  - Set `IRRADIANCE_CORPUS_DIR=~/PSeven/experiments/crustimg_redo_plus/images`
     and use the files in place.
   - Give every mutant copy its own `CARGO_TARGET_DIR`, and read each panic message.
 

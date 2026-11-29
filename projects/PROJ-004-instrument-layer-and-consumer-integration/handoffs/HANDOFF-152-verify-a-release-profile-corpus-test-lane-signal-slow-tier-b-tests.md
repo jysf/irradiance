@@ -96,7 +96,7 @@ No `src/` or `tests/` file changes.
 - **Toolchain:**
   - AGENTS.md §5–6 and `guidance/toolchain-brief.md`.
   - For tier B, set
-    `IRRADIANCE_CORPUS_DIR=/Users/jyashinsky/PSeven/experiments/crustimg_redo_plus/images`.
+    `IRRADIANCE_CORPUS_DIR=~/PSeven/experiments/crustimg_redo_plus/images`.
     Use the files in place; never copy them into the repo.
 
 ## The verify contract

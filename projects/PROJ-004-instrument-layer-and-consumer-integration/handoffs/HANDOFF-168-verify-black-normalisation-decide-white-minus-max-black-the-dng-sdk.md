@@ -89,12 +89,12 @@ Canon stage-2 reference, with a new Canon cross-check.
   13 oracle updates, the mutants and the deviations. Check each claim yourself.
 - **The SDK:**
   - The binary is at
-    `/Users/jyashinsky/PSeven/experiments/crustimg_redo_plus/tools/dng_sdk/build/dng_validate`.
+    `~/PSeven/experiments/crustimg_redo_plus/tools/dng_sdk/build/dng_validate`.
   - Generate your **own** stage-2 outputs with the committed script into your scratchpad,
     and point `IRRADIANCE_SDK_STAGE2_DIR` at them. Don't reuse the builder's directory.
 - **Toolchain:**
   - AGENTS.md §5–6. Run `just test`, never `just test --all-features`.
-  - Set `IRRADIANCE_CORPUS_DIR=/Users/jyashinsky/PSeven/experiments/crustimg_redo_plus/images`
+  - Set `IRRADIANCE_CORPUS_DIR=~/PSeven/experiments/crustimg_redo_plus/images`
     and use the files in place. Never copy them into the repo.
   - Give every mutant copy its own `CARGO_TARGET_DIR`, and read each panic message.
 

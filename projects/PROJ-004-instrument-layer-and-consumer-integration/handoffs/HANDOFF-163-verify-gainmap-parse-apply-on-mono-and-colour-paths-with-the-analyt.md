@@ -91,7 +91,7 @@ Adobe's `dng_validate` is SPEC-060's, not yours.
   and the deviations. Check each claim yourself.
 - **Toolchain:**
   - AGENTS.md §5–6 and `guidance/toolchain-brief.md`.
-  - Set `IRRADIANCE_CORPUS_DIR=/Users/jyashinsky/PSeven/experiments/crustimg_redo_plus/images`
+  - Set `IRRADIANCE_CORPUS_DIR=~/PSeven/experiments/crustimg_redo_plus/images`
     and use the files in place. Never copy them.
   - `just test` already passes `--all-features`.
   - Give every mutant copy its own `CARGO_TARGET_DIR`, and read each panic message.

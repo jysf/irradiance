@@ -291,7 +291,7 @@ per-chunk allocations, no output change.
 - **Do Part B and Part A in separate commits,** and the renames in a commit of their own.
 - **`just test` takes about 3 minutes** (SPEC-072's `corpus` lane) plus the debug
   allocation run; no need to background it.
-- **Corpus:** `IRRADIANCE_CORPUS_DIR=/Users/jyashinsky/PSeven/experiments/crustimg_redo_plus/images`.
+- **Corpus:** `IRRADIANCE_CORPUS_DIR=~/PSeven/experiments/crustimg_redo_plus/images`.
   Use the files in place; never copy them into the repo.
 - **Commit messages are plain prose** (no code tokens), never `git add Cargo.lock`, stage
   explicit paths.

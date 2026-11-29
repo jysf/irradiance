@@ -117,7 +117,7 @@ There is no public API change, and `DEVELOP_VERSION` stays `"4"`.
   - AGENTS.md §5–6 and `guidance/toolchain-brief.md`.
   - `just test` already passes `--all-features`; add no flag.
   - For tier B, set
-    `IRRADIANCE_CORPUS_DIR=/Users/jyashinsky/PSeven/experiments/crustimg_redo_plus/images`.
+    `IRRADIANCE_CORPUS_DIR=~/PSeven/experiments/crustimg_redo_plus/images`.
     Use the files in place and never copy them into the repo.
   - Run long tier-B binaries in the background. 24 Q2M develops in debug are slow;
     consider `--release` for that one binary when iterating, but the gate is `just test`.

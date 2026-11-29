@@ -107,7 +107,7 @@ byte-identical.
   - AGENTS.md §5–6. `just test` runs the `corpus` profile plus the debug `*_alloc`
     binaries in about 3 minutes.
   - For tier B, set
-    `IRRADIANCE_CORPUS_DIR=/Users/jyashinsky/PSeven/experiments/crustimg_redo_plus/images`.
+    `IRRADIANCE_CORPUS_DIR=~/PSeven/experiments/crustimg_redo_plus/images`.
     Use the files in place and never copy them into the repo.
   - Do red-proofs on a local commit you never push, or an archived copy with its own
     target dir.

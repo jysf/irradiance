@@ -88,11 +88,11 @@ You never tag or publish. Phase 2 is the user's.
 - **What's being released:** the CHANGELOG `[Unreleased]` section (SPEC-078, SPEC-080),
   DEC-070 with both §3 amendments, and SPEC-080's verify follow-ups (HANDOFF-172's handback).
 - **The SDK:** `dng_validate` at
-  `/Users/jyashinsky/PSeven/experiments/crustimg_redo_plus/tools/dng_sdk/build/dng_validate`.
+  `~/PSeven/experiments/crustimg_redo_plus/tools/dng_sdk/build/dng_validate`.
   Write its outputs into your scratchpad only, never into any checkout.
 - **Toolchain:**
   - AGENTS.md §5–6. Run `just test`, never `just test --all-features`.
-  - Set `IRRADIANCE_CORPUS_DIR=/Users/jyashinsky/PSeven/experiments/crustimg_redo_plus/images`
+  - Set `IRRADIANCE_CORPUS_DIR=~/PSeven/experiments/crustimg_redo_plus/images`
     and use the files in place.
 
 ## Expected Deliverables

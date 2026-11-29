@@ -85,13 +85,13 @@ run), `tests/black_normalisation.rs` (FU-2 fixtures), `docs/provenance-ledger.md
 - **Decisions:** DEC-069 §6, DEC-070 (§1, and §3 as amended at SPEC-078's ship).
 - **Build handback:** HANDOFF-169's `## Handback`. Check each claim yourself.
 - **The SDK:** `dng_validate` at
-  `/Users/jyashinsky/PSeven/experiments/crustimg_redo_plus/tools/dng_sdk/build/dng_validate`;
+  `~/PSeven/experiments/crustimg_redo_plus/tools/dng_sdk/build/dng_validate`;
   the zip at `../dl/dng_sdk_1_7_1.zip`. Generate your own outputs into your scratchpad.
   The builder notes the script finds the repo root from its own location, so run the old
   script (from `origin/main`) in place, from a checkout of main, not from a copy.
 - **Toolchain:**
   - AGENTS.md §5–6. Run `just test`, never `just test --all-features`.
-  - Set `IRRADIANCE_CORPUS_DIR=/Users/jyashinsky/PSeven/experiments/crustimg_redo_plus/images`
+  - Set `IRRADIANCE_CORPUS_DIR=~/PSeven/experiments/crustimg_redo_plus/images`
     and use the files in place.
   - Give every mutant copy its own `CARGO_TARGET_DIR`, and read each panic message.
 

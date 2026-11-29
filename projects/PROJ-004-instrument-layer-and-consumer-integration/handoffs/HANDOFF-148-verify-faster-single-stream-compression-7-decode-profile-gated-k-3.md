@@ -148,7 +148,7 @@ It also adds `examples/ljpeg-timing.rs`, the `ljpeg-timing` recipe and a CHANGEL
   - AGENTS.md §5–6 and §16, and `guidance/toolchain-brief.md`.
   - `just test` already passes `--all-features`; add no flag.
   - For tier B, set
-    `IRRADIANCE_CORPUS_DIR=/Users/jyashinsky/PSeven/experiments/crustimg_redo_plus/images`.
+    `IRRADIANCE_CORPUS_DIR=~/PSeven/experiments/crustimg_redo_plus/images`.
     Use the files in place; never copy them into the repo.
   - The full suite takes about 25 min; run it in the background.
   - Run mutants on an **archived copy** of the tree with its own target dir, so the

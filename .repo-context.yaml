@@ -19,7 +19,7 @@ metadata:
     criticality: medium               # critical | high | medium | low
     owner: jysf
     contacts:
-      - "jyashinsky@gmail.com"
+      - "https://github.com/jysf"
 
 spec:
   stack:

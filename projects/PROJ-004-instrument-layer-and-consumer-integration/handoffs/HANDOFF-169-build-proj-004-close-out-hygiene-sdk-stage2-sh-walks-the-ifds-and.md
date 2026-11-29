@@ -96,13 +96,13 @@ merged.** Cut `claude/spec-079-build` from that `origin/main`.
   - `feedback/2026-11-11-monorail-000-requests.md` (front matter and the Resolution
     table only).
 - **The SDK:**
-  - `dng_validate` is at `/Users/jyashinsky/PSeven/experiments/crustimg_redo_plus/tools/dng_sdk/build/dng_validate`;
+  - `dng_validate` is at `~/PSeven/experiments/crustimg_redo_plus/tools/dng_sdk/build/dng_validate`;
     the zip is in `../dl/`.
   - Run the **old** script once into one scratchpad directory and keep its outputs, then
     the new one into another, and compare (AC1).
 - **Toolchain:**
   - AGENTS.md §5–6. Run `just test`, never `just test --all-features`.
-  - Set `IRRADIANCE_CORPUS_DIR=/Users/jyashinsky/PSeven/experiments/crustimg_redo_plus/images`
+  - Set `IRRADIANCE_CORPUS_DIR=~/PSeven/experiments/crustimg_redo_plus/images`
     and use the files in place. Never copy them into the repo.
   - Give every mutant copy its own `CARGO_TARGET_DIR`, and read each panic message.
 

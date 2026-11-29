@@ -104,7 +104,7 @@ You are the **builder** for SPEC-074. Cut `claude/spec-074-build` from `origin/m
   - AGENTS.md §5–6. `just test` runs the `corpus` profile plus the debug `*_alloc`
     binaries in about 3 minutes (SPEC-072).
   - For tier B, set
-    `IRRADIANCE_CORPUS_DIR=/Users/jyashinsky/PSeven/experiments/crustimg_redo_plus/images`.
+    `IRRADIANCE_CORPUS_DIR=~/PSeven/experiments/crustimg_redo_plus/images`.
     Use the files in place and never copy them into the repo.
   - Do red-proofs on an **archived copy** with its own target dir, or a local commit you
     never push.
