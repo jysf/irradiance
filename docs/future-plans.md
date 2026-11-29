@@ -20,7 +20,8 @@ closing) and the post-PROJ-003 sequence 2026-11-06; tooling-landscape survey
 refreshed 2026-11-24 (DNG 1.7 / JPEG XL, new entrants, second-oracle options); status,
 near-term and sequencing reconciled to 0.2.6 and the PROJ-001..006 state, and an
 adoption-push candidate drafted, 2026-11-24; status re-reconciled to 0.2.7, the PROJ-005
-close and SPEC-091, and a DNG-writer Later section added, 2026-11-25._
+close and SPEC-091, and a DNG-writer Later section added, 2026-11-25; PROJ-008 (tone
+mapping) and the `BaselineExposure` idea added, 2026-11-29._
 
 ## The through-line
 
@@ -68,6 +69,9 @@ source of truth.
 - **`PROJ-006 — Spectral monochrome mixer`** — **STAGE-031 active.** SPEC-091 (the
   white-balanced linear RGB plane, DEC-079) shipped (PR 351); SPEC-092 and SPEC-093 are
   at frame.
+- **`PROJ-008 — Scene-linear f32 tone mapping`** — **proposed** (framed 2026-11-28).
+  STAGE-039 is framed and SPEC-101 is designed (DEC-089); nothing is built. See
+  [PROJ-008](#proj-008--scene-linear-f32-tone-mapping--proposed-2026-11-28).
 - **Wasm.** A `wasm32` build gate with a red-proof shipped (SPEC-096, STAGE-033).
 
 ## Near-term: the mixer, and a decision on the chart
@@ -286,6 +290,45 @@ M10/M11, SL2/SL3) — the PROJ-002 bridge for the monochrome app.
 - **Presets** (Schott Yellow 495, Green 530, Orange 550, Red 590, Ortho Blue 470):
   each recorded in `docs/provenance-ledger.md` as an **approximation**, because a
   DNG carries no sensor spectral sensitivity.
+
+## PROJ-008 — Scene-linear `f32` tone mapping · *proposed 2026-11-28*
+
+> **Added 2026-11-29.** The brief
+> ([`projects/PROJ-008-scene-linear-f32-tone-mapping/brief.md`](../projects/PROJ-008-scene-linear-f32-tone-mapping/brief.md))
+> is the source of truth. No earlier item in this file covered tone mapping. Writer item 5
+> below ("Float or demosaiced LinearRaw RGB output") is a different thing: the writer
+> emitting float DNGs.
+
+A tone-mapping layer in `tone` for scene-linear `f32`. `srgb_linear_plane_f32_into` emits
+values above 1.0 on purpose (white-balance overs, DEC-079), and today `tone` can display
+them only by clipping at white. The trigger is a planned film-look desktop app whose
+pipeline is scene-linear RGB → tone map → sRGB → creative 3D LUT. The LUT and screenshot
+decoding belong to the app, not irradiance.
+
+- **Shape (DEC-089, proposed).** `tone::tone_map_f32_into(src, dst, &ToneMapOptions)` maps
+  each sample into display-linear `[0, 1]`:
+  - **Arithmetic:** per channel, in basic-operations `f64`, byte-identical across arches.
+  - **Input handling:** negatives clamp to 0; NaN and ±inf are refused; nothing is
+    written on any refusal.
+  - **Options:** the curve, a linear `exposure`, and a `white_point` shared by every
+    curve, with a per-curve default.
+- **Curves.** Extended Reinhard (Reinhard et al. 2002, Eq. 4) first, then Hable (white point
+  11.2, no built-in exposure bias). Both are published, rational and computed at runtime.
+  Encoding to 8- and 16-bit sRGB reuses the committed `SRGB_ENCODE_*` tables.
+- **Why this is not "competing with Lightroom".** The curves are fixed and published. The
+  only knobs are exposure and white point; there is no auto-exposure and no tuning surface
+  (see [Explicitly out of scope](#explicitly-out-of-scope-rejected-not-deferred)).
+- **Later, on the same options struct.**
+  - **AgX:** on a generated table indexed by the input's top 16 bits. It waits for a
+    permissively licensed source, since the common fits are believed to be non-commercial
+    or GPL.
+  - **A luminance-preserving mode:** with stated primaries, if a consumer shows per-channel
+    hue shift is a real problem.
+
+**Parked next to it, not part of PROJ-008: `BaselineExposure` on `Sensor`.** Exposing the
+DNG `BaselineExposure` tag would let a caller start a DNG at `2^(BaselineExposure + user EV)`
+instead of guessing an exposure. Suggested by the film-look app's author on 2026-11-28. It
+is a parser and metadata item, not a `tone` item, and it is not scheduled.
 
 ## Later — the DNG writer (after PROJ-005)
 

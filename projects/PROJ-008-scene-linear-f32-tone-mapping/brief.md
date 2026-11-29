@@ -209,7 +209,7 @@ nothing that exists today changes.
   options. Nothing is written unless every check passes, so the input is scanned first.
 - A `TONE_MAP_VERSION` constant, new rows and hashes in `tests/determinism.rs` and
   `docs/determinism.md`, and injected-cancellation tests pinning no-FMA for the curve.
-- Provenance rows, a new `docs/future-plans.md` entry, and one 0.2.x release.
+- Provenance rows, a `docs/future-plans.md` entry (added 2026-11-29), and one 0.2.x release.
 
 ### Explicitly out of scope
 - The 3D LUT and `.cube` parsing (the separate `lut-rs` crate).
@@ -222,7 +222,7 @@ nothing that exists today changes.
 - **Parked, not this project:** exposing the DNG `BaselineExposure` tag on `Sensor`, so the
   app could start a DNG at `2^(BaselineExposure + user EV)` instead of guessing. Suggested by
   the app's author on 2026-11-28 as a future idea; it belongs to the parser, not `tone`, and
-  needs a `docs/future-plans.md` entry when that file is next edited.
+  is recorded in `docs/future-plans.md` beside this project's entry (2026-11-29).
 - Any change to `develop_into`, DEC-018's `u16` output, the existing `tone` encoders or the
   committed tables.
 
