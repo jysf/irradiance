@@ -2251,6 +2251,7 @@ where
         window: ActiveWindow::new(sensor.width, geometry),
         arrived: None,
         next_tile: 0,
+        tile_rows: Vec::with_capacity(band.ring_rows),
         misses: core::cell::Cell::new(0),
         result: Ok(()),
     };
@@ -2302,6 +2303,8 @@ struct RingSink<'a, 'b, T, S, N> {
     /// The last `ActiveArea` row whose every pixel is in the ring.
     arrived: Option<usize>,
     next_tile: usize,
+    /// The ring offsets of the rows the tile being gathered may read.
+    tile_rows: Vec<usize>,
     misses: core::cell::Cell<u64>,
     result: Result<(), Error>,
 }
@@ -2353,8 +2356,10 @@ where
         let geometry = stream.geometry;
         let (aw, ah) = (geometry.active_width, geometry.active_height);
         let (lo, _) = self.band.window;
-        // The rows the ring holds now that the tile may read.
-        let valid = match self.arrived {
+        // The rows the ring holds now that the tile may read, and each one's
+        // ring offset, so a read is one subtraction and one checked index (the
+        // check is the miss test).
+        let (first, last) = match self.arrived {
             Some(arrived) => (
                 tile.keep_lo.max(
                     arrived
@@ -2365,78 +2370,90 @@ where
             ),
             None => (1, 0),
         };
-        let ring = &self.ring;
-        let slots = &self.slots;
+        self.tile_rows.clear();
+        for y in first..=last {
+            if let Some(&base) = y.checked_sub(lo).and_then(|i| self.slots.get(i)) {
+                self.tile_rows.push(base);
+            }
+        }
+        let rows = self.tile_rows.as_slice();
+        let ring = self.ring.as_slice();
         let misses = &self.misses;
         let read = |x: u32, y: u32, c: usize| -> u16 {
-            let (Ok(x), Ok(y)) = (usize::try_from(x), usize::try_from(y)) else {
-                misses.set(misses.get().saturating_add(1));
-                return 0;
-            };
-            let value = if y < valid.0 || y > valid.1 {
-                None
+            let at = usize::try_from(y)
+                .ok()
+                .and_then(|y| y.checked_sub(first))
+                .and_then(|i| rows.get(i))
+                .and_then(|base| {
+                    let x = usize::try_from(x).ok()?;
+                    base.checked_add(x.checked_mul(3)?.checked_add(c)?)
+                });
+            match at.and_then(|i| ring.get(i)) {
+                Some(&v) => v,
+                None => {
+                    misses.set(misses.get().saturating_add(1));
+                    0
+                }
+            }
+        };
+        let sample = |x: u32, y: u32| -> Result<[u16; 3], Error> {
+            if stream.identity {
+                Ok([read(x, y, 0), read(x, y, 1), read(x, y, 2)])
             } else {
-                y.checked_sub(lo)
-                    .and_then(|i| slots.get(i))
-                    .and_then(|base| base.checked_add(x.checked_mul(3)?.checked_add(c)?))
-                    .and_then(|i| ring.get(i))
-                    .copied()
-            };
-            value.unwrap_or_else(|| {
-                misses.set(misses.get().saturating_add(1));
-                0
-            })
+                crate::warp::warp_sample3(stream.warp, aw, ah, x, y, read)
+            }
         };
         let segments = &mut self.segments;
+        let (row0, col0) = (segments.row0, segments.col0);
+        let (cw, ch) = (geometry.crop_width, geometry.crop_height);
+        let orientation = geometry.orientation;
+        let (ox0, oy0) = (geometry.crop_origin_x, geometry.crop_origin_y);
+        let (Ok(t0), Ok(t1)) = (u32::try_from(tile.crop.0), u32::try_from(tile.crop.1)) else {
+            return;
+        };
+        let to_index = |v: u32, base: usize| usize::try_from(v).ok()?.checked_sub(base);
         let mut result = Ok(());
-        let mut pixel = |crop_x: u32, crop_y: u32| {
-            let x = geometry.crop_origin_x.saturating_add(crop_x);
-            let y = geometry.crop_origin_y.saturating_add(crop_y);
-            let triple = if stream.identity {
-                [read(x, y, 0), read(x, y, 1), read(x, y, 2)]
-            } else {
-                match crate::warp::warp_sample3(stream.warp, aw, ah, x, y, read) {
+        // One output row segment per outer step: a crop row for orientations
+        // 1 to 4, a crop column for 5 to 8 (a column of the crop is an output
+        // row there, written contiguously down the tile's rows). Each pixel's
+        // output position is `output_coords_from_crop`'s, stepped along the
+        // segment: `+1` or `−1` per inner step.
+        let transposed = (5..=8).contains(&orientation);
+        let (outer, inner) = if transposed {
+            (0..cw, t0..t1)
+        } else {
+            (t0..t1, 0..cw)
+        };
+        let backwards = matches!(orientation, 2 | 3 | 6 | 7);
+        for o in outer {
+            let (first_x, first_y) = if transposed { (o, t0) } else { (0, o) };
+            let (out_x, out_y) = output_coords_from_crop(orientation, first_x, first_y, cw, ch);
+            let Some(row) = to_index(out_y, row0).and_then(|r| segments.rows.get_mut(r)) else {
+                continue;
+            };
+            let Some(start) = to_index(out_x, col0) else {
+                continue;
+            };
+            for (step, i) in inner.clone().zip(0usize..) {
+                let (crop_x, crop_y) = if transposed { (o, step) } else { (step, o) };
+                let triple = match sample(ox0.saturating_add(crop_x), oy0.saturating_add(crop_y)) {
                     Ok(triple) => triple,
                     Err(e) => {
                         result = Err(e);
-                        return;
+                        break;
                     }
-                }
-            };
-            let (out_x, out_y) = output_coords_from_crop(
-                geometry.orientation,
-                crop_x,
-                crop_y,
-                geometry.crop_width,
-                geometry.crop_height,
-            );
-            let group = usize::try_from(out_y)
-                .ok()
-                .and_then(|r| r.checked_sub(segments.row0))
-                .and_then(|r| segments.rows.get_mut(r))
-                .and_then(|row| {
-                    let col = usize::try_from(out_x).ok()?.checked_sub(segments.col0)?;
-                    row.get_mut(col)
-                });
-            if let Some(group) = group {
-                (stream.store)(group, stream.coefficients, triple);
-            }
-        };
-        let rows = u32::try_from(tile.crop.0).unwrap_or(u32::MAX)
-            ..u32::try_from(tile.crop.1).unwrap_or(u32::MAX);
-        if (5..=8).contains(&geometry.orientation) {
-            // A crop column is an output row: walk it down the tile's rows,
-            // so each output row segment is written contiguously.
-            for crop_x in 0..geometry.crop_width {
-                for crop_y in rows.clone() {
-                    pixel(crop_x, crop_y);
+                };
+                let at = if backwards {
+                    start.checked_sub(i)
+                } else {
+                    start.checked_add(i)
+                };
+                if let Some(group) = at.and_then(|at| row.get_mut(at)) {
+                    (stream.store)(group, stream.coefficients, triple);
                 }
             }
-        } else {
-            for crop_y in rows {
-                for crop_x in 0..geometry.crop_width {
-                    pixel(crop_x, crop_y);
-                }
+            if result.is_err() {
+                break;
             }
         }
         if let Err(e) = result {
