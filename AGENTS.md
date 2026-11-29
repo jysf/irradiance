@@ -628,6 +628,12 @@ cargo run --release --all-features --example unpack-timing
 #              no CI gate.
 cargo run --release --all-features --example ljpeg-timing
 
+# perf-bench — time and OS peak memory per colour, warp, mixer, develop and
+#              unpack entry on the six held bodies (SPEC-107, DEC-091). Release
+#              build, a child per entry under /usr/bin/time, best of 5; gates
+#              only on digests; SKIP and exit 0 per absent body; no CI gate.
+cargo run --release --all-features --example perf-bench
+
 # semver-check — the release semver check (SPEC-074, DEC-067) against the
 #              crates.io baseline, the latest published version. Not
 #              `--baseline-rev`: a git baseline clones the whole repo, and tags

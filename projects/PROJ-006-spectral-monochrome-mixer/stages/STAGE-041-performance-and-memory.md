@@ -103,7 +103,7 @@ maintainer's call. The filter-presets stage does not depend on it.
 
 Format: `- [status] SPEC-ID (cycle) — one-line summary`
 
-- [ ] SPEC-107 (build) — [M] A benchmark harness: time and peak memory for each colour, warp and mixer entry on the Leica Q2, Q3, SL3 and M11, a Pixel and a monochrome file; `just perf-bench`, local only (the `-PB` files never reach CI); the baseline recorded in this stage (DEC-091)
+- [ ] SPEC-107 (ship) — [M] A benchmark harness: time and peak memory for each colour, warp and mixer entry on the Leica Q2, Q3, SL3 and M11, a Pixel and a monochrome file; `just perf-bench`, local only (the `-PB` files never reach CI); the baseline recorded in this stage (DEC-091)
 - [ ] (not yet written) — [M] The warped colour develop holds a camera-RGB ring instead of a full buffer (SPEC-100 FU-3, about 300 MB less on the Q3), and drops the separate green plane if the design shows it can
 - [ ] (not yet written) — [M] Thread the warped colour gather, bit-identical for any thread count (SPEC-100 FU-4)
 - [ ] (not yet written) — [S] Speed up the sensor-geometry CA step (SPEC-099 FU-8, about 0.3–0.5 s of the Q3's 1.3 s added)
@@ -123,6 +123,97 @@ Format: `- [status] SPEC-ID (cycle) — one-line summary`
   decides what is worth doing, and a line it shows to be small can be dropped.
 - SPEC-100 FU-2 (a hostile halo makes each strip develop the whole plane; bounded, no
   panic) is a candidate only if the harness shows it matters on a real file.
+
+## Baseline
+
+The SPEC-107 build's full run at the defaults (DEC-091), in `reports/perf/stage-041-baseline.toml`. Every later spec in this stage pre-registers its target as a ratio against a named row of that file.
+
+- **Machine:** Mac16,8, Apple M4 Pro, 14 logical cores, 48 GiB, macOS 26.6.2, aarch64; rustc 1.99.1 (58cf8f9c3 2026-10-13) (Homebrew); built from `v0.2.7-40-g854bae6` (clean), release.
+- **Command:** `IRRADIANCE_CORPUS_DIR=~/PSeven/experiments/crustimg_redo_plus/images just perf-bench --out reports/perf/stage-041-baseline.toml --no-baseline`. One warm-up, then the best of 5; the threaded forms run at T = 8; the peak is the max RSS from `/usr/bin/time -l`. The sweep took 722 s on 2026-11-28. macOS's `mediaanalysisd` held about one core during it; nothing else was building or testing.
+- **Columns:** best time in ms, peak RSS in MB (10^6 bytes), and for the colour, warp and mix entries the delta over the body's load child (read, parse, unpack). In each, delta minus dst minus scratch is the entry's own internal allocation.
+- **Digests:** every `colour_u16`, `colour_f32` and `developed_mix` digest on the Q2, Q3 and SL3 equals `DEVELOPED_PINS`. Every threaded form equals its single-thread form and every scratch mix equals its mix, on all five colour bodies.
+
+**Leica Q2** (`LEICA-Q2/L1000750.DNG`), load peak 185 MB:
+
+- `unpack`: 10 ms, 185 MB
+- `develop`: 727 ms, 468 MB
+- `colour_u16`: 3,478 ms, 846 MB, delta 661 MB (dst 280)
+- `colour_f32`: 3,423 ms, 1,126 MB, delta 941 MB (dst 561)
+- `colour_u16_threaded`: 3,522 ms, 846 MB, delta 661 MB (dst 280)
+- `colour_f32_threaded`: 3,288 ms, 1,126 MB, delta 941 MB (dst 561)
+- `srgb_plane_u16`: 1,871 ms, 566 MB, delta 381 MB (dst 285)
+- `srgb_plane_f32`: 1,783 ms, 851 MB, delta 666 MB (dst 569)
+- `mix_plane`: 1,905 ms, 376 MB, delta 191 MB (dst 95)
+- `developed_mix`: 2,691 ms, 468 MB, delta 283 MB (dst 93)
+- `developed_mix_scratch`: 2,685 ms, 468 MB, delta 283 MB (dst 93, scratch 189)
+
+**Leica Q3** (`LEICA-Q3-PB/leica_q3_01.dng`), load peak 214 MB:
+
+- `unpack`: 285 ms, 214 MB
+- `develop`: 944 ms, 577 MB
+- `colour_u16`: 4,309 ms, 1,062 MB, delta 848 MB (dst 362)
+- `colour_f32`: 4,405 ms, 1,424 MB, delta 1,210 MB (dst 724)
+- `colour_u16_threaded`: 4,273 ms, 1,062 MB, delta 848 MB (dst 362)
+- `colour_f32_threaded`: 4,275 ms, 1,424 MB, delta 1,210 MB (dst 724)
+- `srgb_plane_u16`: 2,352 ms, 700 MB, delta 486 MB (dst 363)
+- `srgb_plane_f32`: 2,252 ms, 1,063 MB, delta 849 MB (dst 726)
+- `mix_plane`: 2,403 ms, 458 MB, delta 244 MB (dst 121)
+- `developed_mix`: 3,418 ms, 577 MB, delta 363 MB (dst 121)
+- `developed_mix_scratch`: 3,409 ms, 577 MB, delta 363 MB (dst 121, scratch 242)
+
+**Leica SL3** (`LEICA-SL3-PB/leica_sl3_01.dng`), load peak 202 MB:
+
+- `unpack`: 217 ms, 202 MB
+- `develop`: 881 ms, 565 MB
+- `colour_u16`: 4,305 ms, 1,050 MB, delta 848 MB (dst 362)
+- `colour_f32`: 4,404 ms, 1,412 MB, delta 1,210 MB (dst 724)
+- `colour_u16_threaded`: 4,308 ms, 1,050 MB, delta 848 MB (dst 362)
+- `colour_f32_threaded`: 4,384 ms, 1,412 MB, delta 1,210 MB (dst 724)
+- `srgb_plane_u16`: 2,416 ms, 688 MB, delta 486 MB (dst 363)
+- `srgb_plane_f32`: 2,311 ms, 1,050 MB, delta 849 MB (dst 726)
+- `mix_plane`: 2,468 ms, 446 MB, delta 244 MB (dst 121)
+- `developed_mix`: 3,443 ms, 565 MB, delta 363 MB (dst 121)
+- `developed_mix_scratch`: 3,433 ms, 565 MB, delta 363 MB (dst 121, scratch 242)
+
+**Leica M11** (`LEICA-M11-PB/leica_m11_01.dng`), load peak 226 MB:
+
+- `unpack`: 295 ms, 226 MB
+- `develop`: 85 ms, 347 MB
+- `colour_u16`: 1,019 ms, 710 MB, delta 483 MB (dst 362)
+- `colour_f32`: 1,028 ms, 1,071 MB, delta 845 MB (dst 724)
+- `colour_u16_threaded`: 141 ms, 712 MB, delta 485 MB (dst 362)
+- `colour_f32_threaded`: 145 ms, 1,073 MB, delta 847 MB (dst 724)
+- `srgb_plane_u16`: 955 ms, 710 MB, delta 484 MB (dst 363)
+- `srgb_plane_f32`: 922 ms, 1,073 MB, delta 846 MB (dst 725)
+- `mix_plane`: 995 ms, 469 MB, delta 242 MB (dst 121)
+- `developed_mix`: 1,088 ms, 357 MB, delta 131 MB (dst 121)
+- `developed_mix_scratch`: 1,090 ms, 357 MB, delta 131 MB (dst 121, scratch 10)
+
+**Pixel 7 Pro** (`GOOGLE-PIXEL-7-PRO/PXL_20221204_063131635.dng`), load peak 38 MB:
+
+- `unpack`: 51 ms, 38 MB
+- `develop`: 340 ms, 106 MB
+- `colour_u16`: 377 ms, 129 MB, delta 91 MB (dst 67)
+- `colour_f32`: 382 ms, 196 MB, delta 158 MB (dst 135)
+- `colour_u16_threaded`: 54 ms, 130 MB, delta 92 MB (dst 67)
+- `colour_f32_threaded`: 55 ms, 197 MB, delta 159 MB (dst 135)
+- `srgb_plane_u16`: 373 ms, 129 MB, delta 91 MB (dst 68)
+- `srgb_plane_f32`: 366 ms, 197 MB, delta 159 MB (dst 136)
+- `mix_plane`: 373 ms, 84 MB, delta 46 MB (dst 23)
+- `developed_mix`: 556 ms, 107 MB, delta 68 MB (dst 22)
+- `developed_mix_scratch`: 557 ms, 106 MB, delta 68 MB (dst 22, scratch 45)
+
+**Leica Q2 Monochrom** (`LEICA-Q2-MONO/L1021223.DNG`), load peak 184 MB:
+
+- `unpack`: 9 ms, 184 MB
+- `develop`: 694 ms, 467 MB
+- the other 9 entries are `n/a` (no colour filter array)
+
+**What it shows for the backlog** (the orchestrator decides the order):
+
+- On the warped bodies (Q2, Q3, SL3) the threaded colour forms equal the single-thread times (Q3 4,273 ms against 4,309 ms), because they fall back (DEC-088 item 2). On the unwarped M11 and Pixel, threading gives 7.2x and 6.9x. So FU-4, threading the warped gather, is the largest time win in reach: up to about 3.7 s of the Q3's 4.3 s, if it scaled as the M11 does.
+- The Q3 colour delta less dst is 486 MB, within 0.4 % of the camera buffer plus green plane (484 MB). So FU-3, the camera ring, can remove up to about 360 MB of the 1,062 MB peak, and about 480 MB if the green plane goes too. The `f32` forms peak at 1,424 MB on the Q3, the largest figure in the file.
+- The CA step (FU-8) sits inside `srgb_plane_*` and `mix_plane`. Those take 2.3 to 2.5 s on the Q3 and SL3, against 0.92 to 1.0 s on the M11, which has the same pixel count and no warp. The gap of about 1.4 s is an upper bound for what FU-8 can win.
 
 ## Dependencies
 
