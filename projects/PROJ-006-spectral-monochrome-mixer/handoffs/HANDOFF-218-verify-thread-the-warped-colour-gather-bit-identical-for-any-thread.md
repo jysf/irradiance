@@ -55,7 +55,7 @@ handback:
   estimated_usd: 10.50             # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
   duration_minutes: 105
   branch: verify/spec-108-thread-warped-gather
-  pr: null
+  pr: 392
   completed_at: 2026-11-29         # YYYY-MM-DD
   notes: "Verify in a side session started by the PROJ-006 orchestrator. A FLOOR measured before the handback commit over transcript 78b4cd9b-1385-414c-8e30-f9d831bc4612.jsonl (86 unique message.ids, claude-opus-5-5, no subagents): input 171 + cache-creation 182,055 (all 1-hour) + cache-read 14,950,999 + output 48,320, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The duration includes a machine crash and reboot mid-run. The commit, PR and CI wait come after."
   synced_at: 2026-11-29
@@ -144,7 +144,7 @@ this — it transcribes it. The reflection questions are part of completion.*
 
 ### Execution notes
 
-- **Branch / PR:** `verify/spec-108-thread-warped-gather`, PR: (below, against `feat/spec-108-thread-warped-gather`)
+- **Branch / PR:** `verify/spec-108-thread-warped-gather`, PR: https://github.com/jysf/irradiance/pull/392 (against `feat/spec-108-thread-warped-gather`)
 - **Completed at:** 2026-11-29
 - **All acceptance criteria met?** yes
 - **For `verify`:** ✅ APPROVED, with two test-only gap fixes on this branch. No
