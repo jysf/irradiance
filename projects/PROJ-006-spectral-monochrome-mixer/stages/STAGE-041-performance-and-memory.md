@@ -5,7 +5,7 @@
 
 stage:
   id: STAGE-041                     # stable, zero-padded, continuous across the repo
-  status: proposed                  # proposed | active | shipped | cancelled | on_hold
+  status: active                    # proposed | active | shipped | cancelled | on_hold
   priority: medium                  # critical | high | medium | low
   target_complete: null             # optional: YYYY-MM-DD
 
@@ -103,12 +103,12 @@ maintainer's call. The filter-presets stage does not depend on it.
 
 Format: `- [status] SPEC-ID (cycle) — one-line summary`
 
-- [ ] (not yet written) — [M] A benchmark harness: time and peak memory for each colour, warp and mixer entry on the Leica Q2, Q3, SL3 and M11, a Pixel and a monochrome file; a `just` recipe, local only (the `-PB` files never reach CI); the baseline recorded in this stage
+- [ ] SPEC-107 (build) — [M] A benchmark harness: time and peak memory for each colour, warp and mixer entry on the Leica Q2, Q3, SL3 and M11, a Pixel and a monochrome file; `just perf-bench`, local only (the `-PB` files never reach CI); the baseline recorded in this stage (DEC-091)
 - [ ] (not yet written) — [M] The warped colour develop holds a camera-RGB ring instead of a full buffer (SPEC-100 FU-3, about 300 MB less on the Q3), and drops the separate green plane if the design shows it can
 - [ ] (not yet written) — [M] Thread the warped colour gather, bit-identical for any thread count (SPEC-100 FU-4)
 - [ ] (not yet written) — [S] Speed up the sensor-geometry CA step (SPEC-099 FU-8, about 0.3–0.5 s of the Q3's 1.3 s added)
 
-**Count:** 0 shipped / 0 active / 4 pending
+**Count:** 0 shipped / 1 active / 3 pending
 
 ## Design Notes
 
