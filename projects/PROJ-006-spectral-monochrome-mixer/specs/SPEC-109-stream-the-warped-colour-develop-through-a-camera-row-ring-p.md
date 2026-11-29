@@ -6,7 +6,7 @@
 task:
   id: SPEC-109
   type: story                      # epic | story | task | bug | chore
-  cycle: build  # frame | design | build | verify | ship
+  cycle: verify  # frame | design | build | verify | ship
   blocked: false
   priority: medium                 # critical | high | medium | low
   complexity: M                    # XS | S | M | L | XL | XXL — the EXPECTED size, set at design
@@ -78,10 +78,20 @@ cost:
       duration_minutes: 13
       recorded_at: 2026-11-29
       notes: "Design in a side session started by the PROJ-006 orchestrator: reading, a scratch-crate probe of the warp's per-row read span and the ring per band on the Q2, Q3 and SL3 (public API, no source patched), DEC-093, this design, HANDOFF-219 and the build prompt. A FLOOR measured just before the commit over transcript ca3915b2-67ce-4225-9ab9-a168f724f8d3.jsonl (42 unique message.ids, all claude-opus-5-5, no subagents): input 84 + cache-creation 210,571 (all 1-hour) + cache-read 7,840,666 + output 70,947, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Duration is the transcript's first-to-last timestamp at measurement. The PR and CI watch that follow are not counted; the ship re-sums the whole transcript. Counted here, so the STAGE-041 orchestration cost must not count this transcript again."
+    - cycle: build
+      handoff: HANDOFF-219
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 37867767
+      estimated_usd: 25.85
+      duration_minutes: 70
+      recorded_at: 2026-11-29
+      notes: "FLOOR measured live before the PR over transcript 8585397d-1f19-41f9-b43a-a061ede625a0.jsonl (129 unique message.ids, all claude-opus-5-5, no subagents): input 264 + cache-creation 366,726 (all 1-hour) + cache-read 37,360,753 + output 140,024, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The PR and CI watch are not counted; the ship re-sums."
   totals:
-    tokens_total: 0
-    estimated_usd: 0
-    session_count: 0
+    tokens_total: 45990035
+    estimated_usd: 33.65
+    session_count: 2
 ---
 
 # SPEC-109: Stream the warped colour develop through a camera-row ring per band, output-identical
