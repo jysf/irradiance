@@ -5714,15 +5714,32 @@ mod tests {
     #[test]
     fn threaded_warped_colour_takes_the_banded_path() {
         let src = ca_src();
-        let lists = [
-            ca_warp_list(&[CA_RED, CA_GREEN, CA_BLUE]),
-            ca_warp_list(&[CA_GREEN]),
+        // The third case is a red set that pulls red up to 40 % toward the
+        // centre, so its reads stay inside the frame, on a two-column
+        // `ActiveArea`, so the half-diagonal `m` is close to the half-height and
+        // the bound `H = ⌈B⌉ + 1` close to the rows a pixel really reads. A
+        // band that develops `H − 2` rows each side then reads rows that never
+        // arrived (verify). On the full-width fixtures the reach is two rows or
+        // more under `H`, so a short halo is invisible there. `H − 1` is still
+        // enough whenever `B` is not a whole number, by the bound's own `+ 1`.
+        let strong_red = [0.6, -0.04, -0.05, 0.01];
+        let narrow = crate::ifd::ActiveArea {
+            top: 0,
+            left: 10,
+            bottom: 20,
+            right: 12,
+        };
+        let cases = [
+            (ca_warp_list(&[CA_RED, CA_GREEN, CA_BLUE]), None),
+            (ca_warp_list(&[CA_GREEN]), None),
+            (ca_warp_list(&[strong_red, CA_GREEN, CA_BLUE]), Some(narrow)),
         ];
-        for (list, orientation) in lists
+        for ((list, active_area), orientation) in cases
             .iter()
-            .flat_map(|list| (1u32..=8).map(move |o| (list, o)))
+            .flat_map(|case| (1u32..=8).map(move |o| (case, o)))
         {
             let mut sensor = ca_sensor(list.clone());
+            sensor.active_area = *active_area;
             sensor.orientation = Some(orientation);
             let (ow, oh) = crate::develop::output_dimensions(&sensor).unwrap();
             let n = usize::try_from(ow * oh * 3).unwrap();
