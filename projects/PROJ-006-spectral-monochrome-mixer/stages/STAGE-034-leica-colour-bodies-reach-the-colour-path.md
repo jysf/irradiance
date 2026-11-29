@@ -110,9 +110,9 @@ Format: `- [status] SPEC-ID (cycle) — one-line summary`
 - [x] SPEC-097 (shipped on 2026-11-27) — [S] accept a lossless-JPEG precision below `BitsPerSample` (the M10 and M11 files) (DEC-085 accepted; design PR 361, build PR 362, verify PR 363)
 - [x] SPEC-098 (shipped on 2026-11-28) — [M, actual L] mandatory `FixBadPixelsConstant` on the CFA on every colour entry (four nearest same-colour photosites), and `WarpRectilinear` passed through at sensor geometry (the Q2, Q3 and SL3 files; DEC-086 accepted; design PR 366, build PR 367, verify PR 368)
 - [x] SPEC-099 (shipped on 2026-11-28) — [M, actual L] the per-plane `WarpRectilinear` at sensor geometry (`N = 3`): red and blue resampled to green's geometry on the six sensor-geometry entries, and `opcode::sensor_geometry_warp` naming the consumer's warp (green's set) and every set with its colour (DEC-087 accepted; split at design, the developed outputs moved to SPEC-100; design PR 372, build PR 373, verify PR 374)
-- [~] SPEC-100 (build) — [L] the per-plane warp on the developed colour output and the developed mix: the CA step then green's warp, on the camera triple before the matrix for the colour develop (a mandatory warp only; optional ones still skipped) and over the CA-corrected mixed plane at `warp_alpha` and `Framing` for the developed mix (whatever the flags); DEC-088 proposed, design PR pending, HANDOFF-212. **Next:** build
+- [x] SPEC-100 (shipped on 2026-11-28) — [L, actual L] the per-plane warp on the developed colour output and the developed mix: the CA step then green's warp, on the camera triple before the matrix for the colour develop (a mandatory warp only; optional ones still skipped) and over the CA-corrected mixed plane at `warp_alpha` and `Framing` for the developed mix (whatever the flags); DEC-088 accepted; design PR 376, build PR 377, verify PR 379
 
-**Count:** 3 shipped / 1 active / 0 pending
+**Count:** 4 shipped / 0 active / 0 pending. **Every spec has shipped: the stage is ready to close** (the maintainer closes it).
 
 ## Design Notes
 
@@ -190,12 +190,20 @@ Format: `- [status] SPEC-ID (cycle) — one-line summary`
   scratch. Against `dng_validate -3` in camera RGB red and blue register within 0.042 px
   of the green-only baseline (at least 0.406 px off without the CA step); the mix within
   0.056 px. No version moves (the developed mix is unreleased). DEC-088 proposed.
+- **SPEC-100 shipped (2026-11-28).** The Q2, Q3 and SL3 now give a developed colour output
+  and a developed mix. All 21 pre-registered digests matched on the build's first run; the
+  verify's sweep (16 DNGs, 14 entries) changed only those three files' pixels (the Q2
+  Monochrom's colour-entry refusal is now `NotAColorFilterArray`). On the Q3 the colour
+  develop takes 4.2 s at 1.06 GB peak and the mix 3.4 s at 0.58 GB. Two optimisations are
+  recorded, not specced (SPEC-100/FU-3 a camera-RGB ring, about 300 MB less on the Q3;
+  FU-4 threading the warped colour gather). **SPEC-100 was the stage's last spec: the
+  stage is ready to close.**
 - **Orchestration cost at this stage's close:** SPEC-097's design transcript
   (`871eb085`) is counted in SPEC-097's own cost, so it must not be counted again here.
   The orchestrator's entry starts after 2026-11-27T06:00Z (STAGE-031 counted up to then),
   and the `leica-dng-search` transcript (`30266aa6`) belongs to this stage. SPEC-098's
   design transcript (`43876ef9`) is likewise counted in SPEC-098's own cost, at its ship,
-  and SPEC-099's (`ddeb3c1e`) in SPEC-099's.
+  SPEC-099's (`ddeb3c1e`) in SPEC-099's, and SPEC-100's (`c67dc3fa`) in SPEC-100's.
 
 ## Dependencies
 

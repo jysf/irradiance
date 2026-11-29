@@ -55,7 +55,7 @@ handback:
   estimated_usd: 15.53             # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
   duration_minutes: 59
   branch: verify/spec-100-developed-warp
-  pr: null
+  pr: 379
   completed_at: 2026-11-28         # YYYY-MM-DD
   notes: "Verify in a side session started by the PROJ-006 orchestrator. A FLOOR measured just before the commit over transcript 2180f04f-c3e0-4e75-86ae-23ce4c1454d3.jsonl (99 unique message.ids, all claude-opus-5-5, no subagents): input 197 + cache-creation 272,990 (all 1-hour) + cache-read 22,372,342 + output 64,640, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The commit, PR and CI wait come after."
   synced_at: 2026-11-28
