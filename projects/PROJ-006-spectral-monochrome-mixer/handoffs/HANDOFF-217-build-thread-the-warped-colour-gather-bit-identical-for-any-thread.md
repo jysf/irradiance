@@ -55,7 +55,7 @@ handback:
   estimated_usd: 7.78              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
   duration_minutes: 34
   branch: feat/spec-108-thread-warped-gather
-  pr: null
+  pr: 391
   completed_at: 2026-11-29         # YYYY-MM-DD
   notes: "A FLOOR measured before the commit and the PR over transcript be221e7e-c968-4cd6-a46c-23e5a7fabb7c.jsonl (57 unique message.ids, all claude-opus-5-5, no subagents): input 122 + cache-creation 175,621 (all 1-hour) + cache-read 9,984,276 + output 41,057, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Duration is the transcript's first-to-last timestamp. The PR and CI watch are not counted."                      # if unusual; double-quote it — an unquoted " #" starts a YAML comment
   synced_at: 2026-11-29
@@ -197,7 +197,7 @@ this — it transcribes it. The reflection questions are part of completion.*
 
 ### Execution notes
 
-- **Branch / PR:** `feat/spec-108-thread-warped-gather`, PR: see the PR body
+- **Branch / PR:** `feat/spec-108-thread-warped-gather`, PR: https://github.com/jysf/irradiance/pull/391
 - **Completed at:** 2026-11-29
 - **All acceptance criteria met?** yes. AC7 had one row outside its band on the
   first sweep (Pixel 7 Pro `colour_f32_threaded` 1.11x time, peak 1.00x); a re-run
