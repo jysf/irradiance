@@ -91,12 +91,12 @@ SPEC-060 changes no `src/`. It adds:
   deviations. Check each claim yourself.
 - **The SDK:**
   - The binary is at
-    `/Users/jyashinsky/PSeven/experiments/crustimg_redo_plus/tools/dng_sdk/build/dng_validate`.
+    `~/PSeven/experiments/crustimg_redo_plus/tools/dng_sdk/build/dng_validate`.
   - Generate your **own** stage-2 outputs with the committed script into your scratchpad,
     and point `IRRADIANCE_SDK_STAGE2_DIR` at them. Don't reuse the builder's directory.
 - **Toolchain:**
   - AGENTS.md §5–6.
-  - Set `IRRADIANCE_CORPUS_DIR=/Users/jyashinsky/PSeven/experiments/crustimg_redo_plus/images`
+  - Set `IRRADIANCE_CORPUS_DIR=~/PSeven/experiments/crustimg_redo_plus/images`
     and use the files in place.
   - Give every mutant copy its own `CARGO_TARGET_DIR`, and read each panic message.
 

@@ -98,12 +98,12 @@ Also:
   - `tests/gain_map_corpus.rs` and `scripts/sdk-stage2.sh` (SPEC-060);
   - `tests/black_levels.rs`, `tests/develop_options.rs`, `tests/develop_scratch.rs`.
 - **The SDK:**
-  - `dng_validate` is at `/Users/jyashinsky/PSeven/experiments/crustimg_redo_plus/tools/dng_sdk/build/dng_validate`.
+  - `dng_validate` is at `~/PSeven/experiments/crustimg_redo_plus/tools/dng_sdk/build/dng_validate`.
   - Generate the stage-2 inputs with the recipe into your scratchpad, and set
     `IRRADIANCE_SDK_STAGE2_DIR`.
 - **Toolchain:**
   - AGENTS.md §5–6.
-  - Set `IRRADIANCE_CORPUS_DIR=/Users/jyashinsky/PSeven/experiments/crustimg_redo_plus/images`
+  - Set `IRRADIANCE_CORPUS_DIR=~/PSeven/experiments/crustimg_redo_plus/images`
     and use the files in place.
   - Give every red-proof copy its own `CARGO_TARGET_DIR`.
 

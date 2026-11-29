@@ -86,7 +86,7 @@ published crate or its notes wrong.
 - **Decisions:** DEC-006, DEC-052, DEC-067, DEC-068, DEC-069.
 - **Toolchain:**
   - AGENTS.md §5–6.
-  - Set `IRRADIANCE_CORPUS_DIR=/Users/jyashinsky/PSeven/experiments/crustimg_redo_plus/images`.
+  - Set `IRRADIANCE_CORPUS_DIR=~/PSeven/experiments/crustimg_redo_plus/images`.
   - `cargo-semver-checks` is installed. `just semver-check` uses the crates.io baseline.
 
 ## What to check hard

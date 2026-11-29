@@ -82,7 +82,7 @@ merged.** Cut `claude/spec-060-build` from that `origin/main`.
   7 Pro's no-gain differences are negative. `DEC-003` (the corpus). `DEC-009`.
 - **The SDK:**
   - It is already built locally:
-    `/Users/jyashinsky/PSeven/experiments/crustimg_redo_plus/tools/dng_sdk/build/dng_validate`.
+    `~/PSeven/experiments/crustimg_redo_plus/tools/dng_sdk/build/dng_validate`.
   - Its build script is `build/build.sh`, with the JPEG XL stub in `build/jxl_stubs.cpp`.
   - Sources are under `src/dng_sdk_1_7_1/`.
   - Write SDK outputs under that `tools/dng_sdk/` tree or your scratchpad, never in the
@@ -94,7 +94,7 @@ merged.** Cut `claude/spec-060-build` from that `origin/main`.
   - the existing develop-output pin files.
 - **Toolchain:**
   - AGENTS.md §5–6.
-  - Set `IRRADIANCE_CORPUS_DIR=/Users/jyashinsky/PSeven/experiments/crustimg_redo_plus/images`
+  - Set `IRRADIANCE_CORPUS_DIR=~/PSeven/experiments/crustimg_redo_plus/images`
     and use the files in place.
   - Give every red-proof copy its own `CARGO_TARGET_DIR`.
 

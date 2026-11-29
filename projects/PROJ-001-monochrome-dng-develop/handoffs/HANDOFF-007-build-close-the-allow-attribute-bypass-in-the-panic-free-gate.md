@@ -358,7 +358,7 @@ before and after (diffed), so the edit did not disturb the line-based parser.
 - **Source of the number:** summed the `usage` objects in this session's own
   transcript — the same data `/cost` derives from.
   `/cost` is a client-side slash command the assistant cannot execute as a tool.
-  Transcript: `~/.claude/projects/-Users-jyashinsky-PSeven-experiments-crustimg-redo-plus-irradiance/e8f27d72-1432-4f9c-adfb-911429ca7728.jsonl`
+  Transcript: `~/.claude/projects/-Users-USER-PSeven-experiments-crustimg-redo-plus-irradiance/e8f27d72-1432-4f9c-adfb-911429ca7728.jsonl`
   (deduplicated by `message.id`).
 - **Composition:** input 106 + output 39,205 + cache-write 106,729 + cache-read 4,975,152 over 53 deduplicated assistant turns. **Cache-read share: 97.1%** — i.e. only ~146,040 tokens (2.9%) are fresh input + output.
 - ⚠ It is a **FLOOR** — written before the session ends, so it excludes these

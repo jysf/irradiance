@@ -95,7 +95,7 @@ edit AGENTS.md §6.
   - AGENTS.md §5–6 and `guidance/toolchain-brief.md`.
   - `just test` already passes `--all-features`.
   - For tier B, set
-    `IRRADIANCE_CORPUS_DIR=/Users/jyashinsky/PSeven/experiments/crustimg_redo_plus/images`.
+    `IRRADIANCE_CORPUS_DIR=~/PSeven/experiments/crustimg_redo_plus/images`.
     Use the files in place and never copy them into the repo.
   - The full `just test` still takes about 37 min in debug (SPEC-072 fixes that), so run
     it in the background.

@@ -243,7 +243,7 @@ Each clause of DEC-070 has a named test on the code path where it changes the ou
   number lands outside a pre-registered bound, stop and report it. Don't widen the bound.
 - **Regenerate the SDK inputs** with the committed `scripts/sdk-stage2.sh` (plus the Canon
   line) into your scratchpad. The `dng_validate` is at
-  `/Users/jyashinsky/PSeven/experiments/crustimg_redo_plus/tools/dng_sdk/build/dng_validate`.
+  `~/PSeven/experiments/crustimg_redo_plus/tools/dng_sdk/build/dng_validate`.
 - **Keep the per-sample cost** the same integer affine map. `B` is resolved once, never
   per sample.
 - **Commits:** plain-prose bodies with no code tokens. `Cargo.lock` is gitignored. Never

@@ -106,7 +106,7 @@ Check, at minimum:
    check this AC exists for.
 2. **AC2.** `req` refuses zero or several values with a message naming the tag; the
    live `metadata_oracle` passes with
-   `IRRADIANCE_CORPUS_DIR=/Users/jyashinsky/PSeven/experiments/crustimg_redo_plus/images`
+   `IRRADIANCE_CORPUS_DIR=~/PSeven/experiments/crustimg_redo_plus/images`
    and `exiftool` on PATH. Use the corpus in place; never copy it.
 3. **AC3.** The table's bytes match the spec's hand computation; the depth-set
    assertion really enumerates `SUPPORTED_BITS` rather than a copied list.
@@ -171,7 +171,7 @@ this — it transcribes it. The reflection questions are part of completion.*
 - **All acceptance criteria met?** yes.
 - **For `verify`:** ✅ **APPROVED at `42890c2`.** `src/`, `tests/`, `examples/`, `scripts/` and `ci.yml` there are byte-identical to the PR head `172b0b1`.
 
-**The seven checks.** Corpus `IRRADIANCE_CORPUS_DIR=/Users/jyashinsky/PSeven/experiments/crustimg_redo_plus/images` was used in place. `exiftool` and `dnglab` are at `/opt/homebrew/bin`.
+**The seven checks.** Corpus `IRRADIANCE_CORPUS_DIR=~/PSeven/experiments/crustimg_redo_plus/images` was used in place. `exiftool` and `dnglab` are at `/opt/homebrew/bin`.
 
 1. **AC1.** The sentence "no tier-B test will skip" appears once in the code, in `preflight_summary`, behind `missing == 0 && exiftool && dnglab`. The example probes with `tools::exiftool_available` and `tools::dnglab_available`, which are the probes the tier-B tests skip on. **Behavioural check:**
    - Run with `PATH=~/.cargo/bin:/usr/bin:/bin`: the output is `corpus: 12/12 present`, then two `tools:  SKIP … not on PATH` lines naming each tool and its tests. No promise.

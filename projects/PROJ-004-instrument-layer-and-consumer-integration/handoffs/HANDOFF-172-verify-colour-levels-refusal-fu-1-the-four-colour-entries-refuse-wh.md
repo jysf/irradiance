@@ -85,13 +85,13 @@ its `status`.
 - **Decisions:** DEC-070 (§1, §3 and both amendments), DEC-068 §2, DEC-051.
 - **Build handback:** HANDOFF-171's `## Handback`. Check each claim yourself.
 - **The SDK** for the script check: `dng_validate` at
-  `/Users/jyashinsky/PSeven/experiments/crustimg_redo_plus/tools/dng_sdk/build/dng_validate`.
+  `~/PSeven/experiments/crustimg_redo_plus/tools/dng_sdk/build/dng_validate`.
   Write every SDK output into your scratchpad, **never** into any checkout. The builder
   once wrote outputs into the main checkout to demonstrate the old gap; don't repeat it.
   Compare resolved roots instead.
 - **Toolchain:**
   - AGENTS.md §5–6. Run `just test`, never `just test --all-features`.
-  - Set `IRRADIANCE_CORPUS_DIR=/Users/jyashinsky/PSeven/experiments/crustimg_redo_plus/images`
+  - Set `IRRADIANCE_CORPUS_DIR=~/PSeven/experiments/crustimg_redo_plus/images`
     and use the files in place.
   - Give every mutant copy its own `CARGO_TARGET_DIR`, and read each panic message.
   - Run long suites in the foreground, or keep working until they finish; don't end your

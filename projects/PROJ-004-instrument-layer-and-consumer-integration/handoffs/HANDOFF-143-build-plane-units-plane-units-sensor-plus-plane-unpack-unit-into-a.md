@@ -115,7 +115,7 @@ The task:
     an oracle must not run the code under test, and must not be blind to the property.
   - `just test` already passes `--all-features`; add no flag.
   - For tier B, set
-    `IRRADIANCE_CORPUS_DIR=/Users/jyashinsky/PSeven/experiments/crustimg_redo_plus/images`.
+    `IRRADIANCE_CORPUS_DIR=~/PSeven/experiments/crustimg_redo_plus/images`.
     Use the files in place and never copy them into the repo.
   - Run long binaries in the background.
 

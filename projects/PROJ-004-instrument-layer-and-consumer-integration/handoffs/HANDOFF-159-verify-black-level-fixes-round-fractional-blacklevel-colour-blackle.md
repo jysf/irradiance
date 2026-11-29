@@ -89,7 +89,7 @@ You are the **verifier** for SPEC-075. Review it cold: you did not build it.
   - `DEC-009`: red-proof, control first.
 - **Toolchain:**
   - AGENTS.md §5–6.
-  - Set `IRRADIANCE_CORPUS_DIR=/Users/jyashinsky/PSeven/experiments/crustimg_redo_plus/images`
+  - Set `IRRADIANCE_CORPUS_DIR=~/PSeven/experiments/crustimg_redo_plus/images`
     and use the files in place. Never copy them.
   - `just test` already passes `--all-features`, so don't pass the flag again.
   - Give each mutant copy its own `CARGO_TARGET_DIR`. The builder got one false green
