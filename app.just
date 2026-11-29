@@ -458,6 +458,16 @@ orient-timing:
 unpack-timing:
     cargo run --release --all-features --example unpack-timing
 
+# Time and OS peak memory for each colour, warp, mixer, develop and unpack
+# entry on the six held bodies, each in its own child under /usr/bin/time, best
+# of 5 after 1 warm-up, threaded forms at 8 (SPEC-107, DEC-091). Release build:
+# a debug timing means nothing. Gates only on output digests (against
+# reports/perf/stage-041-baseline.toml, the warm-up and the threaded partner);
+# time and memory never fail. Prints a SKIP line per absent body. Local only:
+# the -PB bodies never reach CI. About 12 minutes at the defaults.
+perf-bench *ARGS:
+    cargo run --release --all-features --example perf-bench -- {{ARGS}}
+
 # Time the single-threaded Compression 7 (lossless-JPEG) decode, unpack_into,
 # on the held K-3 III Mono, M Typ 246 and Pixel 4a (SPEC-070, DEC-065 §4).
 # Release build: a debug timing means nothing. A measurement, not a gate;
