@@ -18,7 +18,7 @@ handoff:
   from_role: architect
   to_role: implementer             # implementer | verifier
   created_at: 2026-11-29
-  status: pending                  # pending | accepted | completed | rejected
+  status: completed                # pending | accepted | completed | rejected
 
 task:
   spec_id: SPEC-108
@@ -46,19 +46,19 @@ repo:
 # write why in `notes` — then set `cost.metering_source: none` in
 # .repo-context.yaml so the gate stops asking. Do not invent a number.
 handback:
-  status: null                     # completed | blocked | rejected
-  agent: null                      # the model that ACTUALLY ran (message.model) —
+  status: completed                # completed | blocked | rejected
+  agent: claude-opus-5-5                      # the model that ACTUALLY ran (message.model) —
                                    #   to_agent above is a prediction from tier_map
   verdict: null                    # verify handoffs: approved | punch-list | rejected
-  basis: null                      # transcript | agent-result | slash-cost | api-usage | estimate
-  tokens_total: null               # REAL combined count — what cost-audit reads
-  estimated_usd: null              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
-  duration_minutes: null
-  branch: null
+  basis: transcript                # transcript | agent-result | slash-cost | api-usage | estimate
+  tokens_total: 10201076           # REAL combined count — what cost-audit reads
+  estimated_usd: 7.78              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
+  duration_minutes: 34
+  branch: feat/spec-108-thread-warped-gather
   pr: null
-  completed_at: null               # YYYY-MM-DD
-  notes: null                      # if unusual; double-quote it — an unquoted " #" starts a YAML comment
-  synced_at: null                  # stamped by `just handback-sync` — do not edit
+  completed_at: 2026-11-29         # YYYY-MM-DD
+  notes: "A FLOOR measured before the commit and the PR over transcript be221e7e-c968-4cd6-a46c-23e5a7fabb7c.jsonl (57 unique message.ids, all claude-opus-5-5, no subagents): input 122 + cache-creation 175,621 (all 1-hour) + cache-read 9,984,276 + output 41,057, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Duration is the transcript's first-to-last timestamp. The PR and CI watch are not counted."                      # if unusual; double-quote it — an unquoted " #" starts a YAML comment
+  synced_at: 2026-11-29
 ---
 
 # HANDOFF-217: Thread the warped colour gather, bit-identical for any thread count
@@ -197,38 +197,115 @@ this — it transcribes it. The reflection questions are part of completion.*
 
 ### Execution notes
 
-- **Branch / PR:** [link]
-- **Completed at:** YYYY-MM-DD
-- **All acceptance criteria met?** yes/no (if no, explain)
-- **For `verify`:** the verdict — ✅ APPROVED (at commit SHA) / ⚠ PUNCH LIST / ❌ REJECTED
+- **Branch / PR:** `feat/spec-108-thread-warped-gather`, PR: see the PR body
+- **Completed at:** 2026-11-29
+- **All acceptance criteria met?** yes. AC7 had one row outside its band on the
+  first sweep (Pixel 7 Pro `colour_f32_threaded` 1.11x time, peak 1.00x); a re-run
+  gave 1.07x, inside the band. That row runs the unwarped banded path this spec does
+  not change; the machine's load average was 7 to 12 during both runs.
+
+**What landed.** `develop_color_warped` takes a thread count. At `threads >= 2` it
+calls `fill_camera_banded` (phase 1: `run_row_bands` over `ActiveArea` rows; each
+band runs `develop_rows_banded` over its sensor rows, or, with the CA step, over its
+rows plus `H` each side through a band-local `CaDelay` keeping only its rows; each
+pixel goes to its `ActiveWindow` slot less the band's first) and then
+`gather_warped_banded` (phase 2: `run_row_bands` over output rows; each band walks
+`for_each_cropped_active_pixel_in_rows`, the single-thread map and tiles over a row
+range, and stores into its own slice at `out - oy0*ow`). `threads <= 1` runs the
+unchanged single-thread body. The checks run once, through
+`develop_color_into_with_threads` / `develop_color_f32_into_with_threads`, which the
+single-thread entries also call with `1`. `src/develop.rs` gains the row-range forms
+of `for_each_out_pixel` and `for_each_cropped_active_pixel` (the whole-range forms now
+call them); `src/demosaic.rs` gains `band_count`, which `run_row_bands` uses.
+
+**AC1.** `color::tests::threaded_warped_colour_takes_the_banded_path` calls the
+threaded entries' private bodies (`develop_color_into_threaded_bands`,
+`develop_color_f32_into_threaded_bands`), which return the warped body's two band
+counts or `None`. On `main` the test cannot compile (the observation point does not
+exist); with the fallback restored (mutant 1) it fails, and it passes on the build.
+
+**Mutants** (temporary patches, each reverted; tier-A tests run on each):
+
+1. Fallback kept (warped sensor routed to `develop_color_into`): red in
+   `threaded_warped_colour_takes_the_banded_path` only, as the spec predicted.
+2. Phase 1 develops the band without its `H` halo: red in
+   `colour_warp::ac8_threads_give_the_same_bytes`,
+   `threaded::threaded_colour_develop_with_a_mandatory_warp_equals_single_threaded`
+   and the AC1 unit test.
+3. Phase 1 writes at the `ActiveArea` slot without the band's `- a0*aw`: red in
+   `ac8_threads_give_the_same_bytes`, `ac2_unchanged_cases_are_bit_identical`, the
+   threaded test and the AC1 unit test.
+4. Phase 2 drops orientation 8's horizontal flip (orientation 5's map): red in
+   `ac8_threads_give_the_same_bytes`, the threaded test and the AC1 unit test.
+5. Phase 2 band offset `out` instead of `out - oy0*ow`: red in
+   `ac8_threads_give_the_same_bytes`, `ac2_unchanged_cases_are_bit_identical`, the
+   threaded test and the AC1 unit test.
+
+**Bit-identity.**
+
+- Tier A: `tests/threaded.rs` (every Bayer phase, orientations 1 to 8, T = 1, 2, 3, 4,
+  5, 7, 8, 13, 64) and `tests/colour_warp.rs` AC8 (every variant, three set shapes,
+  orientations 1 to 8, T = 2, 3, 4, 5, 7, 8, 13, 64) pass, `u16` and `f32`.
+- Tier B: `leica_colour::ac7_the_opcode_files_develop` with the corpus passes: the Q2,
+  Q3 and SL3 single-thread forms equal `DEVELOPED_PINS`, and the threaded `u16` and
+  `f32` forms equal them at T = 2, 3, 4, 5, 7, 8, 13 and 16.
+- The perf sweep: every digest on all six bodies equals the baseline, every threaded
+  form equals its partner, the scratch mix equals the mix; exit 0.
+- A wider throwaway sweep (not committed), `main` at `02389ea` against this branch,
+  over all 16 DNGs in the corpus: the mono develop, `colour_u16`, `colour_f32` and both
+  threaded forms at T = 2, 8 and 13, 144 lines of digests or refusals, identical.
+
+**The sweep** (`reports/perf/spec-108.toml`, built from `bd0b206`, clean; M4 Pro,
+best of 5, T = 8; wall time 10 min 13 s; Safari, the desktop app and other sessions
+idle but open, load average 5 to 8):
+
+- Q2 `colour_u16_threaded` 461.9 ms (0.13x, bound 0.20x), peak 853.7 MB (1.01x, bound
+  1.02x); `colour_f32_threaded` 486.4 ms (0.15x), 1,133.7 MB (1.01x).
+- Q3 `colour_u16_threaded` 605.8 ms (0.14x), 1,070.6 MB (1.01x);
+  `colour_f32_threaded` 598.6 ms (0.14x), 1,432.9 MB (1.01x).
+- SL3 `colour_u16_threaded` 619.0 ms (0.14x), 1,058.6 MB (1.01x);
+  `colour_f32_threaded` 609.8 ms (0.14x), 1,421.0 MB (1.01x).
+- AC7: every other row within 10 % time and 2 % peak except the Pixel row above
+  (1.11x, re-run 1.07x). The highest others: Pixel `colour_u16_threaded` 1.04x, M11
+  `develop` 1.09x, SL3 `developed_mix` 1.04x. Every peak is 1.00x.
+
+**Gates.** `just test` (with the corpus; 1,077 passed, 0 failed, 1 ignored), `just lint`, `just lint-ci`, `just fmt-check`, `just doc-check`, `just lint-no-allow`, `just wasm-check`, `just semver-check` (no semver update required) and `just validate` all exit 0 on macOS. Linux is CI's leg.
 
 ### Cost self-report
 
-Mirror what you put in the `handback:` front-matter, and say where the number
-came from. **This is the number that lands in the spec** — the orchestrator
-transcribes it via `just handback-sync`, it does not estimate it.
-
-- **Tokens (total):** <real number, or null + why>
-- **Estimated USD:** <number, or null>
-- **Duration (minutes):** <estimate>
-- **Source of the number:** `/cost` | API `usage` | harness report | none available
+- **Tokens (total):** 10,201,076 (floor)
+- **Estimated USD:** 7.78
+- **Duration (minutes):** 34
+- **Source of the number:** the session transcript, deduplicated by `message.id`
+  (docs/cost-tracking.md "Measuring a cycle"); a floor taken before the PR's CI watch.
 
 ### Drift and new artifacts
 
 - **New decisions emitted:**
-  - `DEC-NNN` — <title> (if any)
+  - none (`DEC-092` stays proposed until ship)
 - **Deviations from spec:**
-  - [list]
+  - AC1's observation point is the threaded entries' private bodies returning the
+    warped body's band counts, one of the options the spec allowed.
+  - Phase 2's tiles come from a row-range form of the single-thread walk
+    (`for_each_out_pixel_in_rows`), so the tile size is `ORIENT_TILE` and orientations
+    1 to 4 stay row-major, as the single-thread gather. `crop_source_coords` stays
+    private.
+  - `develop_color_warped` now has eight parameters and carries
+    `allow(clippy::too_many_arguments)`, like its neighbours.
+  - Mutant 4's patch drops orientation 8's horizontal flip inside phase 2 rather
+    than swapping the whole map; same class.
 - **Follow-up work identified:**
-  - [any new specs that should be added to the stage's backlog]
+  - none new; the ring (SPEC-100 FU-3) is next on the stage backlog, as planned.
 
 ### Reflection (3 questions, short answers)
 
 1. **What was unclear in the spec or handoff that slowed you down?**
-   — <answer>
+   — Nothing material. "Corpus sweep, main against the branch" could mean the perf
+   sweep's baseline comparison or a whole-corpus diff; I did both.
 
 2. **Was there a constraint or decision that should have been listed but wasn't?**
-   — <answer>
+   — No.
 
 3. **If you did this task again, what would you do differently?**
-   — <answer>
+   — Write the mutant patches against post-`cargo fmt` text from the start; two of
+   them missed their anchors the first time.

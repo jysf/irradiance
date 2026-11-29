@@ -6,7 +6,7 @@
 task:
   id: SPEC-108
   type: story                      # epic | story | task | bug | chore
-  cycle: build  # frame | design | build | verify | ship
+  cycle: verify  # frame | design | build | verify | ship
   blocked: false
   priority: medium                 # critical | high | medium | low
   complexity: M                    # XS | S | M | L | XL | XXL — the EXPECTED size, set at design
@@ -78,10 +78,20 @@ cost:
       duration_minutes: 12
       recorded_at: 2026-11-29
       notes: "Design in a side session started by the PROJ-006 orchestrator: reading, a throwaway prototype of DEC-092 timed with just perf-bench on the Q2, Q3 and SL3 (T = 1 to 33) plus a warp-reach probe, DEC-092, this design, HANDOFF-217 and the build prompt. A FLOOR measured just before the commit over transcript 49041079-bd30-445a-a1f6-1fc4a3c0c4e2.jsonl (64 unique message.ids, all claude-opus-5-5, no subagents): input 127 + cache-creation 211,801 (all 1-hour) + cache-read 11,879,029 + output 53,968, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Duration is the transcript's first-to-last timestamp at measurement. The PR and CI watch that follow are not counted; the ship re-sums the whole transcript."
+    - cycle: build
+      handoff: HANDOFF-217
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 10201076
+      estimated_usd: 7.78
+      duration_minutes: 34
+      recorded_at: 2026-11-29
+      notes: "A FLOOR measured before the commit and the PR over transcript be221e7e-c968-4cd6-a46c-23e5a7fabb7c.jsonl (57 unique message.ids, all claude-opus-5-5, no subagents): input 122 + cache-creation 175,621 (all 1-hour) + cache-read 9,984,276 + output 41,057, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Duration is the transcript's first-to-last timestamp. The PR and CI watch are not counted."
   totals:
-    tokens_total: 0
-    estimated_usd: 0
-    session_count: 0
+    tokens_total: 22346001
+    estimated_usd: 17.19
+    session_count: 2
 ---
 
 # SPEC-108: Thread the warped colour gather, bit-identical for any thread count
