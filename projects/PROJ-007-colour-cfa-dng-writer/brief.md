@@ -4,8 +4,8 @@
 
 project:
   id: PROJ-007
-  status: proposed
-  activity: requirements
+  status: active
+  activity: design
   priority: medium
   target_ship: null
 

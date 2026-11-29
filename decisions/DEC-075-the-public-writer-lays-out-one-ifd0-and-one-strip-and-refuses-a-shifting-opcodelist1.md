@@ -81,6 +81,12 @@ SPEC-061's writer (`irradiance::dng::write`, feature `write`) follows these rule
      test `fix_bad_pixels_constant_on_the_active_area_edge_develops_differently_after_a_cut`
      pins the behaviour. A caller that needs bit-identical edge pixels writes full
      sensor.
+   - **Amended at SPEC-102's design (2026-11-28), DEC-090 item 4.** On a CFA write under a
+     cutting framing whose `ActiveArea` top or left is odd, the allow-list is empty:
+     `FixBadPixelsConstant`'s `BayerPhase` is read by Adobe's SDK from the stored plane's
+     origin (DEC-086), so the cut would change its meaning. It is refused with
+     `UnsupportedOpcodeForFraming { list: 1, opcode_id: 4, .. }`. Mono writes, `FullSensor`
+     and even origins are unchanged.
 6. **`MaskedAreas` only under full sensor.** Under the cutting framings the margin is not
    in the file, so a non-empty masked list is a `CallerError`, not silently dropped.
 7. **Two error variants.** Every caller-input refusal is
