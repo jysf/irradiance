@@ -90,8 +90,8 @@ the patch lane files fixes here (`[Unreleased] → Fixed`), and a release spec
 
 ### Changed
 
-- **The sensor-geometry planes take about 0.8× the time on the Leica Q2, Q3
-  and SL3** (SPEC-110, STAGE-041, PROJ-006, DEC-087). The CA step that
+- **The sensor-geometry planes take 0.82× to 0.88× the time on the Leica Q2,
+  Q3 and SL3** (SPEC-110, STAGE-041, PROJ-006, DEC-087). The CA step that
   resamples red and blue does the same arithmetic with less repeated work. The
   output is unchanged, byte for byte.
 
