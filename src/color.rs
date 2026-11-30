@@ -6555,6 +6555,115 @@ mod tests {
         }
     }
 
+    /// SPEC-109 verify (`DEC-093` items 1 to 5): a seeded sweep of warped
+    /// colour sensors (odd and even sizes, `ActiveArea`s from one pixel to the
+    /// whole plane at odd offsets, optical centres inside and outside the
+    /// frame, barrel, pincushion, folding and two-critical-point radial sets,
+    /// with and without the CA step), every orientation and thread counts that
+    /// do not divide the height: no ring read misses, and every thread count
+    /// gives the single-thread bytes, `u16` and `f32`. A refusal (a CA set
+    /// the fold check rejects) must be the same refusal at every count.
+    #[test]
+    fn the_ring_never_misses_on_a_seeded_sweep() {
+        let mut state = 0x2545_f491_4f6c_dd1du64;
+        let mut unit = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state >> 11) as f64 / (1u64 << 53) as f64
+        };
+        let shapes: [[f64; 4]; 6] = [
+            [1.0, -0.05, -0.05, 0.0],
+            [0.9, 0.08, 0.02, 0.0],
+            [1.0, 0.0, -0.9, 0.0],
+            [0.8, 2.25, -6.0, 4.0],
+            [1.0, -2.0, 2.0, 1e-16],
+            [1.1, -0.3, 0.1, -0.05],
+        ];
+        let (mut refused, mut multi) = (0usize, 0usize);
+        for case in 0..48 {
+            let pick = |u: f64, n: usize| ((u * n as f64) as usize).min(n - 1);
+            let width = 6 + 2 * pick(unit(), 10) as u32;
+            let height = 24 + pick(unit(), 220) as u32;
+            let left = pick(unit(), (width / 2) as usize) as u32;
+            let top = pick(unit(), (height / 8) as usize) as u32;
+            let right = left + 1 + pick(unit(), (width - left) as usize) as u32;
+            let bottom = if unit() < 0.2 {
+                top + 1 + pick(unit(), 3) as u32
+            } else {
+                height - pick(unit(), (height / 8) as usize) as u32
+            };
+            let mut green = shapes[pick(unit(), shapes.len())];
+            green[0] += (unit() - 0.5) * 0.1;
+            let (cx, cy) = (unit() * 1.6 - 0.3, unit() * 1.6 - 0.3);
+            let sets: Vec<[f64; 4]> = if unit() < 0.5 {
+                vec![green]
+            } else {
+                vec![CA_RED, green, CA_BLUE]
+            };
+            let fixture = RingFixture {
+                name: "seeded",
+                width,
+                height,
+                active: active(top, left, bottom, right),
+                list: warp_list_at(&sets, cx, cy),
+            };
+            let orientation = 1 + pick(unit(), 8) as u32;
+            let sensor = fixture.sensor(orientation);
+            let src = fixture.src();
+            let Ok((ow, oh)) = crate::develop::output_dimensions(&sensor) else {
+                continue;
+            };
+            let n = usize::try_from(ow * oh * 3).unwrap();
+            let run = |threads: usize| {
+                let mut a = vec![0xA5A5u16; n];
+                let mut b = vec![-1f32; n];
+                let ra = develop_color_into_threaded_bands(&sensor, &src, &mut a, threads);
+                let rb = develop_color_f32_into_threaded_bands(&sensor, &src, &mut b, threads);
+                let digest = fnv1a(
+                    a.iter()
+                        .flat_map(|v| v.to_le_bytes())
+                        .chain(b.iter().flat_map(|v| v.to_bits().to_le_bytes())),
+                );
+                (ra, rb, digest)
+            };
+            let case = format!(
+                "case {case}: {width}x{height} active ({top}, {left}, {bottom}, {right}) \
+                 sets {sets:?} centre ({cx}, {cy}) orientation {orientation}"
+            );
+            let (one_a, one_b, one) = run(1);
+            refused += usize::from(one_a.is_err());
+            let mut banded = false;
+            for threads in [1usize, 2, 3, 5, 7, 22] {
+                let (ra, rb, digest) = run(threads);
+                match (&ra, &rb) {
+                    (Ok(Some(ua)), Ok(Some(ub))) => {
+                        assert_eq!(ua.misses, 0, "{case}, T = {threads}");
+                        assert_eq!(ua, ub, "{case}, T = {threads}");
+                        assert_eq!(digest, one, "{case}, T = {threads}");
+                        banded |= ua.bands > 1;
+                    }
+                    _ => {
+                        let shape = |r: &Result<Option<WarpedBands>, Error>| {
+                            r.as_ref().map(|_| ()).map_err(ToString::to_string)
+                        };
+                        assert_eq!(
+                            (shape(&ra), shape(&rb)),
+                            (shape(&one_a), shape(&one_b)),
+                            "{case}, T = {threads}"
+                        );
+                    }
+                }
+            }
+            multi += usize::from(banded);
+        }
+        assert!(refused < 12, "{refused} of 48 cases refused");
+        assert!(
+            multi >= 20,
+            "only {multi} of 48 cases ran more than one band"
+        );
+    }
+
     /// The band plan `fixture` should run at `threads`, from the bound.
     fn ring_plan(fixture: &RingFixture, threads: usize) -> Vec<RingBand> {
         let sensor = fixture.sensor(1);
