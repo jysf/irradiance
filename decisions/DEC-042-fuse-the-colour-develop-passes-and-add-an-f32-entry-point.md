@@ -64,6 +64,11 @@ fused pipeline. Two parts, one cohesive change in `src/color.rs`.
 
 Only the `w*h` green plane remains as scratch: ~47 MB, down from ~187 MB
 (`normalized` + `camera_rgb`) — about **140 MB saved at 23 MP**.
+*Amended by `DEC-093` (the SPEC-109 ship, 2026-11-29):* the fused kernel's green storage
+is now a type parameter: the `w*h` plane above, still used by every other caller with the
+same code, or a four-row ring indexed by `row & 3`, which the warped colour develop uses.
+Red/blue for row `y` reads green rows `y − 1` to `y + 1` only, and row `y + 1` is
+finalised before row `y` is emitted, so the ring holds every value the plane would.
 
 **The f32 entry point.** Add `pub fn develop_color_f32_into(sensor: &Sensor, src:
 &[u16], dst: &mut [f32]) -> Result<(), Error>` running the same fused pipeline,

@@ -91,6 +91,10 @@ independent of `warp_alpha`.
      `threads >= 2` the threaded forms run `DEC-092`'s two banded phases over the shared,
      read-only camera buffer, every orientation included, not the single-thread body. The
      bytes stay the same.
+     *Amended by `DEC-093` (the SPEC-109 ship, 2026-11-29):* the warped colour develop no
+     longer holds an `ActiveArea`-sized camera buffer or a `w·h` green plane. Each band of
+     crop rows holds a ring of the camera rows its gather reads and a four-row green ring,
+     single-threaded included. The definition above, and the bytes, stay the same.
 
 3. **The developed mix** (`DevelopOptions::mono_mix`). `DEC-084` rule 1 stays, with its
    two inputs named: the mixed plane is `mono_mix_plane_into`'s, which is CA-corrected
