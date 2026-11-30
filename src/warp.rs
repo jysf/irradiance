@@ -1622,7 +1622,7 @@ mod tests {
         };
         let mut unit = || (next() >> 11) as f64 / (1u64 << 53) as f64;
         for case in 0..3000 {
-            let mut coefficient = |unit: &mut dyn FnMut() -> f64| {
+            let coefficient = |unit: &mut dyn FnMut() -> f64| {
                 let pick = unit();
                 if pick < 0.15 {
                     return 0.0;
