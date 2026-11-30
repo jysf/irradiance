@@ -90,6 +90,11 @@ the patch lane files fixes here (`[Unreleased] → Fixed`), and a release spec
 
 ### Changed
 
+- **The sensor-geometry planes take about 0.8× the time on the Leica Q2, Q3
+  and SL3** (SPEC-110, STAGE-041, PROJ-006, DEC-087). The CA step that
+  resamples red and blue does the same arithmetic with less repeated work. The
+  output is unchanged, byte for byte.
+
 - **The warped colour develop no longer holds a full camera buffer or green
   plane** (SPEC-109, STAGE-041, PROJ-006, DEC-093). With a mandatory first
   `WarpRectilinear`, `develop_color_into`, `develop_color_f32_into` and their
