@@ -6270,8 +6270,47 @@ mod tests {
                 active: active(3, 2, 163, 38),
                 list: ca_warp_list(&[[1.0, 1e308, 0.0, 0.0]]),
             },
+            RingFixture {
+                name: "vanishing-cubic",
+                width: 96,
+                height: 80,
+                active: None,
+                list: ca_warp_list(&[VANISHING_CUBIC]),
+            },
+            RingFixture {
+                name: "vanishing-cubic-ca",
+                width: 96,
+                height: 80,
+                active: None,
+                list: ca_warp_list(&[CA_RED, VANISHING_CUBIC, CA_BLUE]),
+            },
+            RingFixture {
+                name: "edge-centre-ca",
+                width: 8,
+                height: 164,
+                active: active(2, 1, 162, 7),
+                list: warp_list_at(&[EDGE_RED, [0.98, 0.0, 0.0, 0.0], EDGE_RED], 0.5, 0.0),
+            },
+            RingFixture {
+                name: "capped",
+                width: 40,
+                height: 104,
+                active: active(3, 2, 103, 38),
+                list: ca_warp_list(&[[1.0, -0.1, 0.0, 0.0]]),
+            },
         ]
     }
+
+    /// Red and blue of `edge-centre-ca`: 1 % outward of green's `0.98`, so
+    /// with the optical centre on the top row the CA reach grows down the
+    /// frame and is near its bound `B` at the lower bands' interior edges.
+    const EDGE_RED: [f64; 4] = [0.98 * 1.01, 0.0, 0.0, 0.0];
+
+    /// `f = 1 − 2u + 2u² + 1e-16·u³`: a fitted quadratic with float noise
+    /// in `kr3`, whose interior critical point (`u = 1/2`) the textbook
+    /// root formula of `f'` cancelled away (`SPEC-109` verify); the bound
+    /// then missed rows the warp reads, and the ring read them as `0`.
+    const VANISHING_CUBIC: [f64; 4] = [1.0, -2.0, 2.0, 1e-16];
 
     /// The digest of `fixture` at `orientation`: the `u16` bytes, then the
     /// `f32` bit patterns, of the single-thread entries.
@@ -6298,7 +6337,7 @@ mod tests {
 
     /// Each fixture's digests at orientations 1 to 8, computed on `main`
     /// (ed02a01, the full-buffer body) by the single-thread entries.
-    const MAIN_RING_PINS: [(&str, [u64; 8]); 9] = [
+    const MAIN_RING_PINS: [(&str, [u64; 8]); 13] = [
         (
             "n3",
             [
@@ -6416,6 +6455,58 @@ mod tests {
                 0x02ebcde09bccc065,
             ],
         ),
+        (
+            "vanishing-cubic",
+            [
+                0x4e867329b44fe872,
+                0x838d5cedde303862,
+                0xd677af25755cf98e,
+                0x13f8ecdb8657e2f6,
+                0x1593ed3663989a4a,
+                0x5aaa978fe4a07802,
+                0x5d08f300031791ae,
+                0xaa1ace1d299a1b4e,
+            ],
+        ),
+        (
+            "vanishing-cubic-ca",
+            [
+                0xcdab0e513fb36046,
+                0xf72919512d845e26,
+                0x1d682033a7fa934e,
+                0x9cd337a2d9d460f6,
+                0xe59c80e2be8a77b2,
+                0xcf2314d2f25be546,
+                0x4e74baa5995b87f2,
+                0xc61f8127960f46ce,
+            ],
+        ),
+        (
+            "edge-centre-ca",
+            [
+                0x6b59bb42c0d14adc,
+                0x9b172be339e17e1c,
+                0xb4a37b8c91aafe90,
+                0x0f4703b3055126b8,
+                0x35f9a8f9a9653810,
+                0xea51e66cab06a920,
+                0x3c4e30a58dd4281c,
+                0x10313ecea049e74c,
+            ],
+        ),
+        (
+            "capped",
+            [
+                0x6a1c28bb7c118164,
+                0x7fbde3d1de3e66a4,
+                0xc25b0ba0fc5785a0,
+                0x03af41ffe86e86c8,
+                0x0131e829892f8268,
+                0x1ac20c87e94fc15c,
+                0x14b7b8bc1b6bd59c,
+                0x64c754df6065d488,
+            ],
+        ),
     ];
 
     /// SPEC-109 AC2 (`DEC-093`): every warped entry, single-thread and
@@ -6486,6 +6577,200 @@ mod tests {
                 .chain(b.iter().flat_map(|v| v.to_bits().to_le_bytes())),
         );
         (report, digest)
+    }
+
+    /// SPEC-109 verify (`DEC-093` items 1 and 5): a `W` whose `f'` has a
+    /// root the textbook quadratic formula cancels (`VANISHING_CUBIC`, with
+    /// and without the CA step) never misses at any orientation or thread
+    /// count and gives `main`'s bytes. Before the stable root form the bound
+    /// dropped the breakpoint: on orientation 1 alone, 1,104 misses at T = 1
+    /// and bytes that changed with the thread count.
+    #[test]
+    fn a_vanishing_cubic_term_never_misses() {
+        for name in ["vanishing-cubic", "vanishing-cubic-ca"] {
+            let (fixture, pins) = ring_fixture(name);
+            for (orientation, pin) in (1u32..=8).zip(pins) {
+                for threads in [1usize, 2, 4, 7, 64] {
+                    let (report, digest) = ring_report(&fixture, orientation, threads);
+                    let case = format!("{name} orientation {orientation}, T = {threads}");
+                    assert_eq!(report.misses, 0, "{case}");
+                    assert_eq!(digest, pin, "{case}");
+                }
+            }
+        }
+    }
+
+    /// SPEC-109 verify (`DEC-093` items 1 to 5): a seeded sweep of warped
+    /// colour sensors (odd and even sizes, `ActiveArea`s from one pixel to the
+    /// whole plane at odd offsets, optical centres inside and outside the
+    /// frame, barrel, pincushion, folding and two-critical-point radial sets,
+    /// with and without the CA step), every orientation and thread counts that
+    /// do not divide the height: no ring read misses, and every thread count
+    /// gives the single-thread bytes, `u16` and `f32`. A refusal (a CA set
+    /// the fold check rejects) must be the same refusal at every count.
+    #[test]
+    fn the_ring_never_misses_on_a_seeded_sweep() {
+        let mut state = 0x2545_f491_4f6c_dd1du64;
+        let mut unit = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state >> 11) as f64 / (1u64 << 53) as f64
+        };
+        let shapes: [[f64; 4]; 6] = [
+            [1.0, -0.05, -0.05, 0.0],
+            [0.9, 0.08, 0.02, 0.0],
+            [1.0, 0.0, -0.9, 0.0],
+            [0.8, 2.25, -6.0, 4.0],
+            [1.0, -2.0, 2.0, 1e-16],
+            [1.1, -0.3, 0.1, -0.05],
+        ];
+        let (mut refused, mut multi) = (0usize, 0usize);
+        for case in 0..48 {
+            let pick = |u: f64, n: usize| ((u * n as f64) as usize).min(n - 1);
+            let width = 6 + 2 * pick(unit(), 10) as u32;
+            let height = 24 + pick(unit(), 220) as u32;
+            let left = pick(unit(), (width / 2) as usize) as u32;
+            let top = pick(unit(), (height / 8) as usize) as u32;
+            let right = left + 1 + pick(unit(), (width - left) as usize) as u32;
+            let bottom = if unit() < 0.2 {
+                top + 1 + pick(unit(), 3) as u32
+            } else {
+                height - pick(unit(), (height / 8) as usize) as u32
+            };
+            let mut green = shapes[pick(unit(), shapes.len())];
+            green[0] += (unit() - 0.5) * 0.1;
+            let (cx, cy) = (unit() * 1.6 - 0.3, unit() * 1.6 - 0.3);
+            let sets: Vec<[f64; 4]> = if unit() < 0.5 {
+                vec![green]
+            } else {
+                vec![CA_RED, green, CA_BLUE]
+            };
+            let fixture = RingFixture {
+                name: "seeded",
+                width,
+                height,
+                active: active(top, left, bottom, right),
+                list: warp_list_at(&sets, cx, cy),
+            };
+            let orientation = 1 + pick(unit(), 8) as u32;
+            let sensor = fixture.sensor(orientation);
+            let src = fixture.src();
+            let Ok((ow, oh)) = crate::develop::output_dimensions(&sensor) else {
+                continue;
+            };
+            let n = usize::try_from(ow * oh * 3).unwrap();
+            let run = |threads: usize| {
+                let mut a = vec![0xA5A5u16; n];
+                let mut b = vec![-1f32; n];
+                let ra = develop_color_into_threaded_bands(&sensor, &src, &mut a, threads);
+                let rb = develop_color_f32_into_threaded_bands(&sensor, &src, &mut b, threads);
+                let digest = fnv1a(
+                    a.iter()
+                        .flat_map(|v| v.to_le_bytes())
+                        .chain(b.iter().flat_map(|v| v.to_bits().to_le_bytes())),
+                );
+                (ra, rb, digest)
+            };
+            let case = format!(
+                "case {case}: {width}x{height} active ({top}, {left}, {bottom}, {right}) \
+                 sets {sets:?} centre ({cx}, {cy}) orientation {orientation}"
+            );
+            let (one_a, one_b, one) = run(1);
+            refused += usize::from(one_a.is_err());
+            let mut banded = false;
+            for threads in [1usize, 2, 3, 5, 7, 22] {
+                let (ra, rb, digest) = run(threads);
+                match (&ra, &rb) {
+                    (Ok(Some(ua)), Ok(Some(ub))) => {
+                        assert_eq!(ua.misses, 0, "{case}, T = {threads}");
+                        assert_eq!(ua, ub, "{case}, T = {threads}");
+                        assert_eq!(digest, one, "{case}, T = {threads}");
+                        banded |= ua.bands > 1;
+                    }
+                    _ => {
+                        let shape = |r: &Result<Option<WarpedBands>, Error>| {
+                            r.as_ref().map(|_| ()).map_err(ToString::to_string)
+                        };
+                        assert_eq!(
+                            (shape(&ra), shape(&rb)),
+                            (shape(&one_a), shape(&one_b)),
+                            "{case}, T = {threads}"
+                        );
+                    }
+                }
+            }
+            multi += usize::from(banded);
+        }
+        assert!(refused < 12, "{refused} of 48 cases refused");
+        assert!(
+            multi >= 20,
+            "only {multi} of 48 cases ran more than one band"
+        );
+    }
+
+    /// SPEC-109 verify (`DEC-093` item 4, `DEC-092`'s halo `H`): the CA halo
+    /// holds at **interior** band edges. The `narrow` fixture that pinned a
+    /// short halo in SPEC-108 now runs one band under the hostile cap, and the
+    /// one-row widening of the bound leaves each window's edge row unread, so
+    /// `H − 1` and `H − 2` are equivalent here. `edge-centre-ca` puts the
+    /// optical centre on the top row, so the reach is near `B` at the lower
+    /// bands' interior edges: at T = 4 and 8 it runs that many bands, never
+    /// misses and gives `main`'s bytes, and a halo three rows short at the
+    /// interior edges alone changes them.
+    #[test]
+    fn the_ca_halo_holds_at_interior_band_edges() {
+        let (fixture, pins) = ring_fixture("edge-centre-ca");
+        for (orientation, pin) in (1u32..=8).zip(pins) {
+            for threads in [4usize, 8] {
+                let (report, digest) = ring_report(&fixture, orientation, threads);
+                let case = format!("orientation {orientation}, T = {threads}");
+                assert_eq!(report.bands, threads, "{case}");
+                assert_eq!(report.misses, 0, "{case}");
+                assert_eq!(digest, pin, "{case}");
+            }
+        }
+    }
+
+    /// SPEC-109 verify (`DEC-093` item 2): the hostile cap **halves**. On
+    /// `capped` (`f = 1 − 0.1u`, `A_h = 100`) the uncapped rings of 6, 7 and
+    /// 8 bands sum past 100 rows and those of 5 or fewer do not, so T = 8 and
+    /// 7 run `⌈n / 2⌉ = 4` bands, T = 6 runs 3, and T = 5 and 3 run uncapped.
+    /// A cap that stepped `n` down by one would stop at 5. No miss, `main`'s
+    /// bytes at every count.
+    #[test]
+    fn the_hostile_cap_halves_to_the_first_count_that_fits() {
+        let (fixture, pins) = ring_fixture("capped");
+        let sensor = fixture.sensor(1);
+        let geometry = resolve_geometry(&sensor).unwrap();
+        let warp = resolve_colour_warp(&sensor).unwrap().unwrap().warp;
+        let bounds = ring_row_bounds(&geometry, &warp);
+        let uncapped = |n: usize| -> usize {
+            (0..n)
+                .map(|i| {
+                    let c = (band_edge(100, n, i), band_edge(100, n, i + 1));
+                    plan_ring_band(&bounds, c).ring_rows
+                })
+                .sum()
+        };
+        for n in 1..=8 {
+            assert_eq!(
+                uncapped(n) > 100,
+                n >= 6,
+                "{n} bands sum to {}",
+                uncapped(n)
+            );
+        }
+        for (threads, bands) in [(8usize, 4usize), (7, 4), (6, 3), (5, 5), (3, 3)] {
+            assert_eq!(plan_ring_bands(&geometry, &warp, threads).len(), bands);
+            for (orientation, pin) in (1u32..=8).zip(pins) {
+                let (report, digest) = ring_report(&fixture, orientation, threads);
+                let case = format!("orientation {orientation}, T = {threads}");
+                assert_eq!(report.bands, bands, "{case}");
+                assert_eq!(report.misses, 0, "{case}");
+                assert_eq!(digest, pin, "{case}");
+            }
+        }
     }
 
     /// The band plan `fixture` should run at `threads`, from the bound.
