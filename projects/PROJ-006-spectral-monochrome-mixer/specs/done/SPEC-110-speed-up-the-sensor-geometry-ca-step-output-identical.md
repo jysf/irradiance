@@ -11,7 +11,7 @@ task:
   priority: medium                 # critical | high | medium | low
   complexity: S                    # XS | S | M | L | XL | XXL — the EXPECTED size, set at design
                                    #   (XL/XXL almost certainly means it's a stage, not a spec)
-  complexity_actual: null          # stamped at ship: what it ACTUALLY took, same scale.
+  complexity_actual: S             # stamped at ship: what it ACTUALLY took, same scale.
                                    #   Expected-vs-actual drift is what `just calibration` reads.
   verify_verdict: approved  # approved | punch-list | rejected — the OUTCOME of the verify
                                    #   cycle, stamped by `just advance-cycle` when the spec leaves
@@ -73,35 +73,45 @@ cost:
       agent: claude-opus-5-5
       interface: other
       basis: transcript
-      tokens_total: 24246594
-      estimated_usd: 17.18
-      duration_minutes: 38
+      tokens_total: 26515205
+      estimated_usd: 18.51
+      duration_minutes: 48
       recorded_at: 2026-11-30
-      notes: "Design in a side session started by the PROJ-006 orchestrator: reading, a sample profile and a scratch-copy prototype of the CA step (no repo source edited), the main-versus-prototype corpus sweep, a full perf-bench of the prototype, a threading probe through the public rows forms, this design, HANDOFF-221 and the build prompt. A FLOOR measured just before the commit over transcript c4a45cdc-ea9d-460c-ae77-19c394b3a5fd.jsonl (109 unique message.ids, all claude-opus-5-5, no subagents): input 219 + cache-creation 272,043 (all 1-hour) + cache-read 23,873,445 + output 100,887, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The PR and CI watch that follow are not counted; the ship re-sums the whole transcript. Counted here, so the STAGE-041 orchestration cost must not count this transcript again."
+      notes: "Design in a side session started by the PROJ-006 orchestrator: reading, a sample profile and a scratch-copy prototype of the CA step (no repo source edited), the main-versus-prototype corpus sweep, a full perf-bench of the prototype, a threading probe through the public rows forms, this design, HANDOFF-221 and the build prompt. A FLOOR measured just before the commit over transcript c4a45cdc-ea9d-460c-ae77-19c394b3a5fd.jsonl (109 unique message.ids, all claude-opus-5-5, no subagents): input 219 + cache-creation 272,043 (all 1-hour) + cache-read 23,873,445 + output 100,887, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The PR and CI watch that follow are not counted; the ship re-sums the whole transcript. Counted here, so the STAGE-041 orchestration cost must not count this transcript again. Re-summed at ship (2026-11-30) over the whole transcript (116 unique message.ids, all claude-opus-5-5, no subagents): input 233 + cache-creation 278,322 (all 1-hour) + cache-read 26,130,278 + output 106,372, same pricing; duration first-to-last timestamp."
     - cycle: build
       handoff: HANDOFF-221
       agent: claude-opus-5-5
       interface: other
       basis: transcript
-      tokens_total: 26849135
-      estimated_usd: 18.30
-      duration_minutes: 140
+      tokens_total: 31773854
+      estimated_usd: 21.32
+      duration_minutes: 72
       recorded_at: 2026-11-30
-      notes: "FLOOR measured live before the PR over transcript 20afa9c5-f83f-407d-af61-38286cdb390f.jsonl (116 unique message.ids, all claude-opus-5-5, no subagents): input 231 + cache-creation 256,074 (all 1-hour) + cache-read 26,493,150 + output 99,680, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The PR and CI watch are not counted; the ship re-sums."
+      notes: "FLOOR measured live before the PR over transcript 20afa9c5-f83f-407d-af61-38286cdb390f.jsonl (116 unique message.ids, all claude-opus-5-5, no subagents): input 231 + cache-creation 256,074 (all 1-hour) + cache-read 26,493,150 + output 99,680, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The PR and CI watch are not counted; the ship re-sums. Re-summed at ship (2026-11-30) over the whole transcript (131 unique message.ids, all claude-opus-5-5, no subagents): input 263 + cache-creation 274,780 (all 1-hour) + cache-read 31,383,479 + output 115,332, same pricing; duration first-to-last timestamp."
     - cycle: verify
       handoff: HANDOFF-222
       agent: claude-opus-5-5
       interface: other
       basis: transcript
-      tokens_total: 24511248
-      estimated_usd: 16.94
-      duration_minutes: 111
+      tokens_total: 29277918
+      estimated_usd: 19.65
+      duration_minutes: 124
       recorded_at: 2026-11-30
-      notes: "Verify in a side session started by the PROJ-006 orchestrator. A FLOOR measured before the handback commit over transcript 99ef0286-b808-46db-aedd-df589cafb3f0.jsonl (113 unique message.ids, all claude-opus-5-5, no subagents): input 242 + cache-creation 267,264 (all 1-hour) + cache-read 24,156,242 + output 87,500, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Duration is the transcript first-to-last timestamp at measurement. The commit, PR and CI wait come after."
+      notes: "Verify in a side session started by the PROJ-006 orchestrator. A FLOOR measured before the handback commit over transcript 99ef0286-b808-46db-aedd-df589cafb3f0.jsonl (113 unique message.ids, all claude-opus-5-5, no subagents): input 242 + cache-creation 267,264 (all 1-hour) + cache-read 24,156,242 + output 87,500, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Duration is the transcript first-to-last timestamp at measurement. The commit, PR and CI wait come after. Re-summed at ship (2026-11-30) over the whole transcript (128 unique message.ids, all claude-opus-5-5, no subagents): input 274 + cache-creation 278,321 (all 1-hour) + cache-read 28,902,680 + output 96,643, same pricing; duration first-to-last timestamp."
+    - cycle: ship
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 5361182
+      estimated_usd: 4.51
+      duration_minutes: 4
+      recorded_at: 2026-11-30
+      notes: "Ship in a side session started by the PROJ-006 orchestrator: re-summing the three earlier transcripts, the DEC-087 item 4 amendment with the verify's V-1, the perf files, a new process-debt signal and the estimate data point, the reflection, the STAGE-041 backlog and the brief, archive, brag. A FLOOR, measured from transcript a75410c6-27b9-4bdb-87b4-469bd919ddc9.jsonl (35 unique message.ids, all claude-opus-5-5, no subagents) before the commit, the PR and the CI watch: input 71 + cache-creation 139,662 (all 1-hour) + cache-read 5,201,055 + output 20,394, same pricing."
   totals:
-    tokens_total: 75606977
-    estimated_usd: 52.42
-    session_count: 3
+    tokens_total: 87566977
+    estimated_usd: 59.48
+    session_count: 4
+shipped_at: 2026-11-30
 ---
 
 # SPEC-110: Speed up the sensor-geometry CA step, output-identical
@@ -552,16 +562,39 @@ its amendment line at ship.
 *Appended during **ship**. Three questions, short answers.*
 
 1. **What would I do differently next time?**
-   — <answer>
+   — Pre-register a time ceiling only with a margin wider than this laptop's run-to-run
+   spread, and judge it on repeated runs, not one sweep. The build's 0.87× to 0.88×
+   `mix_plane` rows passed a 0.88× ceiling once; the verify re-ran them seven to twelve
+   times and found SL3 over its ceiling in 5 of 12 runs, so the pass was luck. In the
+   design, carry every shape of the prototype into the spec's text, not only the
+   operations: the prototype indexed the ring with plain arithmetic, the build used a
+   saturating chain per tap (the house style for untrusted sizes), and that alone cost the
+   mixed plane about a tenth of its time.
 
 2. **Does any template, constraint, or decision need updating?**
-   — <answer>
+   — `DEC-087` item 4 takes its amendment line at this ship: per-row `dy` terms, the
+   per-column table on the two sensor-geometry users, σ shared by red and blue, ring rows
+   by window offset with the modulo on a cold path, the bilinear split shared with the
+   warp, and the verify's V-1 tap index (a once-per-row `handles_fit` check, then a `u64`
+   index without saturation, else the saturating reader; both read the same sample), with
+   the operations and their order unchanged. No template change. A new process-debt
+   signal, `single-perf-sweep-cannot-judge-a-thin-time-ceiling` (N=1): a ceiling with a
+   margin under about 2 % cannot be judged from one `perf-bench` sweep on this laptop,
+   where about one child in five ran 25 to 35 % slow and did not reproduce. Signal
+   `token-estimate-undershoots-corpus-probing-specs` takes this spec as an undershoot of
+   about 1.5 times, not the several-fold kind.
 
 3. **Is there a follow-up spec I should write now before I forget?**
-   — <answer>
+   — No spec now. Two candidate lines are on STAGE-041's backlog: the threaded
+   sensor-geometry entries (the design's probe, 0.13× to 0.15× at T = 8 through the
+   `_rows_` forms, a new public API, only if onyx asks) and the harness flagging or
+   re-running slow-mode children (the verify's follow-up).
 
 4. **Where was the worst defect caught?**
-   — <one word>
+   — verify
 
 5. **What can a user do now that they couldn't before?**
-   — <answer | none>
+   — Before, onyx's sensor-geometry planes on the warped Leica bodies took about 2.35 to
+   2.40 s on the Q3 single-threaded (`srgb_plane_u16` 2,352 ms, `mix_plane` 2,403 ms in the
+   baseline); now they take about 1.85 s (1,853 and 1,831 ms, 0.79× and 0.76×; the nine Q2,
+   Q3 and SL3 rows at 0.76× to 0.80×), peaks unchanged and every output byte unchanged.
