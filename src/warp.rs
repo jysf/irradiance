@@ -237,6 +237,11 @@ fn bilinear_sample(src: &[u16], width: u32, height: u32, x: f64, y: f64) -> u16 
 /// sample at `(xi, yi)` (both already clamped into the plane) is `at(xi, yi)`:
 /// the one arithmetic both the warp and the sensor-geometry CA step
 /// (`SPEC-099`, `DEC-087` item 3) use, so neither can drift from the other.
+///
+/// It is its two halves in order (`SPEC-110`): [`bilinear_taps`] (the clamp,
+/// the floors, the taps and the weights), the four reads, then
+/// [`bilinear_blend`] (the three lerps and the rounding). The CA step calls the
+/// halves itself with its ring reads between them.
 fn bilinear_sample_with(
     width: u32,
     height: u32,
@@ -244,6 +249,32 @@ fn bilinear_sample_with(
     y: f64,
     at: impl Fn(u32, u32) -> u16,
 ) -> u16 {
+    let taps = bilinear_taps(width, height, x, y);
+    let v00 = at(taps.x0, taps.y0);
+    let v10 = at(taps.x1, taps.y0);
+    let v01 = at(taps.x0, taps.y1);
+    let v11 = at(taps.x1, taps.y1);
+    bilinear_blend(v00, v10, v01, v11, taps.tx, taps.ty)
+}
+
+/// The four taps of [`bilinear_sample_with`]'s kernel and their weights: the
+/// columns `x0`, `x1` and rows `y0`, `y1` (clamped into the plane) and the
+/// fractions `tx`, `ty`.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct BilinearTaps {
+    pub(crate) x0: u32,
+    pub(crate) x1: u32,
+    pub(crate) y0: u32,
+    pub(crate) y1: u32,
+    pub(crate) tx: f64,
+    pub(crate) ty: f64,
+}
+
+/// The coordinate half of [`bilinear_sample_with`] (`SPEC-110`): `(x, y)`
+/// clamped into the `width x height` plane, its floors, the next tap clamped
+/// to the far edge, and the fractions, by the kernel's own statements.
+#[inline(always)]
+pub(crate) fn bilinear_taps(width: u32, height: u32, x: f64, y: f64) -> BilinearTaps {
     let max_x = f64::from(width.saturating_sub(1));
     let max_y = f64::from(height.saturating_sub(1));
     let x = x.clamp(0.0, max_x);
@@ -256,20 +287,42 @@ fn bilinear_sample_with(
     let tx = x - x0;
     let ty = y - y0;
 
-    let sample = |xi: f64, yi: f64| -> f64 {
-        let xi = xi as u32; // clamped into [0, width-1] above; cast cannot overflow
-        let yi = yi as u32; // clamped into [0, height-1] above; cast cannot overflow
-        f64::from(at(xi, yi))
-    };
+    // Each tap is clamped into [0, width-1] or [0, height-1] above; the casts
+    // cannot overflow.
+    BilinearTaps {
+        x0: x0 as u32,
+        x1: x1 as u32,
+        y0: y0 as u32,
+        y1: y1 as u32,
+        tx,
+        ty,
+    }
+}
 
-    let v00 = sample(x0, y0);
-    let v10 = sample(x1, y0);
-    let v01 = sample(x0, y1);
-    let v11 = sample(x1, y1);
+/// The three lerps of [`bilinear_blend`], before the rounding: the unrounded
+/// value at the taps' weights.
+#[inline(always)]
+fn bilinear_lerp(v00: u16, v10: u16, v01: u16, v11: u16, tx: f64, ty: f64) -> f64 {
+    let v00 = f64::from(v00);
+    let v10 = f64::from(v10);
+    let v01 = f64::from(v01);
+    let v11 = f64::from(v11);
     let v0 = v00 * (1.0 - tx) + v10 * tx;
     let v1 = v01 * (1.0 - tx) + v11 * tx;
-    let v = v0 * (1.0 - ty) + v1 * ty;
+    v0 * (1.0 - ty) + v1 * ty
+}
 
+/// The arithmetic half of [`bilinear_sample_with`] (`SPEC-110`): the samples
+/// at the taps `(x0, y0)`, `(x1, y0)`, `(x0, y1)`, `(x1, y1)` lerped by `tx`
+/// then `ty`, rounded half up and clamped to `[0, 65535]`.
+#[inline(always)]
+pub(crate) fn bilinear_blend(v00: u16, v10: u16, v01: u16, v11: u16, tx: f64, ty: f64) -> u16 {
+    bilinear_round(bilinear_lerp(v00, v10, v01, v11, tx, ty))
+}
+
+/// [`bilinear_blend`]'s rounding: half up, clamped to `[0, 65535]`.
+#[inline(always)]
+fn bilinear_round(v: f64) -> u16 {
     let rounded = (v + 0.5).floor().clamp(0.0, f64::from(u16::MAX));
     // `rounded` is finite and inside `[0, 65535]` by the clamp above.
     rounded as u16
@@ -593,7 +646,7 @@ const CA_TABLE_INTERVALS: usize = 4096;
 const CA_TABLE_INTERVALS_F64: f64 = 4096.0;
 
 /// `T + 1`, the nodes (and table entries) `j = 0..=T`.
-const CA_TABLE_LEN: usize = CA_TABLE_INTERVALS + 1;
+pub(crate) const CA_TABLE_LEN: usize = CA_TABLE_INTERVALS + 1;
 
 /// `f(k, s) = k0 + k1·s + k2·s·s + k3·s·s·s`, in exactly this operation order
 /// (`DEC-087` item 3; not [`scale_bounds`]' Horner form).
@@ -644,6 +697,11 @@ fn table_node(green: &[f64; 4], sigma: f64) -> f64 {
 
 /// The ratio `k` at `σ` from a table `t[0..=T]` (`DEC-087` item 3):
 /// `u = min(σ·T, T)`, `j = min(⌊u⌋, T − 1)`, `k = t[j] + (t[j+1] − t[j])·(u − j)`.
+///
+/// The per-pixel reference of [`ChromaticShift::value`]; the CA step computes
+/// the same operations split by [`ChromaticShift::interval`] and
+/// [`ChromaticShift::ratio_at`] (`SPEC-110`).
+#[cfg(test)]
 fn ratio(table: &[f64], sigma: f64) -> f64 {
     let u = (sigma * CA_TABLE_INTERVALS_F64).min(CA_TABLE_INTERVALS_F64);
     // `u` is in [0, T] (σ ≥ 0), so the cast is exact; a NaN casts to 0.
@@ -651,6 +709,40 @@ fn ratio(table: &[f64], sigma: f64) -> f64 {
     let t0 = table.get(j).copied().unwrap_or(1.0);
     let t1 = table.get(j.saturating_add(1)).copied().unwrap_or(t0);
     t0 + (t1 - t0) * (u - j as f64)
+}
+
+/// [`ChromaticShift::row`]: a row's part of the CA step (`SPEC-110`).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct CaRow {
+    /// The row lies in the `ActiveArea`.
+    pub(crate) inside: bool,
+    /// `fy − cy`.
+    pub(crate) fyc: f64,
+    /// `dy·dy`.
+    pub(crate) dyy: f64,
+}
+
+/// [`ChromaticShift::column`]: a column's part of the CA step (`SPEC-110`).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct CaColumn {
+    /// `fx − cx`.
+    pub(crate) fxc: f64,
+    /// `dx·dx`.
+    pub(crate) dxx: f64,
+}
+
+/// Where [`ChromaticShift::resample`] reads camera samples (`SPEC-110`): the
+/// delay ring (`color::CaDelay`), or a test's plane. A trait, not a closure,
+/// so the per-pixel path inlines whole.
+pub(crate) trait CaSamples {
+    /// The handle of plane row `r` (the ring: the index of its first sample).
+    fn row(&self, r: u32) -> usize;
+    /// Camera plane `c`'s sample at plane column `x` of the row `row`.
+    fn sample(&self, row: usize, x: u32, c: usize) -> u16;
+    /// A test's view of one plane's intermediates: `k`, the source, the taps
+    /// and the unrounded blend.
+    #[cfg(test)]
+    fn trace(&self, _c: usize, _k: f64, _source: (f64, f64), _taps: &BilinearTaps, _v: f64) {}
 }
 
 /// The CA step of the sensor-geometry entries, resolved once per call
@@ -773,8 +865,163 @@ impl ChromaticShift {
         self.halo
     }
 
+    /// The per-row geometry of plane row `y` (`SPEC-110`): whether the row is
+    /// in the `ActiveArea`, `fy − cy` and `dy·dy` with `dy = (fy − cy)/m`,
+    /// `fy = y − top`: the operations [`ChromaticShift::value`] does per pixel.
+    pub(crate) fn row(&self, y: u32) -> CaRow {
+        let inside = y.checked_sub(self.top).is_some_and(|ay| ay < self.height);
+        let fy = f64::from(y.wrapping_sub(self.top));
+        let fyc = fy - self.cy;
+        let dy = fyc / self.m;
+        CaRow {
+            inside,
+            fyc,
+            dyy: dy * dy,
+        }
+    }
+
+    /// The `ActiveArea` column of plane column `x`, or `None` in the masked
+    /// border (which passes through unresampled).
+    #[inline(always)]
+    pub(crate) fn active_column(&self, x: u32) -> Option<u32> {
+        x.checked_sub(self.left).filter(|&ax| ax < self.width)
+    }
+
+    /// The per-column geometry of `ActiveArea` column `ax` (`SPEC-110`):
+    /// `fx − cx` and `dx·dx` with `dx = (fx − cx)/m`, `fx = ax`: the
+    /// operations [`ChromaticShift::value`] does per pixel.
+    #[inline(always)]
+    pub(crate) fn column(&self, ax: u32) -> CaColumn {
+        let fx = f64::from(ax);
+        let fxc = fx - self.cx;
+        let dx = fxc / self.m;
+        CaColumn { fxc, dxx: dx * dx }
+    }
+
+    /// [`ChromaticShift::column`] of every `ActiveArea` column, in order: the
+    /// table the two sensor-geometry users lend their [`ChromaticShift`]'s
+    /// delay (16 bytes a column).
+    pub(crate) fn column_table(&self) -> Vec<CaColumn> {
+        (0..self.width).map(|ax| self.column(ax)).collect()
+    }
+
+    /// Red's and blue's tables, `None` for a plane that is not resampled.
+    #[inline(always)]
+    fn tables(&self) -> [Option<&[f64; CA_TABLE_LEN]>; 2] {
+        let [red, blue] = &self.tables;
+        [red.as_ref(), blue.as_ref()]
+    }
+
+    /// The table interval of a pixel, shared by red and blue (`SPEC-110`):
+    /// `σ = dx·dx + dy·dy` (the column's term first), `u = min(σ·T, T)`,
+    /// `j = min(⌊u⌋, T − 1)`, and `u − j`.
+    #[inline(always)]
+    fn interval(column: CaColumn, row: CaRow) -> (usize, f64) {
+        let sigma = column.dxx + row.dyy;
+        let u = (sigma * CA_TABLE_INTERVALS_F64).min(CA_TABLE_INTERVALS_F64);
+        // `u` is in [0, T] (σ ≥ 0), so the cast is exact; a NaN casts to 0.
+        let j = (u.floor() as usize).min(CA_TABLE_INTERVALS.saturating_sub(1));
+        (j, u - j as f64)
+    }
+
+    /// The ratio `k = t[j] + (t[j+1] − t[j])·frac` of one plane's table at a
+    /// pixel's interval.
+    #[inline(always)]
+    fn ratio_at(table: &[f64; CA_TABLE_LEN], j: usize, frac: f64) -> f64 {
+        let t0 = table.get(j).copied().unwrap_or(1.0);
+        let t1 = table.get(j.saturating_add(1)).copied().unwrap_or(t0);
+        t0 + (t1 - t0) * frac
+    }
+
+    /// One plane's source at a pixel with ratio `k` (`SPEC-110`):
+    /// `(cx + k·(fx − cx), cy + k·(fy − cy))`, `ActiveArea`-relative.
+    #[inline(always)]
+    fn source(&self, k: f64, column: CaColumn, row: CaRow) -> (f64, f64) {
+        let sx = self.cx + k * column.fxc;
+        let sy = self.cy + k * row.fyc;
+        (sx, sy)
+    }
+
+    /// [`bilinear_taps`] over the `ActiveArea` at source `(sx, sy)`, the taps
+    /// moved to plane coordinates (saturating, as [`ChromaticShift::value`]'s
+    /// reads are).
+    #[inline(always)]
+    fn taps(&self, sx: f64, sy: f64) -> BilinearTaps {
+        let taps = bilinear_taps(self.width, self.height, sx, sy);
+        BilinearTaps {
+            x0: self.left.saturating_add(taps.x0),
+            x1: self.left.saturating_add(taps.x1),
+            y0: self.top.saturating_add(taps.y0),
+            y1: self.top.saturating_add(taps.y1),
+            tx: taps.tx,
+            ty: taps.ty,
+        }
+    }
+
+    /// Red and blue at `ActiveArea` column `ax` of a row inside the
+    /// `ActiveArea` (`DEC-087` item 3, `SPEC-110`), reading camera samples
+    /// from `samples`: the column's geometry from `columns` when lent (else
+    /// [`ChromaticShift::column`]), the interval both planes share, then per
+    /// resampled plane, red first, its ratio, source, taps, four reads and
+    /// [`bilinear_blend`]. A plane that is not resampled keeps its value. The
+    /// same operations on the same operands as [`ChromaticShift::value`].
+    #[inline(always)]
+    pub(crate) fn resample<S: CaSamples>(
+        &self,
+        samples: &S,
+        columns: Option<&[CaColumn]>,
+        row: CaRow,
+        ax: u32,
+        [r, g, b]: [u16; 3],
+    ) -> [u16; 3] {
+        let column = usize::try_from(ax)
+            .ok()
+            .and_then(|i| columns.and_then(|t| t.get(i)))
+            .copied()
+            .unwrap_or_else(|| self.column(ax));
+        let interval = Self::interval(column, row);
+        let [red, blue] = self.tables();
+        let r = match red {
+            Some(t) => self.resample_plane(samples, t, interval, column, row, 0),
+            None => r,
+        };
+        let b = match blue {
+            Some(t) => self.resample_plane(samples, t, interval, column, row, 2),
+            None => b,
+        };
+        [r, g, b]
+    }
+
+    /// One plane's resampled value at a pixel: [`ChromaticShift::resample`]'s
+    /// per-plane half.
+    #[inline(always)]
+    fn resample_plane<S: CaSamples>(
+        &self,
+        samples: &S,
+        table: &[f64; CA_TABLE_LEN],
+        (j, frac): (usize, f64),
+        column: CaColumn,
+        row: CaRow,
+        c: usize,
+    ) -> u16 {
+        let k = Self::ratio_at(table, j, frac);
+        let (sx, sy) = self.source(k, column, row);
+        let taps = self.taps(sx, sy);
+        let row0 = samples.row(taps.y0);
+        let row1 = samples.row(taps.y1);
+        let v00 = samples.sample(row0, taps.x0, c);
+        let v10 = samples.sample(row0, taps.x1, c);
+        let v01 = samples.sample(row1, taps.x0, c);
+        let v11 = samples.sample(row1, taps.x1, c);
+        let v = bilinear_lerp(v00, v10, v01, v11, taps.tx, taps.ty);
+        #[cfg(test)]
+        samples.trace(c, k, (sx, sy), &taps, v);
+        bilinear_round(v)
+    }
+
     /// Whether plane pixel `(x, y)` lies inside the `ActiveArea` (the masked
     /// border passes through unresampled).
+    #[cfg(test)]
     pub(crate) fn contains(&self, x: u32, y: u32) -> bool {
         x.checked_sub(self.left).is_some_and(|ax| ax < self.width)
             && y.checked_sub(self.top).is_some_and(|ay| ay < self.height)
@@ -790,6 +1037,12 @@ impl ChromaticShift {
     /// `j = min(⌊u⌋, T − 1)`, `k = t[j] + (t[j+1] − t[j])·(u − j)`, the source
     /// `(cx + k·(x − cx), cy + k·(y − cy))`, and [`bilinear_sample`]'s kernel
     /// clamped to the `ActiveArea`, rounded half up.
+    ///
+    /// The per-pixel reference (`SPEC-110`), kept as it was written: the CA
+    /// step computes the same operations once per row ([`ChromaticShift::row`]),
+    /// once per column ([`ChromaticShift::column`]) and once per pixel for both
+    /// planes, then per plane ([`ChromaticShift::resample`]).
+    #[cfg(test)]
     pub(crate) fn value(
         &self,
         c: usize,
@@ -1661,5 +1914,693 @@ mod tests {
                 );
             }
         }
+    }
+
+    // ── SPEC-110: the faster CA step, bit for bit ──────────────────────────
+
+    /// `bilinear_sample_with`'s body at `b236929`, copied verbatim, returning
+    /// its taps, weights and unrounded value with the result.
+    #[allow(clippy::type_complexity)]
+    fn kernel_b236929(
+        width: u32,
+        height: u32,
+        x: f64,
+        y: f64,
+        at: impl Fn(u32, u32) -> u16,
+    ) -> ([u32; 4], [f64; 2], f64, u16) {
+        let max_x = f64::from(width.saturating_sub(1));
+        let max_y = f64::from(height.saturating_sub(1));
+        let x = x.clamp(0.0, max_x);
+        let y = y.clamp(0.0, max_y);
+
+        let x0 = x.floor();
+        let y0 = y.floor();
+        let x1 = (x0 + 1.0).min(max_x);
+        let y1 = (y0 + 1.0).min(max_y);
+        let tx = x - x0;
+        let ty = y - y0;
+
+        let sample = |xi: f64, yi: f64| -> f64 {
+            let xi = xi as u32; // clamped into [0, width-1] above; cast cannot overflow
+            let yi = yi as u32; // clamped into [0, height-1] above; cast cannot overflow
+            f64::from(at(xi, yi))
+        };
+
+        let v00 = sample(x0, y0);
+        let v10 = sample(x1, y0);
+        let v01 = sample(x0, y1);
+        let v11 = sample(x1, y1);
+        let v0 = v00 * (1.0 - tx) + v10 * tx;
+        let v1 = v01 * (1.0 - tx) + v11 * tx;
+        let v = v0 * (1.0 - ty) + v1 * ty;
+
+        let rounded = (v + 0.5).floor().clamp(0.0, f64::from(u16::MAX));
+        // `rounded` is finite and inside `[0, 65535]` by the clamp above.
+        (
+            [x0 as u32, x1 as u32, y0 as u32, y1 as u32],
+            [tx, ty],
+            v,
+            rounded as u16,
+        )
+    }
+
+    /// A seeded xorshift64.
+    struct Rng(u64);
+
+    impl Rng {
+        fn next(&mut self) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0
+        }
+    }
+
+    /// `SPEC-110` (rule-clause map, "the kernel's split"): `bilinear_taps`,
+    /// the four reads and `bilinear_blend` equal `b236929`'s kernel by bits
+    /// (taps, weights, the unrounded value, the result) on a seeded million
+    /// coordinates over a 7 × 5 plane with `u16::MAX` samples, and on the
+    /// non-finite and edge inputs; `bilinear_sample_with` (now the halves)
+    /// equals it too.
+    #[test]
+    fn bilinear_split_equals_the_kernel() {
+        let (w, h) = (7u32, 5u32);
+        let mut rng = Rng(0x5eed_0110_cafe_f00d);
+        let plane: Vec<u16> = (0..w * h)
+            .map(|i| match i % 5 {
+                0 => u16::MAX,
+                1 => 0,
+                _ => rng.next() as u16,
+            })
+            .collect();
+        let at = |x: u32, y: u32| plane[(y * w + x) as usize];
+        let specials = [
+            f64::NAN,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            -0.0,
+            0.0,
+            1.0,
+            2.5,
+            3.0,
+            3.5,
+            4.0,
+            4.5,
+            5.0,
+            6.0,
+            6.5,
+            7.0,
+            -1.0,
+            -0.5,
+            1e300,
+            -1e300,
+            f64::MIN_POSITIVE,
+            f64::EPSILON,
+            1.0 - f64::EPSILON,
+            4.0 - f64::EPSILON,
+            6.0 - f64::EPSILON,
+        ];
+        let mut points: Vec<(f64, f64)> = Vec::new();
+        for &x in &specials {
+            for &y in &specials {
+                points.push((x, y));
+            }
+        }
+        for _ in 0..1_000_000 {
+            let x = (rng.next() % 9_000) as f64 / 1_000.0 - 1.0;
+            let y = (rng.next() % 7_000) as f64 / 1_000.0 - 1.0;
+            let x = if rng.next().is_multiple_of(4) {
+                f64::from_bits(rng.next() % 0x4020_0000_0000_0000)
+            } else {
+                x
+            };
+            points.push((x, y));
+        }
+        for (x, y) in points {
+            let (taps, weights, v, want) = kernel_b236929(w, h, x, y, at);
+            let t = bilinear_taps(w, h, x, y);
+            let case = format!("({x:e}, {y:e})");
+            assert_eq!([t.x0, t.x1, t.y0, t.y1], taps, "{case}: taps");
+            assert_eq!(t.tx.to_bits(), weights[0].to_bits(), "{case}: tx");
+            assert_eq!(t.ty.to_bits(), weights[1].to_bits(), "{case}: ty");
+            let reads = (
+                at(t.x0, t.y0),
+                at(t.x1, t.y0),
+                at(t.x0, t.y1),
+                at(t.x1, t.y1),
+            );
+            let lerp = bilinear_lerp(reads.0, reads.1, reads.2, reads.3, t.tx, t.ty);
+            assert_eq!(lerp.to_bits(), v.to_bits(), "{case}: unrounded blend");
+            let got = bilinear_blend(reads.0, reads.1, reads.2, reads.3, t.tx, t.ty);
+            assert_eq!(got, want, "{case}: blend");
+            assert_eq!(bilinear_sample_with(w, h, x, y, at), want, "{case}: kernel");
+        }
+    }
+
+    /// The camera sample of plane `c` at plane `(x, y)` in the AC1 sweep: a
+    /// ramp plus a hash, over the full `u16` range, computed (no plane is
+    /// allocated, so a 65,535-wide `ActiveArea` costs nothing).
+    fn synthetic(x: u32, y: u32, c: usize) -> u16 {
+        let hash = x
+            .wrapping_mul(0x9e37_79b1)
+            .wrapping_add(y.wrapping_mul(0x85eb_ca6b))
+            .wrapping_add(c as u32 * 0x27d4_eb2f);
+        let hash = (hash ^ (hash >> 15)).wrapping_mul(0x2c1b_3c6d);
+        let ramp = x.wrapping_mul(13).wrapping_add(y.wrapping_mul(7)) as u16;
+        if hash.is_multiple_of(7) {
+            u16::MAX
+        } else {
+            ramp ^ ((hash >> 16) as u16 & 0x0fff)
+        }
+    }
+
+    /// One plane's intermediates at a pixel.
+    #[derive(Debug, Clone, Copy)]
+    struct Trace {
+        k: f64,
+        source: (f64, f64),
+        taps: [u32; 4],
+        weights: [f64; 2],
+        v: f64,
+    }
+
+    /// [`CaSamples`] over [`synthetic`] (a row's handle is the row), recording
+    /// each plane's trace.
+    struct Traced {
+        traces: core::cell::RefCell<Vec<(usize, Trace)>>,
+    }
+
+    impl CaSamples for Traced {
+        fn row(&self, r: u32) -> usize {
+            r as usize
+        }
+        fn sample(&self, row: usize, x: u32, c: usize) -> u16 {
+            synthetic(x, row as u32, c)
+        }
+        fn trace(&self, c: usize, k: f64, source: (f64, f64), taps: &BilinearTaps, v: f64) {
+            self.traces.borrow_mut().push((
+                c,
+                Trace {
+                    k,
+                    source,
+                    taps: [taps.x0, taps.x1, taps.y0, taps.y1],
+                    weights: [taps.tx, taps.ty],
+                    v,
+                },
+            ));
+        }
+    }
+
+    /// `ChromaticShift::value` and `ratio` at `b236929`, copied verbatim (the
+    /// table chosen by plane, `at` reading [`synthetic`]), with the kernel above:
+    /// plane `c`'s trace and value at plane pixel `(x, y)`.
+    fn value_b236929(s: &ChromaticShift, c: usize, x: u32, y: u32) -> Option<(Trace, u16)> {
+        let table = match c {
+            0 => s.tables.first(),
+            2 => s.tables.get(1),
+            _ => None,
+        }?
+        .as_ref()?
+        .as_slice();
+        let at = |px: u32, py: u32| synthetic(px, py, c);
+        let fx = f64::from(x.wrapping_sub(s.left));
+        let fy = f64::from(y.wrapping_sub(s.top));
+        let dx = (fx - s.cx) / s.m;
+        let dy = (fy - s.cy) / s.m;
+        let sigma = dx * dx + dy * dy;
+        // `ratio`, verbatim.
+        let u = (sigma * CA_TABLE_INTERVALS_F64).min(CA_TABLE_INTERVALS_F64);
+        let j = (u.floor() as usize).min(CA_TABLE_INTERVALS.saturating_sub(1));
+        let t0 = table.get(j).copied().unwrap_or(1.0);
+        let t1 = table.get(j.saturating_add(1)).copied().unwrap_or(t0);
+        let k = t0 + (t1 - t0) * (u - j as f64);
+        let sx = s.cx + k * (fx - s.cx);
+        let sy = s.cy + k * (fy - s.cy);
+        let (left, top) = (s.left, s.top);
+        let (taps, weights, v, out) = kernel_b236929(s.width, s.height, sx, sy, |xi, yi| {
+            at(left.saturating_add(xi), top.saturating_add(yi))
+        });
+        let taps = [
+            left.saturating_add(taps[0]),
+            left.saturating_add(taps[1]),
+            top.saturating_add(taps[2]),
+            top.saturating_add(taps[3]),
+        ];
+        Some((
+            Trace {
+                k,
+                source: (sx, sy),
+                taps,
+                weights,
+                v,
+            },
+            out,
+        ))
+    }
+
+    /// One AC1 geometry: the `ActiveArea` `(left, top, width, height)`, the
+    /// optical centre and green's, red's and blue's sets (`None`: equal to
+    /// green's).
+    struct Geometry {
+        name: String,
+        area: (u32, u32, u32, u32),
+        centre: (f64, f64),
+        green: [f64; 4],
+        red: Option<[f64; 4]>,
+        blue: Option<[f64; 4]>,
+    }
+
+    impl Geometry {
+        fn new(
+            name: &str,
+            area: (u32, u32, u32, u32),
+            centre: (f64, f64),
+            [green, red, blue]: [Option<[f64; 4]>; 3],
+        ) -> Geometry {
+            Geometry {
+                name: name.to_owned(),
+                area,
+                centre,
+                green: green.expect("green"),
+                red,
+                blue,
+            }
+        }
+
+        fn shift(&self) -> ChromaticShift {
+            let warp = |kr| warp_with(kr, self.centre.0, self.centre.1);
+            let (g, r, b) = (warp(self.green), self.red.map(warp), self.blue.map(warp));
+            ChromaticShift::new(&g, r.as_ref(), b.as_ref(), self.area)
+                .expect("admitted")
+                .expect("a step")
+        }
+    }
+
+    /// The rows the AC1 sweep visits on an `ActiveArea` `h` rows high with
+    /// centre row `cy` (`ActiveArea`-relative): every row up to 512, else rows
+    /// 0, 1, `cy` rounded down and up, the last two and 64 seeded rows.
+    fn sweep_rows(h: u32, cy: f64, seed: u64) -> Vec<u32> {
+        if h <= 512 {
+            return (0..h).collect();
+        }
+        let mut rows = vec![0, 1, cy.floor() as u32, cy.ceil() as u32, h - 2, h - 1];
+        let mut rng = Rng(seed | 1);
+        rows.extend((0..64).map(|_| (rng.next() % u64::from(h)) as u32));
+        rows.sort_unstable();
+        rows.dedup();
+        rows
+    }
+
+    /// AC1's comparison over one geometry: at every visited pixel of the
+    /// `ActiveArea`, `resample` with the column table and without it gives,
+    /// for each resampled plane, `value_b236929`'s `k`, source, taps, weights
+    /// and unrounded blend by bits and its `u16`, equal to `value`'s too;
+    /// green and a plane that is not resampled keep their input. Returns the
+    /// pixels compared.
+    fn assert_fast_path_equals_value(g: &Geometry) -> usize {
+        let s = g.shift();
+        let table = s.column_table();
+        assert_eq!(table.len(), g.area.2 as usize, "{}: a column each", g.name);
+        let (left, top, w, h) = g.area;
+        let mut pixels = 0;
+        for ay in sweep_rows(h, s.cy, u64::from(w) << 32 | u64::from(h)) {
+            let y = top + ay;
+            let row = s.row(y);
+            assert!(row.inside, "{}: row {y}", g.name);
+            for ax in 0..w {
+                let x = left + ax;
+                assert_eq!(s.active_column(x), Some(ax), "{}: column {x}", g.name);
+                let want = [0usize, 2].map(|c| value_b236929(&s, c, x, y));
+                for columns in [Some(table.as_slice()), None] {
+                    let traced = Traced {
+                        traces: core::cell::RefCell::new(Vec::new()),
+                    };
+                    let input = [101u16, 202, 303];
+                    let got = s.resample(&traced, columns, row, ax, input);
+                    let traces = traced.traces.into_inner();
+                    let case = format!("{}: ({x}, {y}), table {}", g.name, columns.is_some());
+                    assert_eq!(got[1], input[1], "{case}: green passes");
+                    let mut seen = traces.iter();
+                    for (i, c) in [(0usize, 0usize), (1, 2)] {
+                        let Some((trace, out)) = want[i] else {
+                            assert_eq!(got[c], input[c], "{case}: plane {c} not resampled");
+                            continue;
+                        };
+                        let &(tc, t) = seen.next().expect("a trace per resampled plane");
+                        assert_eq!(tc, c, "{case}: red before blue");
+                        assert_eq!(t.k.to_bits(), trace.k.to_bits(), "{case} c{c}: k");
+                        assert_eq!(
+                            t.source.0.to_bits(),
+                            trace.source.0.to_bits(),
+                            "{case} c{c}: sx"
+                        );
+                        assert_eq!(
+                            t.source.1.to_bits(),
+                            trace.source.1.to_bits(),
+                            "{case} c{c}: sy"
+                        );
+                        assert_eq!(t.taps, trace.taps, "{case} c{c}: taps");
+                        assert_eq!(
+                            t.weights[0].to_bits(),
+                            trace.weights[0].to_bits(),
+                            "{case} c{c}: tx"
+                        );
+                        assert_eq!(
+                            t.weights[1].to_bits(),
+                            trace.weights[1].to_bits(),
+                            "{case} c{c}: ty"
+                        );
+                        assert_eq!(t.v.to_bits(), trace.v.to_bits(), "{case} c{c}: blend");
+                        assert_eq!(got[c], out, "{case} c{c}: value");
+                        assert_eq!(
+                            s.value(c, x, y, |px, py| synthetic(px, py, c)),
+                            Some(out),
+                            "{case} c{c}: value() itself"
+                        );
+                    }
+                    assert!(seen.next().is_none(), "{case}: no extra plane");
+                }
+                pixels += 1;
+            }
+        }
+        pixels
+    }
+
+    const AC1_GREEN: [f64; 4] = [1.0, -0.05, -0.05, 0.0];
+    const AC1_RED: [f64; 4] = [1.08, -0.04, -0.05, 0.01];
+    const AC1_BLUE: [f64; 4] = [0.94, -0.06, -0.04, 0.0];
+
+    /// The Leica Q2's, Q3's and SL3's sets (red, green, blue;
+    /// `tests/leica_colour.rs` `OPCODE_PINS`) and `ActiveArea`s.
+    fn leica_geometries() -> Vec<Geometry> {
+        let q2 = [
+            [
+                0.9996216308165431,
+                -0.04787844936561948,
+                -0.09821650922200259,
+                0.05547169955651253,
+            ],
+            [
+                0.999251106,
+                -0.047206985980232964,
+                -0.0985599100713025,
+                0.055324309073773385,
+            ],
+            [
+                0.9991769974193434,
+                -0.04597953970427109,
+                -0.09942464206440757,
+                0.055257758618096245,
+            ],
+        ];
+        let q3 = [
+            [
+                0.9996347155524453,
+                -0.05455320828191769,
+                -0.08112921079548925,
+                0.04461464522856981,
+            ],
+            [
+                0.999265877659388,
+                -0.054056477178819784,
+                -0.08104570564304178,
+                0.0441974160013766,
+            ],
+            [
+                0.999240053568403,
+                -0.05345818671371268,
+                -0.08040421688304702,
+                0.04313300087098262,
+            ],
+        ];
+        let sl3 = [
+            [
+                0.9947909946452878,
+                0.02081664155561191,
+                -0.024833699323286502,
+                0.001712725185655068,
+            ],
+            [
+                0.9944783937976746,
+                0.021191865020737728,
+                -0.024949742830202244,
+                0.0016391091050309678,
+            ],
+            [
+                0.9945095289729575,
+                0.021647657199074587,
+                -0.02497465736219387,
+                0.0014086172248721613,
+            ],
+        ];
+        [
+            ("Q2", q2, 8392, 5632),
+            ("Q3", q3, 9536, 6344),
+            ("SL3", sl3, 9536, 6344),
+        ]
+        .into_iter()
+        .map(|(name, [r, g, b], w, h)| {
+            Geometry::new(name, (0, 0, w, h), (0.5, 0.5), [Some(g), Some(r), Some(b)])
+        })
+        .collect()
+    }
+
+    /// `SPEC-110` AC1: the per-row, per-column and per-pixel resample, with
+    /// the column table and without, against `value` (kept as the reference)
+    /// at the level of `f64` bits, on the Leica geometries (sampled rows,
+    /// every column) and `tests/plane_warp.rs`'s sets on 48 × 40, whole and
+    /// with the `ActiveArea` offset from the plane origin.
+    #[test]
+    fn ca_fast_path_equals_value_bit_for_bit() {
+        let mut geometries = leica_geometries();
+        let sets = [Some(AC1_GREEN), Some(AC1_RED), Some(AC1_BLUE)];
+        geometries.push(Geometry::new("48 x 40", (0, 0, 48, 40), (0.5, 0.5), sets));
+        geometries.push(Geometry::new(
+            "48 x 40 at (3, 2)",
+            (3, 2, 43, 37),
+            (0.4, 0.55),
+            sets,
+        ));
+        geometries.push(Geometry::new(
+            "only blue",
+            (0, 0, 48, 40),
+            (0.3, 0.6),
+            [Some(AC1_GREEN), None, Some(AC1_BLUE)],
+        ));
+        geometries.push(Geometry::new(
+            "only red",
+            (5, 7, 30, 20),
+            (0.6, 0.3),
+            [Some(AC1_GREEN), Some(AC1_RED), None],
+        ));
+        // A steep ratio: red's scale grows by 1e6 per unit of σ from 1.1, so
+        // within a few intervals of the centre a table step `(t1 − t0)·frac`
+        // is hundreds of times `t0` (a full-mantissa 1.1), and a fused ratio
+        // rounds differently at many of the hundreds of pixels there. (On the
+        // Leica sets a step is about 1e-6 of `t0`, and a fused ratio differs
+        // only at rare rounding ties; with `t0 = 1` exactly, adding it after
+        // the product's rounding is exact, so a fused ratio cannot differ.)
+        geometries.push(Geometry::new(
+            "steep red",
+            (0, 0, 512, 512),
+            (0.5, 0.5),
+            [Some(AC1_GREEN), Some([1.1, 1e6, 0.0, 0.0]), Some(AC1_BLUE)],
+        ));
+        for g in &geometries {
+            let n = assert_fast_path_equals_value(g);
+            assert!(n >= g.area.2 as usize * 6, "{}: {n} pixels", g.name);
+        }
+    }
+
+    /// `SPEC-110` AC2 (signal `closed-form-numeric-needs-extreme-magnitude-fixtures`):
+    /// the AC1 comparison on the extreme and ill-conditioned coefficient sets
+    /// and sizes. The node and rim pixels are found by a search, recorded in
+    /// the assertions.
+    #[test]
+    fn ca_fast_path_extreme_coefficients() {
+        let scaled = |k: [f64; 4], by: f64| k.map(|v| v * by);
+        let one_ulp = {
+            let mut k = AC1_GREEN;
+            k[0] = f64::from_bits(k[0].to_bits() + 1);
+            k
+        };
+        // q(s) = kr0 + 3·kr1·s, least at s = 1: 1 + 3·kr1 = 1e-12.
+        let near_fold = [1.0, (1e-12 - 1.0) / 3.0, 0.0, 0.0];
+        let slope = fold_slope_min(&warp_with(near_fold, 0.5, 0.5));
+        assert!(
+            slope > 0.0 && slope < 1e-11,
+            "near fold: slope_min {slope:e}"
+        );
+        let mut geometries = vec![
+            Geometry::new(
+                "vanishing cubic",
+                (0, 0, 48, 40),
+                (0.5, 0.5),
+                [
+                    Some([1.0, -0.05, -0.05, 1e-16]),
+                    Some([1.002, -0.05, -0.05, 0.0]),
+                    Some(AC1_BLUE),
+                ],
+            ),
+            Geometry::new(
+                "one ulp",
+                (0, 0, 48, 40),
+                (0.3, 0.6),
+                [Some(AC1_GREEN), Some(one_ulp), None],
+            ),
+            Geometry::new(
+                "near fold",
+                (0, 0, 48, 40),
+                (0.5, 0.5),
+                [
+                    Some(near_fold),
+                    Some(scaled(near_fold, 1.001)),
+                    Some(scaled(near_fold, 0.999)),
+                ],
+            ),
+            Geometry::new(
+                "capped halo",
+                (0, 0, 48, 8),
+                (0.5, 0.5),
+                [Some(AC1_GREEN), Some(scaled(AC1_GREEN, 1.4)), None],
+            ),
+        ];
+        for (cx, cy) in [(0.5, 0.5), (0.0, 0.0), (1.0, 1.0)] {
+            geometries.push(Geometry::new(
+                &format!("65535 x 65535, centre ({cx}, {cy})"),
+                (0, 0, 65_535, 65_535),
+                (cx, cy),
+                [Some(AC1_GREEN), Some(scaled(AC1_GREEN, 1.01)), None],
+            ));
+        }
+        geometries.push(Geometry::new(
+            "65535 x 65535, red 1 + 1e-9",
+            (0, 0, 65_535, 65_535),
+            (0.5, 0.5),
+            [
+                Some([1.0, 0.0, 0.0, 0.0]),
+                Some([1.0 + 1e-9, 0.0, 0.0, 0.0]),
+                Some([1.0 - 1e-9, 0.0, 0.0, 0.0]),
+            ],
+        ));
+        for (w, h) in [(2, 1), (1, 2), (2, 2)] {
+            for centre in [(0.5, 0.5), (0.0, 0.0), (1.0, 1.0)] {
+                geometries.push(Geometry::new(
+                    &format!("{w} x {h} at {centre:?}"),
+                    (1, 1, w, h),
+                    centre,
+                    [Some(AC1_GREEN), Some(AC1_RED), Some(AC1_BLUE)],
+                ));
+            }
+        }
+        for centre in [
+            (0.0, 0.0),
+            (1.0, 1.0),
+            (0.0, 1.0),
+            (1.0, 0.0),
+            (0.5, 0.0),
+            (0.0, 0.5),
+        ] {
+            geometries.push(Geometry::new(
+                &format!("48 x 40 at {centre:?}"),
+                (0, 0, 48, 40),
+                centre,
+                [Some(AC1_GREEN), Some(AC1_RED), Some(AC1_BLUE)],
+            ));
+        }
+
+        // A table node away from the centre (σ·T an exact integer, 0 < σ < 1)
+        // and the rim (σ exactly 1), over small square ActiveAreas with
+        // centre 0.5.
+        let mut node = None;
+        for n in 2u32..=64 {
+            let s = Geometry::new(
+                "probe",
+                (0, 0, n, n),
+                (0.5, 0.5),
+                [Some(AC1_GREEN), Some(AC1_RED), None],
+            )
+            .shift();
+            for ay in 0..n {
+                for ax in 0..n {
+                    let (c, r) = (s.column(ax), s.row(ay));
+                    let sigma = c.dxx + r.dyy;
+                    let u = sigma * CA_TABLE_INTERVALS_F64;
+                    if node.is_none() && sigma > 0.0 && sigma < 1.0 && u == u.floor() {
+                        node = Some((n, ax, ay, sigma));
+                    }
+                }
+            }
+        }
+        // The rim: the corner pixel of a w × h ActiveArea, centre 0.5, where
+        // σ rounds to exactly 1.
+        let mut rim = None;
+        'rim: for h in 2u32..=64 {
+            for w in 2u32..=64 {
+                let s = Geometry::new(
+                    "probe",
+                    (0, 0, w, h),
+                    (0.5, 0.5),
+                    [Some(AC1_GREEN), Some(AC1_RED), None],
+                )
+                .shift();
+                if s.column(0).dxx + s.row(0).dyy == 1.0 {
+                    rim = Some((w, h, 0, 0));
+                    break 'rim;
+                }
+            }
+        }
+        let (n, ax, ay, sigma) = node.expect("a pixel on a table node");
+        assert_eq!((n, ax, ay, sigma), (11, 2, 1, 0.5), "the node pixel found");
+        let s = Geometry::new(
+            "node",
+            (0, 0, n, n),
+            (0.5, 0.5),
+            [Some(AC1_GREEN), Some(AC1_RED), None],
+        )
+        .shift();
+        assert_eq!(
+            ChromaticShift::interval(s.column(ax), s.row(ay)),
+            (2048, 0.0)
+        );
+        let (rw, rh, rx, ry) = rim.expect("a pixel with σ = 1");
+        assert_eq!((rw, rh, rx, ry), (5, 2, 0, 0), "the rim pixel found");
+        let s = Geometry::new(
+            "rim",
+            (0, 0, rw, rh),
+            (0.5, 0.5),
+            [Some(AC1_GREEN), Some(AC1_RED), None],
+        )
+        .shift();
+        assert_eq!(
+            ChromaticShift::interval(s.column(rx), s.row(ry)),
+            (CA_TABLE_INTERVALS - 1, 1.0)
+        );
+        geometries.push(Geometry::new(
+            "node",
+            (0, 0, n, n),
+            (0.5, 0.5),
+            [Some(AC1_GREEN), Some(AC1_RED), Some(AC1_BLUE)],
+        ));
+        geometries.push(Geometry::new(
+            "rim",
+            (0, 0, rw, rh),
+            (0.5, 0.5),
+            [Some(AC1_GREEN), Some(AC1_RED), Some(AC1_BLUE)],
+        ));
+
+        for g in &geometries {
+            let n = assert_fast_path_equals_value(g);
+            assert!(n > 0, "{}", g.name);
+        }
+        let capped = geometries
+            .iter()
+            .find(|g| g.name == "capped halo")
+            .expect("capped");
+        assert_eq!(
+            capped.shift().halo(),
+            8,
+            "the halo is capped at the ActiveArea's height"
+        );
     }
 }

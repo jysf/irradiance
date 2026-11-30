@@ -186,7 +186,7 @@ use crate::develop::{
 };
 use crate::ifd::{active_area_origin, Rational, Sensor};
 use crate::opcode::GainMaps;
-use crate::warp::ChromaticShift;
+use crate::warp::{CaColumn, CaSamples, ChromaticShift};
 use crate::Error;
 
 /// Bind `$n` to the resolved stage-2 normaliser for `$levels`, `$gains` and
@@ -1435,7 +1435,7 @@ where
                 *sample = mono_mix_pixel(row, rgb);
             }
         };
-        let mut delay = CaDelay::new(shift, sensor.width, s..e, &mut *ring);
+        let mut delay = CaDelay::new(shift, sensor.width, s..e, &mut *ring, None);
         develop_rows_banded_in(sensor, developed, normalize, work, |pixel, r, g, b| {
             delay.push(pixel, [r, g, b], &mut write);
         })?;
@@ -1656,7 +1656,8 @@ where
     let (groups, _remainder) = dst.as_chunks_mut::<C>();
     let height = usize::try_from(sensor.height).unwrap_or(0);
     let mut ring = vec![0u16; ca_ring_len(shift.halo(), sensor.width)];
-    let mut delay = CaDelay::new(shift, sensor.width, 0..height, &mut ring);
+    let columns = shift.column_table();
+    let mut delay = CaDelay::new(shift, sensor.width, 0..height, &mut ring, Some(&columns));
     let mut out = |pixel: usize, rgb: [u16; 3]| {
         if let Some(group) = groups.get_mut(pixel) {
             store(group, coefficients, rgb);
@@ -1703,7 +1704,8 @@ where
     let first = start.saturating_mul(to_usize(sensor.width));
     let (groups, _remainder) = dst.as_chunks_mut::<C>();
     let mut ring = vec![0u16; ca_ring_len(halo, sensor.width)];
-    let mut delay = CaDelay::new(shift, sensor.width, start..end, &mut ring);
+    let columns = shift.column_table();
+    let mut delay = CaDelay::new(shift, sensor.width, start..end, &mut ring, Some(&columns));
     let mut out = |pixel: usize, rgb: [u16; 3]| {
         if let Some(group) = pixel.checked_sub(first).and_then(|i| groups.get_mut(i)) {
             store(group, coefficients, rgb);
@@ -2276,7 +2278,7 @@ where
                 core::cmp::min(s1.saturating_add(halo), height),
             );
             let mut ca_ring = vec![0u16; ca_ring_len(halo, sensor.width)];
-            let mut delay = CaDelay::new(shift, sensor.width, s0..s1, &mut ca_ring);
+            let mut delay = CaDelay::new(shift, sensor.width, s0..s1, &mut ca_ring, None);
             let mut put = |pixel: usize, rgb: [u16; 3]| sink.put(pixel, rgb);
             develop_rows_banded_ring_in(sensor, developed, normalize, &mut work, |p, r, g, b| {
                 delay.push(p, [r, g, b], &mut put);
@@ -2474,6 +2476,10 @@ where
 /// and lend it; the developed mix lends a slice of the caller's scratch, one
 /// ring reused by a fresh delay per strip. Every sample is written before it
 /// is read, so its contents on entry do not matter.
+///
+/// The two sensor-geometry users also lend the per-column geometry
+/// ([`ChromaticShift::column_table`], `SPEC-110`); the developed mix and the
+/// warped colour band lend none and compute the same values per pixel.
 struct CaDelay<'a> {
     shift: &'a ChromaticShift,
     width: usize,
@@ -2484,6 +2490,8 @@ struct CaDelay<'a> {
     next: Option<usize>,
     /// Every row below this has fully arrived.
     arrived: usize,
+    /// [`ChromaticShift::column_table`], when the caller lends it.
+    columns: Option<&'a [CaColumn]>,
 }
 
 /// `R = 3·(2H + 2)·width`, the samples of [`CaDelay`]'s ring for `shift`
@@ -2503,6 +2511,7 @@ impl<'a> CaDelay<'a> {
         width: u32,
         keep: core::ops::Range<usize>,
         ring: &'a mut [u16],
+        columns: Option<&'a [CaColumn]>,
     ) -> CaDelay<'a> {
         let width = usize::try_from(width).unwrap_or(0);
         let ring_rows = shift.halo().saturating_mul(2).saturating_add(2);
@@ -2514,6 +2523,7 @@ impl<'a> CaDelay<'a> {
             keep,
             next: None,
             arrived: 0,
+            columns,
         }
     }
 
@@ -2523,12 +2533,6 @@ impl<'a> CaDelay<'a> {
             .checked_mul(self.width)?
             .checked_add(x)?
             .checked_mul(3)
-    }
-
-    /// The triple at ring index `i`.
-    fn triple(&self, i: usize) -> Option<[u16; 3]> {
-        let cell = self.ring.get(i..i.checked_add(3)?)?;
-        <[u16; 3]>::try_from(cell).ok()
     }
 
     /// Take plane pixel `pixel`'s camera triple; finish every row that can be.
@@ -2570,18 +2574,13 @@ impl<'a> CaDelay<'a> {
         }
     }
 
-    /// Camera plane `c`'s sample at plane `(x, y)` from the ring.
-    fn read(&self, x: u32, y: u32, c: usize) -> u16 {
-        let (Ok(x), Ok(y)) = (usize::try_from(x), usize::try_from(y)) else {
-            return 0;
-        };
-        self.slot(y, x)
-            .and_then(|i| i.checked_add(c))
-            .and_then(|i| self.ring.get(i))
-            .copied()
-            .unwrap_or(0)
-    }
-
+    /// Finish row `row` (`DEC-087` items 3 and 4, `SPEC-110`): each pixel's
+    /// triple from the ring, red and blue resampled inside the `ActiveArea`,
+    /// handed to `out`. The row's geometry ([`ChromaticShift::row`]) is
+    /// computed once here and each pixel goes through
+    /// [`ChromaticShift::resample`] with the lent column table; ring rows are
+    /// found by offset in the row's window ([`RingWindow`]), so the common
+    /// path does no division.
     fn finish(&self, row: usize, out: &mut impl FnMut(usize, [u16; 3])) {
         if !self.keep.contains(&row) {
             return;
@@ -2589,23 +2588,105 @@ impl<'a> CaDelay<'a> {
         let Ok(y) = u32::try_from(row) else {
             return;
         };
+        let window = RingWindow::new(row, self.shift.halo(), self.ring_rows);
+        let stride = self.width.saturating_mul(3);
+        let reader = RingRows {
+            ring: self.ring,
+            window,
+            stride,
+        };
+        let own = window.ring_row(row).saturating_mul(stride);
+        let (cells, _) = self.ring.get(own..).unwrap_or_default().as_chunks::<3>();
+        let ca = self.shift.row(y);
         let base = row.saturating_mul(self.width);
-        for (x, xu) in (0..self.width).zip(0u32..) {
-            let Some(mut rgb) = self.slot(row, x).and_then(|i| self.triple(i)) else {
-                continue;
-            };
-            if self.shift.contains(xu, y) {
-                for c in [0usize, 2] {
-                    if let Some(v) = self.shift.value(c, xu, y, |px, py| self.read(px, py, c)) {
-                        if let Some(slot) = rgb.get_mut(c) {
-                            *slot = v;
-                        }
-                    }
+        for ((x, xu), &cell) in (0..self.width).zip(0u32..).zip(cells) {
+            let mut rgb = cell;
+            if ca.inside {
+                if let Some(ax) = self.shift.active_column(xu) {
+                    rgb = self.shift.resample(&reader, self.columns, ca, ax, rgb);
                 }
             }
             out(base.saturating_add(x), rgb);
         }
     }
+}
+
+/// [`CaDelay`]'s ring as [`ChromaticShift::resample`] reads it: a plane row's
+/// handle is the ring index of its first sample, by [`RingWindow`].
+struct RingRows<'r> {
+    ring: &'r [u16],
+    window: RingWindow,
+    stride: usize,
+}
+
+impl CaSamples for RingRows<'_> {
+    #[inline(always)]
+    fn row(&self, r: u32) -> usize {
+        let r = usize::try_from(r).unwrap_or(usize::MAX);
+        self.window.ring_row(r).saturating_mul(self.stride)
+    }
+
+    /// `0` past the ring, as the slot arithmetic gave before.
+    #[inline(always)]
+    fn sample(&self, row: usize, x: u32, c: usize) -> u16 {
+        let x = usize::try_from(x).unwrap_or(usize::MAX);
+        let i = row.saturating_add(x.saturating_mul(3)).saturating_add(c);
+        self.ring.get(i).copied().unwrap_or(0)
+    }
+}
+
+/// The ring rows a finished row reads, found without division (`SPEC-110`,
+/// `DEC-087` item 4): a row `y` reads plane rows `y − H ..= y + H`. With
+/// `lo = y − H` (saturating) and `lo mod R` computed once per row, plane row
+/// `r = lo + k` with `k ≤ 2H` is ring row `lo mod R + k`, less `R` if that
+/// reaches `R`; any other row takes `r mod R` on a cold path. Either way the
+/// ring row is `r mod R`, the slot the row was written to.
+#[derive(Clone, Copy, Debug)]
+struct RingWindow {
+    lo: usize,
+    lo_slot: usize,
+    span: usize,
+    rows: usize,
+}
+
+impl RingWindow {
+    fn new(row: usize, halo: usize, rows: usize) -> RingWindow {
+        let lo = row.saturating_sub(halo);
+        // `2H < R` always (`R = 2H + 2`) unless the sizes saturated; then only
+        // `lo` itself is taken by offset, so the window never names a row
+        // other than `r mod R`.
+        let span = halo.saturating_mul(2);
+        RingWindow {
+            lo,
+            lo_slot: ring_row_cold(lo, rows),
+            span: if span < rows { span } else { 0 },
+            rows,
+        }
+    }
+
+    /// `r mod R`, by offset in the window when `r` lies in it.
+    #[inline(always)]
+    fn ring_row(&self, r: usize) -> usize {
+        let k = r.wrapping_sub(self.lo);
+        if k <= self.span {
+            if let Some(v) = self.lo_slot.checked_add(k) {
+                return if v >= self.rows {
+                    v.wrapping_sub(self.rows)
+                } else {
+                    v
+                };
+            }
+        }
+        ring_row_cold(r, self.rows)
+    }
+}
+
+/// `r mod R` (`usize::MAX`, past any ring, for `R = 0`): the division the
+/// window keeps off the common path.
+#[cold]
+#[inline(never)]
+fn ring_row_cold(r: usize, rows: usize) -> usize {
+    r.checked_rem(rows).unwrap_or(usize::MAX)
 }
 
 /// The band entries' body: the whole-plane checks with the row range, then the
@@ -7019,5 +7100,41 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// `SPEC-110` (rule-clause map, "ring row by window, cold modulo"): for
+    /// `H` in 0, 1, 3, 7 and one capped at a 20-row plane, every finished row
+    /// `y` and every `r` in `y − H − 2 ..= y + H + 2`, the window's ring row is
+    /// `r mod (2H + 2)`, the slot the row was written to; outside the window
+    /// that is the cold path's answer. And a window whose sizes saturated takes
+    /// only its own `lo` by offset.
+    #[test]
+    fn ca_ring_row_by_window_equals_the_modulo() {
+        let plane_rows = 20usize;
+        for halo in [0usize, 1, 3, 7, plane_rows] {
+            let rows = 2 * halo + 2;
+            let mut outside = 0;
+            for y in 0..plane_rows {
+                let window = RingWindow::new(y, halo, rows);
+                let lo = y.saturating_sub(halo + 2);
+                for r in lo..=y + halo + 2 {
+                    assert_eq!(window.ring_row(r), r % rows, "H {halo}, y {y}, r {r}");
+                    if r < y.saturating_sub(halo) || r > y.saturating_sub(halo) + 2 * halo {
+                        outside += 1;
+                    }
+                }
+                assert_eq!(
+                    window.ring_row(usize::MAX),
+                    usize::MAX % rows,
+                    "H {halo}, y {y}"
+                );
+            }
+            assert!(outside > 0, "H {halo}: the cold path ran");
+        }
+        let window = RingWindow::new(5, usize::MAX, usize::MAX);
+        for r in [0usize, 1, 5, 1 << 40, usize::MAX - 1, usize::MAX] {
+            assert_eq!(window.ring_row(r), r % usize::MAX, "saturated, r {r}");
+        }
+        assert_eq!(ring_row_cold(7, 0), usize::MAX, "R = 0 reads past any ring");
     }
 }
