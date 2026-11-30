@@ -487,16 +487,25 @@ pub(crate) fn read_row_bounds(
         // a quadratic, none for a linear or constant `f`.
         let mut roots = [f64::NAN; 2];
         if kr3 != 0.0 {
-            let disc = 4.0 * kr2 * kr2 - 12.0 * kr3 * kr1;
+            // `f'(u) = a·u² + b·u + c`. The stable form of the quadratic
+            // formula (`q = −(b + sign(b)·√disc) / 2`, roots `q / a` and
+            // `c / q`): the textbook `(−b ± √disc) / 2a` cancels when `a` is
+            // tiny beside `b` (a `kr3` of `1e-16` next to `kr2 = 1` puts the
+            // root `u = 1/4` at `0`), dropping a breakpoint the bound needs
+            // (`SPEC-109` verify).
+            let (a, b, c) = (3.0 * kr3, 2.0 * kr2, kr1);
+            let disc = b * b - 4.0 * a * c;
             if !disc.is_finite() {
                 return whole;
             }
             if disc >= 0.0 {
-                let root = disc.sqrt();
-                roots = [
-                    (-2.0 * kr2 - root) / (6.0 * kr3),
-                    (-2.0 * kr2 + root) / (6.0 * kr3),
-                ];
+                let q = -0.5 * (b + disc.sqrt().copysign(b));
+                roots = if q == 0.0 {
+                    // `b = 0` and `disc = 0`, so `c = 0`: a double root at 0.
+                    [0.0, 0.0]
+                } else {
+                    [q / a, c / q]
+                };
             }
         } else if kr2 != 0.0 {
             roots[0] = -kr1 / (2.0 * kr2);
@@ -1553,5 +1562,104 @@ mod tests {
         assert_eq!(read_row_bounds(&base, 20, 10, (0, 20), 3), (0, 9));
         assert_eq!(read_row_bounds(&base, 20, 0, (0, 19), 0), (0, 0));
         assert_eq!(read_row_bounds(&base, 0, 10, (0, 0), 0), (0, 9));
+    }
+
+    /// The brute-force read rows of row `y` over `cols`: the lowest
+    /// `floor(sy)` and highest `min(floor(sy) + 1, h − 1)` of every column.
+    fn brute_read_rows(warp: &WarpRect, w: u32, h: u32, cols: (u32, u32), y: u32) -> (u32, u32) {
+        let last = h - 1;
+        let (mut min, mut max) = (u32::MAX, 0);
+        for x in cols.0..=cols.1 {
+            let (_, sy) = source_coord(warp, w, h, x, y).unwrap();
+            let y0 = sy.clamp(0.0, f64::from(last)).floor() as u32;
+            min = min.min(y0);
+            max = max.max((y0 + 1).min(last));
+        }
+        (min, max)
+    }
+
+    /// SPEC-109 verify (`DEC-093` item 1): a cubic `f` whose `kr3` is tiny
+    /// beside `kr2` (`1 − u/2 + u² + 1e-16·u³`, the float noise a fitted
+    /// quadratic can carry) has its interior critical point at `u = 1/4`.
+    /// The textbook quadratic formula for the roots of `f'` cancels to
+    /// `u = 0` there and drops that breakpoint, so the bound missed rows the
+    /// warp reads by about ten rows on a 2000 × 1500 plane; the stable form
+    /// (`c / q`) keeps it.
+    #[test]
+    fn row_bounds_hold_with_a_vanishing_cubic_term() {
+        for kr3 in [1e-16, -1e-16, 1e-13, 1e-10, 1e-300] {
+            let warp = WarpRect {
+                kr: [1.0, -0.5, 1.0, kr3],
+                kt: [0.0, 0.0],
+                cx: 0.5,
+                cy: 0.5,
+                planes: 1,
+            };
+            let (w, h) = (2000u32, 1500u32);
+            for y in (0..h).step_by(7) {
+                let (lo, hi) = read_row_bounds(&warp, w, h, (0, w - 1), y);
+                let (min, max) = brute_read_rows(&warp, w, h, (0, w - 1), y);
+                assert!(
+                    lo <= min && max <= hi,
+                    "kr3 {kr3:e} row {y}: [{lo}, {hi}] vs [{min}, {max}]"
+                );
+            }
+        }
+    }
+
+    /// SPEC-109 verify (`DEC-093` item 1): a seeded sweep of radial sets with
+    /// coefficients from `1e-18` to `1e6` in magnitude and either sign,
+    /// optical centres inside and outside `[0, 1]`, odd and even planes and
+    /// column runs: [`read_row_bounds`] contains every read row.
+    #[test]
+    fn row_bounds_contain_every_read_of_a_seeded_sweep() {
+        let mut state = 0x9e37_79b9_7f4a_7c15u64;
+        let mut next = || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        let mut unit = || (next() >> 11) as f64 / (1u64 << 53) as f64;
+        for case in 0..3000 {
+            let mut coefficient = |unit: &mut dyn FnMut() -> f64| {
+                let pick = unit();
+                if pick < 0.15 {
+                    return 0.0;
+                }
+                let magnitude = 10f64.powf(unit() * 24.0 - 18.0);
+                if unit() < 0.5 {
+                    -magnitude
+                } else {
+                    magnitude
+                }
+            };
+            let kr = [
+                1.0 + (unit() - 0.5),
+                coefficient(&mut unit),
+                coefficient(&mut unit),
+                coefficient(&mut unit),
+            ];
+            let warp = WarpRect {
+                kr,
+                kt: [0.0, 0.0],
+                cx: unit() * 1.6 - 0.3,
+                cy: unit() * 1.6 - 0.3,
+                planes: 1,
+            };
+            let w = 1 + (unit() * 300.0) as u32;
+            let h = 1 + (unit() * 300.0) as u32;
+            let a = (unit() * f64::from(w)) as u32 % w;
+            let b = (unit() * f64::from(w)) as u32 % w;
+            let cols = (a.min(b), a.max(b));
+            for y in 0..h {
+                let (lo, hi) = read_row_bounds(&warp, w, h, cols, y);
+                let (min, max) = brute_read_rows(&warp, w, h, cols, y);
+                assert!(
+                    lo <= min && max <= hi,
+                    "case {case} {warp:?} {w}x{h} {cols:?} row {y}: [{lo}, {hi}] vs [{min}, {max}]"
+                );
+            }
+        }
     }
 }

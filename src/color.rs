@@ -6270,8 +6270,28 @@ mod tests {
                 active: active(3, 2, 163, 38),
                 list: ca_warp_list(&[[1.0, 1e308, 0.0, 0.0]]),
             },
+            RingFixture {
+                name: "vanishing-cubic",
+                width: 96,
+                height: 80,
+                active: None,
+                list: ca_warp_list(&[VANISHING_CUBIC]),
+            },
+            RingFixture {
+                name: "vanishing-cubic-ca",
+                width: 96,
+                height: 80,
+                active: None,
+                list: ca_warp_list(&[CA_RED, VANISHING_CUBIC, CA_BLUE]),
+            },
         ]
     }
+
+    /// `f = 1 − 2u + 2u² + 1e-16·u³`: a fitted quadratic with float noise
+    /// in `kr3`, whose interior critical point (`u = 1/2`) the textbook
+    /// root formula of `f'` cancelled away (`SPEC-109` verify); the bound
+    /// then missed rows the warp reads, and the ring read them as `0`.
+    const VANISHING_CUBIC: [f64; 4] = [1.0, -2.0, 2.0, 1e-16];
 
     /// The digest of `fixture` at `orientation`: the `u16` bytes, then the
     /// `f32` bit patterns, of the single-thread entries.
@@ -6298,7 +6318,7 @@ mod tests {
 
     /// Each fixture's digests at orientations 1 to 8, computed on `main`
     /// (ed02a01, the full-buffer body) by the single-thread entries.
-    const MAIN_RING_PINS: [(&str, [u64; 8]); 9] = [
+    const MAIN_RING_PINS: [(&str, [u64; 8]); 11] = [
         (
             "n3",
             [
@@ -6416,6 +6436,32 @@ mod tests {
                 0x02ebcde09bccc065,
             ],
         ),
+        (
+            "vanishing-cubic",
+            [
+                0x4e867329b44fe872,
+                0x838d5cedde303862,
+                0xd677af25755cf98e,
+                0x13f8ecdb8657e2f6,
+                0x1593ed3663989a4a,
+                0x5aaa978fe4a07802,
+                0x5d08f300031791ae,
+                0xaa1ace1d299a1b4e,
+            ],
+        ),
+        (
+            "vanishing-cubic-ca",
+            [
+                0xcdab0e513fb36046,
+                0xf72919512d845e26,
+                0x1d682033a7fa934e,
+                0x9cd337a2d9d460f6,
+                0xe59c80e2be8a77b2,
+                0xcf2314d2f25be546,
+                0x4e74baa5995b87f2,
+                0xc61f8127960f46ce,
+            ],
+        ),
     ];
 
     /// SPEC-109 AC2 (`DEC-093`): every warped entry, single-thread and
@@ -6486,6 +6532,27 @@ mod tests {
                 .chain(b.iter().flat_map(|v| v.to_bits().to_le_bytes())),
         );
         (report, digest)
+    }
+
+    /// SPEC-109 verify (`DEC-093` items 1 and 5): a `W` whose `f'` has a
+    /// root the textbook quadratic formula cancels (`VANISHING_CUBIC`, with
+    /// and without the CA step) never misses at any orientation or thread
+    /// count and gives `main`'s bytes. Before the stable root form the bound
+    /// dropped the breakpoint: on orientation 1 alone, 1,104 misses at T = 1
+    /// and bytes that changed with the thread count.
+    #[test]
+    fn a_vanishing_cubic_term_never_misses() {
+        for name in ["vanishing-cubic", "vanishing-cubic-ca"] {
+            let (fixture, pins) = ring_fixture(name);
+            for (orientation, pin) in (1u32..=8).zip(pins) {
+                for threads in [1usize, 2, 4, 7, 64] {
+                    let (report, digest) = ring_report(&fixture, orientation, threads);
+                    let case = format!("{name} orientation {orientation}, T = {threads}");
+                    assert_eq!(report.misses, 0, "{case}");
+                    assert_eq!(digest, pin, "{case}");
+                }
+            }
+        }
     }
 
     /// The band plan `fixture` should run at `threads`, from the bound.
