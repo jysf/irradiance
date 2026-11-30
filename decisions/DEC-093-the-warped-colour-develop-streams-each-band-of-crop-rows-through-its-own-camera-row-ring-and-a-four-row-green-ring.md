@@ -21,7 +21,7 @@ repo:
 created_at: 2026-11-29
 supersedes: null
 superseded_by: null
-status: proposed                   # SPEC-109 design; accepted at its ship if the verify approves
+status: accepted                   # at the SPEC-109 ship, 2026-11-29 (verify HANDOFF-220 approved it after its V-1 fix); jysf accepts by merging the ship PR
 deciders: [claude, jysf]
 
 affected_scope:
@@ -90,6 +90,50 @@ item 4; the green ring holds the same values the plane would). The gather is the
 functions in the same order per pixel. Nothing is reduced across bands, so neither
 `threads`, the band edges, `K`, the ring heights, the halving nor the schedule enters a
 value.
+
+**Recorded at the SPEC-109 ship (2026-11-29), from HANDOFF-219 and HANDOFF-220:**
+
+- **The roots of `f'` use the numerically stable form (verify V-1, ship-blocking, fixed).**
+  Item 1's breakpoints are the roots of `f'(u) = a·u² + b·u + c`. `read_row_bounds`
+  (`src/warp.rs`) finds them as `q = −(b + sign(b)·√disc) / 2`, roots `q / a` and `c / q`,
+  never the textbook `(−b ± √disc) / 2a`. With `kr3` tiny beside `kr2` (a fitted quadratic
+  with float noise in `kr3`, say `1e-16`), `a` is tiny, the textbook form cancels, and the
+  interior critical point is lost: the bound then misses rows the warp reads, and the ring
+  reads them as 0, silently. The build shipped the textbook form; no held file triggers it
+  (the corpus's coefficients are well-conditioned), so only an adversarial fixture found it.
+  On a 96 × 80 plane with `kr = [1, −2, 2, 1e-16]` the textbook form gave 1,104 misses at
+  orientation 1 and bytes that changed with `threads`. Pinned by the ring fixtures
+  `vanishing-cubic` and `vanishing-cubic-ca` (`a_vanishing_cubic_term_never_misses`, in
+  `src/color.rs`, whose digests were computed on `main` at `ed02a01`), by
+  `row_bounds_hold_with_a_vanishing_cubic_term` (`kr3` of ±1e-16, 1e-13, 1e-10 and 1e-300,
+  in `src/warp.rs`), and by two seeded sweeps: `row_bounds_contain_every_read_of_a_seeded_sweep`
+  (3,000 brute-force cases) and `the_ring_never_misses_on_a_seeded_sweep` (48 sensors, every
+  orientation, T = 1 to 22, zero misses and the same bytes at every count).
+- **The hostile cap folds small planes to one band, by design.** Item 2's halving runs while
+  the rings sum past `A_h`. On a small plane a single tile's window is already a large share
+  of `A_h`, so every small tier-A plane collapses to one band at any `threads`. That is the
+  cap doing its job (the rings never exceed today's buffer), and the output is unaffected:
+  the bytes are the single-band bytes, which are `main`'s. Multi-band coverage therefore
+  lives on the 160- and 400-row fixtures the build added, and the halving itself is pinned by
+  the verify's `capped` fixture (T = 8 and 7 run 4 bands, 6 runs 3, 5 runs 5; a
+  decrement-by-one cap fails it). Its `<` against `<=` survives only on an exact tie.
+- **The one-row widening makes four mutants equivalent.** Item 1 widens each row's bound by
+  one row each side, so the edge row of every window is developed but never read. Hence the
+  bound without the widening, the tile gathered one row early, and the CA halo at `H − 1`
+  and at `H − 2` all give the same bytes on every fixture: equivalent by construction, not
+  test gaps. Their sharper neighbours are red: the tile one row late, the two-row variants,
+  and `H − 3`, which the verify's `edge-centre-ca` fixture kills (optical centre on the top
+  row, red and blue 1 % outward, so the CA reach nears `B` at the lower bands' interior
+  edges; `the_ca_halo_holds_at_interior_band_edges`, T = 4 and 8). The build's `K = 16`
+  stands (32 and 64 measured no faster, and larger).
+- **Measured at the verify** (HANDOFF-220, `just perf-bench` on `d760452`, M4 Pro, best of
+  5, exit 0 against the baseline, a quiet machine): Q3 `u16` 592 MB single-threaded and
+  660 MB at T = 8 (0.56× and 0.62× of 1,062), `f32` 954 and 1,022 MB (0.67× and 0.72×);
+  Q2 `u16` 478 and 527 MB, `f32` 759 and 809 MB; SL3 `u16` 569 and 603 MB, `f32` 931 and
+  964 MB. T = 8 times against SPEC-108's: Q2 501 and 518 ms, Q3 619 and 632 ms, SL3 586 and
+  605 ms, every one under its 1.10× bound. Single-thread 1.01× to 1.05× the baseline; the
+  other 57 rows within noise. A main-versus-branch sweep of 10 colour DNGs, `u16` and `f32`,
+  single and T = 1 to 64 (266 lines) matched.
 
 **What does not change.** The errors and their order. `DEVELOP_VERSION` `"8"`.
 `DEC-092`'s CA halo `H = ⌈B⌉ + 1` and its band edges. Every other colour caller keeps the
@@ -165,7 +209,8 @@ The SPEC-109 design probe (2026-11-29, public API, every pixel of each `ActiveAr
 
 ## Amends
 
-To be recorded at the SPEC-109 ship, as amendment lines in the earlier records:
+Recorded at the SPEC-109 ship (2026-11-29), as amendment lines in the earlier records
+(written there in italics):
 
 - `DEC-092`: the two phases over a shared buffer are replaced by this decision's band
   driver; its threading invariance, CA halo and band edges stand.

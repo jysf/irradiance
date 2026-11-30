@@ -55,7 +55,7 @@ handback:
   estimated_usd: 14.21             # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
   duration_minutes: 47
   branch: verify/spec-109-camera-ring
-  pr: null
+  pr: 399
   completed_at: 2026-11-29         # YYYY-MM-DD
   notes: "Verify in a side session started by the PROJ-006 orchestrator. A FLOOR measured before the handback commit over transcript c09b217e-fea8-408b-bdf0-9b0c790c6282.jsonl (91 unique message.ids, all claude-opus-5-5, no subagents): input 184 + cache-creation 254,329 (all 1-hour) + cache-read 19,147,766 + output 83,559, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Duration is the transcript first-to-last timestamp at measurement. The commit, PR and CI wait come after."
   synced_at: 2026-11-29

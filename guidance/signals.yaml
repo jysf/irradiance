@@ -1670,8 +1670,8 @@ signals:
       gaps are counted under every-rule-clause-maps-to-a-reachable-test, not here. ══
   - id: closed-form-numeric-needs-extreme-magnitude-fixtures
     type: lesson
-    summary: "A closed-form numeric check specified as 'exact, no tolerance' was tested for NaN and degenerate shapes but not for finite extremes; huge finite inputs overflowed an intermediate and flipped a refusal into an admission. Give every numeric guard a fixture at the extremes of the finite range."
-    evidence: "N=1, STAGE-019 2026-11-12. SPEC-064's cold verify (HANDOFF-136) found scale_bounds formed the derivative's discriminant from raw coefficients; for kr = [0.5, 0, k, -k] with k from 1e154 the discriminant overflowed, the interior root was lost, and a warp peaking far above 1 passed the FullActiveArea bounds rule. Fixed in PR 221 by scaling the derivative by its largest coefficient before the discriminant; a unit test covers k from 1e153 to 1e308."
+    summary: "A closed-form numeric check specified as 'exact, no tolerance' was tested for NaN and degenerate shapes but not for finite extremes; huge finite inputs overflowed an intermediate and flipped a refusal into an admission. Give every numeric guard a fixture at the extremes of the finite range, and at ill-conditioned coefficients (one term tiny beside another): the held corpus is well-conditioned and exercises neither."
+    evidence: "N=2. Instance 2, STAGE-041 2026-11-29: SPEC-109's verify (HANDOFF-220, V-1, ship-blocking) found read_row_bounds took the roots of the warp polynomial's derivative with the textbook quadratic formula; with kr3 tiny beside kr2 (1e-16, the float noise a fitted quadratic carries) it cancelled, the interior critical point was lost, the row bound missed rows the warp reads, and the camera-row ring read them as 0 silently (1,104 misses and thread-dependent bytes on a 96 x 80 plane). No held file triggered it. Fixed with the stable root form (q = -(b + sign(b) sqrt(disc)) / 2, roots q/a and c/q) and pinned by the vanishing-cubic fixtures and two seeded sweeps. The first code bug a verify found in PROJ-006. Instance 1, STAGE-019 2026-11-12. SPEC-064's cold verify (HANDOFF-136) found scale_bounds formed the derivative's discriminant from raw coefficients; for kr = [0.5, 0, k, -k] with k from 1e154 the discriminant overflowed, the interior root was lost, and a warp peaking far above 1 passed the FullActiveArea bounds rule. Fixed in PR 221 by scaling the derivative by its largest coefficient before the discriminant; a unit test covers k from 1e153 to 1e308."
     bar: "N=3 same-outcome"
     status: watch
     disposition_at: stage-close
@@ -1694,6 +1694,19 @@ signals:
       AC14 pinned the kernel at i32::MAX and i32::MIN rows and the quantiser at its finite
       edges before the build. ══
       ══ STAGE-034 CLOSE, 2026-11-29: walked, stays watch, no new instance. ══
+      ══ SPEC-109 SHIP, 2026-11-29: a second instance, N=2. ══ The same function family as
+      instance 1 (the roots of the radial warp's derivative), lost this time to
+      cancellation, not overflow: the textbook quadratic formula with a tiny leading
+      coefficient. The design's falsifier asked about f64::MAX-scale inputs; it did not ask
+      about ill-conditioned ones, and every corpus coefficient is well-conditioned, so the
+      build's corpus sweep, its tier-A pins and its mutants all passed. The verify found it
+      only by writing adversarial coefficients (a vanishing kr3). Broadened lesson: numeric
+      code needs adversarial fixtures beyond the corpus, both extreme magnitudes and
+      ill-conditioned coefficients (a term near zero beside its neighbour, near-equal roots,
+      a discriminant near zero), and a seeded sweep over the coefficient space when the
+      output is a bound other code trusts. Falsifier at design: for each closed-form root,
+      bound or discriminant, name the cancellation case and its fixture in the ACs, and use
+      the stable root form by default. One more same-outcome instance meets the bar.
 
   - id: analytic-oracle-premise-must-survive-rounding
     type: lesson
@@ -2193,6 +2206,14 @@ signals:
       the same transcript, re-reading its state. Pricing the messages the corpus and mutant
       work needs, as the SPEC-107 note says, would have put the verify near 18M. Not the
       several-fold kind this signal tracks.
+      ══ SPEC-109 SHIP, 2026-11-29: an undershoot of about 1.4x, inside the falsifier. ══
+      Estimate 60M as a four-cycle sum (design 14M, build 24M, verify 18M, ship 4M); actual
+      about 85.1M (60.53 USD), 1.42 times. The design came in under (11.7M), the verify near its guess (24.2M
+      against 18M) and the build well over (45.4M against 24M): its first ring build was about
+      12 percent slow, so it profiled, rewrote the gather with a per-tile row table and re-ran
+      the 12-minute perf sweep, then moved multi-band coverage to new fixtures when the cap
+      folded the small planes to one band. Debugging a perf miss is message-heavy in the way
+      SPEC-107's note describes. Not the several-fold kind; stays at N=2.
   - id: parallel-pr-changelog-entries-land-under-the-promoted-version
     type: process-debt
     summary: "A PR that adds CHANGELOG entries under [Unreleased] and merges after a release prep (which renamed [Unreleased] to the version and opened a fresh one) merges cleanly, but its entries land under the released version's heading, and anything else merged before the tag would be in the release."

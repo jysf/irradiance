@@ -64,6 +64,11 @@ in two phases, each over disjoint bands, with `std::thread::scope` through the e
    sample of each camera plane (`warp::warp_sample3`; an identity `W` copies), and the
    entry's own store (`store_u16` or `store_f32_quantised`). Each band writes only its own
    disjoint slice of `dst`.
+   *Amended by `DEC-093` (the SPEC-109 ship, 2026-11-29):* the two phases over a shared,
+   `ActiveArea`-sized camera buffer are replaced by `DEC-093`'s band driver: bands of crop
+   rows, each streaming the camera rows its gather reads through its own ring and a
+   four-row green ring, at every thread count including one. This decision's threading
+   invariance, its CA halo `H` and its band edges stand, and the bytes stay the same.
 
 **Why it is bit-identical for every thread count.** Every output sample is a pure function
 of the camera buffer, `W`, the matrix and its own position. Phase 1 produces the same
