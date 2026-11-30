@@ -1059,3 +1059,152 @@ fn verify_a_non_finite_later_set_is_malformed() {
         });
     }
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SPEC-110 AC3: the faster CA step against the reference
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// The three `_rows_` forms over strips of `strip` rows, concatenated: `u16`,
+/// `f32` bits, mixed.
+fn rows_forms(sensor: &Sensor, src: &[u16], strip: u32) -> [Vec<u32>; 3] {
+    let wu = W as usize;
+    let (mut a, mut b, mut c) = (Vec::new(), Vec::new(), Vec::new());
+    let mut start = 0;
+    while start < H {
+        let rows = start..(start + strip).min(H);
+        let len = (rows.end - rows.start) as usize * wu;
+        let mut x = vec![0u16; len * 3];
+        srgb_linear_plane_rows_into(sensor, src, rows.clone(), &mut x).expect("rows u16");
+        a.extend(x.into_iter().map(u32::from));
+        let mut y = vec![0f32; len * 3];
+        srgb_linear_plane_rows_f32_into(sensor, src, rows.clone(), &mut y).expect("rows f32");
+        b.extend(y.into_iter().map(f32::to_bits));
+        let mut z = vec![0u16; len];
+        mono_mix_plane_rows_into(sensor, src, &LUMA, rows.clone(), &mut z).expect("rows mix");
+        c.extend(z.into_iter().map(u32::from));
+        start = rows.end;
+    }
+    [a, b, c]
+}
+
+/// `SPEC-110` AC3: the whole-plane `u16` entry equals the reference exactly
+/// (masked border passed through), and the `f32` and mixed whole planes and
+/// every rows form at strips of 1, 3 and 7 rows equal their whole plane. All
+/// six entries run the one `CaDelay` with the column table lent; `moves` says
+/// whether the case must change some output (a one-ulp set may not).
+#[track_caller]
+fn assert_spec_110_case(sensor: &Sensor, src: &[u16], rule: &Rule, case: &str, moves: bool) {
+    let got = plane_u16(sensor, src).unwrap_or_else(|e| panic!("{case}: {e:?}"));
+    let cam = camera(sensor, src);
+    let want = srgb(sensor, &reference(&cam, active_of(sensor), rule));
+    let differ = got.iter().zip(&want).filter(|(a, b)| a != b).count();
+    assert!(
+        differ == 0,
+        "{case}: {differ} samples differ from the reference"
+    );
+    let whole = six_entries(sensor, src);
+    let without = six_entries(&without_list_3(sensor), src);
+    if moves {
+        assert!(
+            whole[0] != without[0],
+            "{case}: the CA step changed nothing"
+        );
+        assert!(
+            whole[1] != without[1],
+            "{case}: f32 unchanged by the CA step"
+        );
+        assert!(
+            whole[2] != without[2],
+            "{case}: the mix unchanged by the CA step"
+        );
+    }
+    for strip in [1u32, 3, 7] {
+        let [a, b, c] = rows_forms(sensor, src, strip);
+        assert!(a == whole[0], "{case}: u16 strips of {strip} differ");
+        assert!(b == whole[1], "{case}: f32 strips of {strip} differ");
+        assert!(c == whole[2], "{case}: mixed strips of {strip} differ");
+    }
+}
+
+/// `SPEC-110` AC3 / AC2 (signal
+/// `closed-form-numeric-needs-extreme-magnitude-fixtures`): a cubic term at
+/// `1e-16` beside the quadratic (`SPEC-109` V-1's shape) and a red set one ulp
+/// from green's, through all six entries.
+#[test]
+fn spec_110_extreme_coefficients_match_the_reference() {
+    let src = mosaic();
+    let green = [1.0, -0.05, -0.05, 1e-16];
+    let red = [1.002, -0.05, -0.05, 0.0];
+    let list = warp_list(&[(red, NO_KT), (green, NO_KT), BLUE], 0.5, 0.5, MANDATORY);
+    let sensor = sensor_with(&src, Some(&list), Variant::Plain);
+    let rule = Rule {
+        green,
+        red: Some(red),
+        blue: Some(BLUE.0),
+        cx: 0.5,
+        cy: 0.5,
+    };
+    assert_spec_110_case(&sensor, &src, &rule, "vanishing cubic", true);
+
+    // Red one ulp above green: `k − 1` is at the ulp scale.
+    let mut red = GREEN.0;
+    red[0] = f64::from_bits(red[0].to_bits() + 1);
+    let list = warp_list(&[(red, NO_KT), GREEN, GREEN], 0.3, 0.6, MANDATORY);
+    let sensor = sensor_with(&src, Some(&list), Variant::Plain);
+    let rule = Rule {
+        green: GREEN.0,
+        red: Some(red),
+        blue: None,
+        cx: 0.3,
+        cy: 0.6,
+    };
+    assert_spec_110_case(&sensor, &src, &rule, "red one ulp from green", false);
+}
+
+/// `SPEC-110` AC3: an `ActiveArea` offset by `(3, 2)` from the plane origin
+/// (the column table is indexed in `ActiveArea` columns, the ring in plane
+/// columns), and the window's edge: the optical centre on the top row with red
+/// and blue 1 % outward of green, so the reach grows down the frame toward its
+/// bound (`SPEC-109`'s `edge-centre-ca` shape).
+#[test]
+fn spec_110_offset_active_area_and_window_edge_match_the_reference() {
+    let src = mosaic();
+    let list = warp_list(&[RED, GREEN, BLUE], 0.4, 0.55, MANDATORY);
+    let mut sensor = sensor_with(&src, Some(&list), Variant::Plain);
+    sensor.active_area = Some(ActiveArea {
+        top: 2,
+        left: 3,
+        bottom: 39,
+        right: 46,
+    });
+    let rule = Rule {
+        green: GREEN.0,
+        red: Some(RED.0),
+        blue: Some(BLUE.0),
+        cx: 0.4,
+        cy: 0.55,
+    };
+    assert_spec_110_case(&sensor, &src, &rule, "ActiveArea offset (3, 2)", true);
+
+    let green = [0.98, 0.0, 0.0, 0.0];
+    let edge = [0.98 * 1.01, 0.0, 0.0, 0.0];
+    let sets = [(edge, NO_KT), (green, NO_KT), (edge, NO_KT)];
+    let rule = Rule {
+        green,
+        red: Some(edge),
+        blue: Some(edge),
+        cx: 0.5,
+        cy: 0.0,
+    };
+    for variant in [Variant::Plain, Variant::Active] {
+        let list = warp_list(&sets, 0.5, 0.0, MANDATORY);
+        let sensor = sensor_with(&src, Some(&list), variant);
+        assert_spec_110_case(
+            &sensor,
+            &src,
+            &rule,
+            &format!("{variant:?} window edge"),
+            true,
+        );
+    }
+}
