@@ -6284,8 +6284,27 @@ mod tests {
                 active: None,
                 list: ca_warp_list(&[CA_RED, VANISHING_CUBIC, CA_BLUE]),
             },
+            RingFixture {
+                name: "edge-centre-ca",
+                width: 8,
+                height: 164,
+                active: active(2, 1, 162, 7),
+                list: warp_list_at(&[EDGE_RED, [0.98, 0.0, 0.0, 0.0], EDGE_RED], 0.5, 0.0),
+            },
+            RingFixture {
+                name: "capped",
+                width: 40,
+                height: 104,
+                active: active(3, 2, 103, 38),
+                list: ca_warp_list(&[[1.0, -0.1, 0.0, 0.0]]),
+            },
         ]
     }
+
+    /// Red and blue of `edge-centre-ca`: 1 % outward of green's `0.98`, so
+    /// with the optical centre on the top row the CA reach grows down the
+    /// frame and is near its bound `B` at the lower bands' interior edges.
+    const EDGE_RED: [f64; 4] = [0.98 * 1.01, 0.0, 0.0, 0.0];
 
     /// `f = 1 − 2u + 2u² + 1e-16·u³`: a fitted quadratic with float noise
     /// in `kr3`, whose interior critical point (`u = 1/2`) the textbook
@@ -6318,7 +6337,7 @@ mod tests {
 
     /// Each fixture's digests at orientations 1 to 8, computed on `main`
     /// (ed02a01, the full-buffer body) by the single-thread entries.
-    const MAIN_RING_PINS: [(&str, [u64; 8]); 11] = [
+    const MAIN_RING_PINS: [(&str, [u64; 8]); 13] = [
         (
             "n3",
             [
@@ -6460,6 +6479,32 @@ mod tests {
                 0xcf2314d2f25be546,
                 0x4e74baa5995b87f2,
                 0xc61f8127960f46ce,
+            ],
+        ),
+        (
+            "edge-centre-ca",
+            [
+                0x6b59bb42c0d14adc,
+                0x9b172be339e17e1c,
+                0xb4a37b8c91aafe90,
+                0x0f4703b3055126b8,
+                0x35f9a8f9a9653810,
+                0xea51e66cab06a920,
+                0x3c4e30a58dd4281c,
+                0x10313ecea049e74c,
+            ],
+        ),
+        (
+            "capped",
+            [
+                0x6a1c28bb7c118164,
+                0x7fbde3d1de3e66a4,
+                0xc25b0ba0fc5785a0,
+                0x03af41ffe86e86c8,
+                0x0131e829892f8268,
+                0x1ac20c87e94fc15c,
+                0x14b7b8bc1b6bd59c,
+                0x64c754df6065d488,
             ],
         ),
     ];
@@ -6662,6 +6707,70 @@ mod tests {
             multi >= 20,
             "only {multi} of 48 cases ran more than one band"
         );
+    }
+
+    /// SPEC-109 verify (`DEC-093` item 4, `DEC-092`'s halo `H`): the CA halo
+    /// holds at **interior** band edges. The `narrow` fixture that pinned a
+    /// short halo in SPEC-108 now runs one band under the hostile cap, and the
+    /// one-row widening of the bound leaves each window's edge row unread, so
+    /// `H − 1` and `H − 2` are equivalent here. `edge-centre-ca` puts the
+    /// optical centre on the top row, so the reach is near `B` at the lower
+    /// bands' interior edges: at T = 4 and 8 it runs that many bands, never
+    /// misses and gives `main`'s bytes, and a halo three rows short at the
+    /// interior edges alone changes them.
+    #[test]
+    fn the_ca_halo_holds_at_interior_band_edges() {
+        let (fixture, pins) = ring_fixture("edge-centre-ca");
+        for (orientation, pin) in (1u32..=8).zip(pins) {
+            for threads in [4usize, 8] {
+                let (report, digest) = ring_report(&fixture, orientation, threads);
+                let case = format!("orientation {orientation}, T = {threads}");
+                assert_eq!(report.bands, threads, "{case}");
+                assert_eq!(report.misses, 0, "{case}");
+                assert_eq!(digest, pin, "{case}");
+            }
+        }
+    }
+
+    /// SPEC-109 verify (`DEC-093` item 2): the hostile cap **halves**. On
+    /// `capped` (`f = 1 − 0.1u`, `A_h = 100`) the uncapped rings of 6, 7 and
+    /// 8 bands sum past 100 rows and those of 5 or fewer do not, so T = 8 and
+    /// 7 run `⌈n / 2⌉ = 4` bands, T = 6 runs 3, and T = 5 and 3 run uncapped.
+    /// A cap that stepped `n` down by one would stop at 5. No miss, `main`'s
+    /// bytes at every count.
+    #[test]
+    fn the_hostile_cap_halves_to_the_first_count_that_fits() {
+        let (fixture, pins) = ring_fixture("capped");
+        let sensor = fixture.sensor(1);
+        let geometry = resolve_geometry(&sensor).unwrap();
+        let warp = resolve_colour_warp(&sensor).unwrap().unwrap().warp;
+        let bounds = ring_row_bounds(&geometry, &warp);
+        let uncapped = |n: usize| -> usize {
+            (0..n)
+                .map(|i| {
+                    let c = (band_edge(100, n, i), band_edge(100, n, i + 1));
+                    plan_ring_band(&bounds, c).ring_rows
+                })
+                .sum()
+        };
+        for n in 1..=8 {
+            assert_eq!(
+                uncapped(n) > 100,
+                n >= 6,
+                "{n} bands sum to {}",
+                uncapped(n)
+            );
+        }
+        for (threads, bands) in [(8usize, 4usize), (7, 4), (6, 3), (5, 5), (3, 3)] {
+            assert_eq!(plan_ring_bands(&geometry, &warp, threads).len(), bands);
+            for (orientation, pin) in (1u32..=8).zip(pins) {
+                let (report, digest) = ring_report(&fixture, orientation, threads);
+                let case = format!("orientation {orientation}, T = {threads}");
+                assert_eq!(report.bands, bands, "{case}");
+                assert_eq!(report.misses, 0, "{case}");
+                assert_eq!(digest, pin, "{case}");
+            }
+        }
     }
 
     /// The band plan `fixture` should run at `threads`, from the bound.
