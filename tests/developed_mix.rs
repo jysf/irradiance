@@ -196,15 +196,14 @@ fn narrow(height: u32) -> (Sensor, Vec<u16>) {
     read(&d)
 }
 
+/// Around the strip edges (512 and 513 rows) and the old cap of `T` (519 and
+/// 520 rows) the mix still equals its oracle. Since `SPEC-111` (`DEC-094` item
+/// 4) `T` is `8·(min(h, 4) + 8) = 96` at every one of these heights; before
+/// it, `T` was `8·(min(h, 519) + 8)`: 4,160, 4,168, 4,216 and 4,216.
 #[test]
 fn ac3_strip_count_and_the_cap_of_t() {
     let o = options(Framing::FullActiveArea, true, 1.0);
-    for (height, expected_len) in [
-        (512u32, 4_160usize),
-        (513, 4_168),
-        (519, 4_216),
-        (520, 4_216),
-    ] {
+    for (height, expected_len) in [(512u32, 96usize), (513, 96), (519, 96), (520, 96)] {
         let (sensor, src) = narrow(height);
         assert_same!(
             developed(&sensor, &src, LUMINANCE, &o),
@@ -468,9 +467,10 @@ fn halo_of(planes: &[[f64; 4]], cx: f64, cy: f64, aw: u32, ah: u32) -> u64 {
     (b.ceil() as u64 + 1).min(u64::from(ah))
 }
 
-/// `T_H` and `R` (`DEC-088` item 4) for a `w × h` plane and halo `hh`.
+/// `T` and `R` (`DEC-088` item 4, `T` as amended by `DEC-094` item 4: the same
+/// for every halo) for a `w × h` plane and halo `hh`.
 fn strip_and_ring(w: u32, h: u32, hh: u64) -> (u64, u64) {
-    let t = u64::from(w) * (u64::from(h).min(STRIP_ROWS + 2 * hh + 7) + RING_ROWS);
+    let t = u64::from(w) * (u64::from(h).min(GREEN_RING_ROWS) + RING_ROWS);
     (t, 3 * (2 * hh + 2) * u64::from(w))
 }
 
