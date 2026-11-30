@@ -1,3 +1,18 @@
+# SPEC-110 verify sweep: the AUTHORITATIVE measurement of the shipped code.
+# One full run at the defaults from the verify head d5c5750 (the code merged to
+# main by PR 403 as 1b41f8b), 2026-11-30, 535 s sweep wall. Command:
+#   IRRADIANCE_CORPUS_DIR=~/PSeven/experiments/crustimg_redo_plus/images \
+#   just perf-bench --out reports/perf/spec-110-verify.toml
+# It compared against reports/perf/stage-041-baseline.toml and exited 0.
+# The nine target rows: Q2 0.80x / 0.80x / 0.78x, Q3 0.79x / 0.78x / 0.76x,
+# SL3 0.79x / 0.79x / 0.77x (srgb_plane_u16 / srgb_plane_f32 / mix_plane);
+# peaks 1.00x; no other row above 1.02x time or 1.00x peak.
+# Machine state (HANDOFF-222): not quiet. Safari and WebKit held 0.5 to 1 core,
+# 1-minute load 2.8 to 5.4. About one child in five ran 25 to 35 % slow for the
+# whole process, with either binary, and did not reproduce back to back.
+# The build's sweep from 7dc46ec (reports/perf/spec-110.toml, 0.82x to 0.88x)
+# measured code the verify replaced; it was removed at the ship and stays in
+# git history at 6340868.
 # perf-bench results (SPEC-107, DEC-091). Scalars and digests only.
 
 [machine]

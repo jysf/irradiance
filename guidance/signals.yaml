@@ -2164,7 +2164,7 @@ signals:
     status: watch
     disposition_at: stage-close
     first_flagged: 2026-11-28
-    last_touched: 2026-11-29
+    last_touched: 2026-11-30
     raised_by: claude
     notes: |
       Recorded at the SPEC-098 ship. Not yet a calibration fix: the earlier PROJ-006 specs
@@ -2214,6 +2214,36 @@ signals:
       the 12-minute perf sweep, then moved multi-band coverage to new fixtures when the cap
       folded the small planes to one band. Debugging a perf miss is message-heavy in the way
       SPEC-107's note describes. Not the several-fold kind; stays at N=2.
+      ══ SPEC-110 SHIP, 2026-11-30: an undershoot of about 1.5x, inside the falsifier. ══
+      Estimate 60M as a four-cycle sum (design 24M, build 18M, verify 14M, ship 4M), already
+      raised from the S-size guess after SPEC-109's 1.42x; actual 92.9M (63.99 USD) (re-summed
+      from the four transcripts), 1.55 times. Every cycle ran over its guess:
+      design 26.5M against 24M, build 31.8M against 18M, verify 29.3M against 14M. Both overruns
+      were perf work, not corpus probing: the build re-ran the mix_plane rows against main
+      back to back when they sat at 0.87x to 0.88x of a 0.88x ceiling, and the verify ran
+      seven to twelve repeats a row, profiled the gap to the saturating tap index, tried four
+      exact index forms, and re-ran the full sweep. A spec whose acceptance is a thin time
+      ceiling should price repeated perf runs in build and verify (see
+      single-perf-sweep-cannot-judge-a-thin-time-ceiling). Not the several-fold kind; stays at N=2.
+  - id: single-perf-sweep-cannot-judge-a-thin-time-ceiling
+    type: process-debt
+    summary: "A pre-registered time ceiling with a margin under about 2 % cannot be judged from one just perf-bench sweep on this laptop: about one child process in five runs 25 to 35 % slow for its whole life and does not reproduce, and runs outside that mode still spread by a few percent. A single sweep under the ceiling can be luck; acceptance should rest on repeated runs of the target rows, or the harness should flag a slow-mode child."
+    evidence: "N=1, STAGE-041 2026-11-30. SPEC-110's build (HANDOFF-221) passed its 0.88x ceiling in one full sweep with SL3 mix_plane at 2,163 ms against 2,172 (0.4 % margin), Q3 at 0.87x and Q2 at 0.87x. Its verify (HANDOFF-222) re-ran the build head seven to twelve times a row: SL3 mix_plane 2,141 to 2,197 ms, over its ceiling in 5 of 12 runs; Q3 over in 3 of 12; Q2 over in 2 of 7. The same verify saw about one child in five run 25 to 35 % slow as a whole process (Q2 srgb_plane_u16 1,907 to 1,937 ms against 1,496 to 1,507 a minute later, same binary), with either binary, never reproducing back to back, on a machine with Safari holding 0.5 to 1 core at load 2.8 to 5.4. The verify then fixed the cause (V-1, the saturating tap index) and the rows moved to 0.76x to 0.80x, so the ship was not at risk; the build's pass itself was not evidence."
+    bar: "N=2 same-outcome"
+    status: watch
+    disposition_at: stage-close
+    first_flagged: 2026-11-30
+    last_touched: 2026-11-30
+    raised_by: claude
+    notes: |
+      Recorded at the SPEC-110 ship. Two cheap fixes, either enough: (1) a spec whose
+      acceptance is a time ceiling states the margin it needs to be judged from one sweep
+      (say 5 %), and below it the build and verify re-run the target rows at least five times
+      each and report the range, not the best sweep; (2) perf-bench flags a child whose runs
+      are all far above the row's other evidence (its baseline ratio jumps against its
+      neighbours', or its five runs are tightly clustered 25 % above a re-run) and re-runs
+      it. Candidate line (2) is on STAGE-041's backlog. Not a code defect: the output gate
+      (digests) is unaffected by timing noise.
   - id: parallel-pr-changelog-entries-land-under-the-promoted-version
     type: process-debt
     summary: "A PR that adds CHANGELOG entries under [Unreleased] and merges after a release prep (which renamed [Unreleased] to the version and opened a fresh one) merges cleanly, but its entries land under the released version's heading, and anything else merged before the tag would be in the release."

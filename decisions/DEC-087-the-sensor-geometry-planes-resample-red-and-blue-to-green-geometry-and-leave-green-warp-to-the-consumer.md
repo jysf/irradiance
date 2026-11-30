@@ -105,6 +105,47 @@ tags:
    any tiling still gives the plane. (The rows a finished row reads are exactly `2H + 1`,
    so the ring holds one spare row; harmless and unchanged, SPEC-099/FU-9.) All three stores (`u16`, unclamped `f32`, mono) are
    unchanged and read the corrected triple.
+   *Amended by `SPEC-110` (the ship, 2026-11-30; design PR 401, build PR 402, verify PR
+   403):* `CaDelay::finish` computes item 3 with less repeated work and **the same
+   operations on the same operands in the same order**, so every value, and every byte of
+   every entry, is unchanged. Only where and how often a value is computed moves:
+   - **Per row**, once (`ChromaticShift::row`): whether the row is in the `ActiveArea`,
+     `fyc = fy − cy`, `dy = fyc / m` and `dy·dy`, which item 3 evaluated per pixel.
+   - **Per column**, `fxc = fx − cx` and `dx·dx` with `dx = fxc / m`, from a table
+     `ChromaticShift::column_table` fills once per call with exactly those expressions
+     (`ActiveArea` width × 16 bytes, 152.6 KB on the Q3). Only the two sensor-geometry users
+     (`srgb_linear_plane_shifted` and the rows form) allocate and lend it; the developed
+     mix and the warped colour band lend none and compute the same expressions per pixel,
+     so their allocations, `scratch_len` and ring sizes are unchanged.
+   - **σ shared by red and blue.** Per pixel `σ = dx·dx + dy·dy` (the column term on the
+     left), `u`, `j` and `frac` are computed once; then red and blue, in that order, each
+     take `k = t0 + (t1 − t0)·frac`, `sx = cx + k·fxc`, `sy = cy + k·fyc`, the taps, the
+     four reads and the blend.
+   - **Ring rows by window offset.** With `lo = y − H` (saturating) and `lo mod R` taken
+     once per row, plane row `lo + k` for `k ≤ 2H` is ring row `lo mod R + k`, less `R` if
+     that reaches `R` (`RingWindow`); any other row takes `r mod R` in a `#[cold]` function.
+     Every read lands on the ring row the old `slot` named; the division leaves the common
+     path.
+   - **One bilinear kernel, split.** `DEC-024`'s `bilinear_sample_with` is now
+     `bilinear_taps` (the clamp, floors, edges and weights) then four reads then
+     `bilinear_blend` (the three lerps, `+ 0.5`, the floor, the clamp), the same statements
+     in the same order. The warp keeps calling `bilinear_sample_with`; the CA step calls
+     the two halves with its ring reads between, so the warp and the CA step still share
+     one kernel. The per-pixel helpers are `#[inline(always)]` functions, not closures.
+   - **The tap index without saturation (the verify's V-1).** Once per row, `finish`
+     checks that every ring-row position it can hand out is below `2^63` (`R > 0` and
+     `R·stride ≤ 2^63 − 1`, `RingRows::handles_fit`). When it holds, the `RingTaps` reader
+     computes each tap's index `row + 3·x + c` in `u64` with no saturating arithmetic,
+     which is exact for `c ≤ 2`; otherwise `finish` falls back to the saturating
+     `RingRows` reader. Both read the same sample at every tap (`0` past the ring). The
+     saturating chain cost the mixed plane about a tenth of its time.
+   Nothing else in this item changes: the `2H + 2` ring rows, `H`, `push`, `flush`,
+   `keep`, the order pixels arrive and leave, the errors, `DEVELOP_VERSION` `"8"` and
+   `MONO_MIX_VERSION` `"1"`. Measured at the verify head (`reports/perf/spec-110-verify.toml`,
+   `just perf-bench`, M4 Pro, best of 5, exit 0 against the baseline): the Q2, Q3 and SL3
+   `srgb_plane_u16`, `srgb_plane_f32` and `mix_plane` rows at 0.76× to 0.80× their baseline
+   time (Q3 1,853, 1,751 and 1,831 ms against 2,352, 2,252 and 2,403), peaks 1.00×. A
+   main-versus-branch sweep of 547 lines over 16 DNGs was identical.
 5. **Refusals and order.** On these entries, after the CFA check and before the colour
    calibration:
    1. `MalformedOpcodeParams { id: 1, .. }` for `N` other than 1 or 3, or for a non-finite
