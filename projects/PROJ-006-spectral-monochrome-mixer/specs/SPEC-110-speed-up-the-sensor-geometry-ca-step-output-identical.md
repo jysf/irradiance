@@ -6,7 +6,7 @@
 task:
   id: SPEC-110
   type: story                      # epic | story | task | bug | chore
-  cycle: build  # frame | design | build | verify | ship
+  cycle: verify  # frame | design | build | verify | ship
   blocked: false
   priority: medium                 # critical | high | medium | low
   complexity: S                    # XS | S | M | L | XL | XXL — the EXPECTED size, set at design
@@ -78,10 +78,20 @@ cost:
       duration_minutes: 38
       recorded_at: 2026-11-30
       notes: "Design in a side session started by the PROJ-006 orchestrator: reading, a sample profile and a scratch-copy prototype of the CA step (no repo source edited), the main-versus-prototype corpus sweep, a full perf-bench of the prototype, a threading probe through the public rows forms, this design, HANDOFF-221 and the build prompt. A FLOOR measured just before the commit over transcript c4a45cdc-ea9d-460c-ae77-19c394b3a5fd.jsonl (109 unique message.ids, all claude-opus-5-5, no subagents): input 219 + cache-creation 272,043 (all 1-hour) + cache-read 23,873,445 + output 100,887, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The PR and CI watch that follow are not counted; the ship re-sums the whole transcript. Counted here, so the STAGE-041 orchestration cost must not count this transcript again."
+    - cycle: build
+      handoff: HANDOFF-221
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 26849135
+      estimated_usd: 18.30
+      duration_minutes: 140
+      recorded_at: 2026-11-30
+      notes: "FLOOR measured live before the PR over transcript 20afa9c5-f83f-407d-af61-38286cdb390f.jsonl (116 unique message.ids, all claude-opus-5-5, no subagents): input 231 + cache-creation 256,074 (all 1-hour) + cache-read 26,493,150 + output 99,680, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The PR and CI watch are not counted; the ship re-sums."
   totals:
-    tokens_total: 0
-    estimated_usd: 0
-    session_count: 0
+    tokens_total: 51095729
+    estimated_usd: 35.48
+    session_count: 2
 ---
 
 # SPEC-110: Speed up the sensor-geometry CA step, output-identical

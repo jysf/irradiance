@@ -55,10 +55,10 @@ handback:
   estimated_usd: 18.30             # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
   duration_minutes: 140
   branch: feat/spec-110-ca-step
-  pr: PR_NUMBER
+  pr: 402
   completed_at: 2026-11-30         # YYYY-MM-DD
   notes: "FLOOR measured live before the PR over transcript 20afa9c5-f83f-407d-af61-38286cdb390f.jsonl (116 unique message.ids, all claude-opus-5-5, no subagents): input 231 + cache-creation 256,074 (all 1-hour) + cache-read 26,493,150 + output 99,680, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The PR and CI watch are not counted; the ship re-sums."  # if unusual; double-quote it — an unquoted " #" starts a YAML comment
-  synced_at: null                  # stamped by `just handback-sync` — do not edit
+  synced_at: 2026-11-30
 ---
 
 # HANDOFF-221: Speed up the sensor-geometry CA step, output-identical
@@ -226,7 +226,7 @@ this — it transcribes it. The reflection questions are part of completion.*
 
 ### Execution notes
 
-- **Branch / PR:** `feat/spec-110-ca-step`, PR PR_NUMBER (https://github.com/jysf/irradiance/pull/PR_NUMBER)
+- **Branch / PR:** `feat/spec-110-ca-step`, PR 402 (https://github.com/jysf/irradiance/pull/402)
 - **Completed at:** 2026-11-30
 - **All acceptance criteria met?** Yes. AC6 to AC8 are met against every pre-registered bound, though the three `mix_plane` rows sit close to theirs (below).
 
