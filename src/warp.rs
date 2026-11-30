@@ -2603,4 +2603,99 @@ mod tests {
             "the halo is capped at the ActiveArea's height"
         );
     }
+
+    /// `SPEC-110` verify: the AC1 comparison on magnitudes and shapes the
+    /// design's list leaves out. A red set whose ratio overflows (`t1 − t0` is
+    /// `∞ − ∞`, so `k` is NaN at most pixels), one at the bottom of the
+    /// subnormals (`k` about `5e-324`, every source at the centre), a negative
+    /// ratio (the source mirrored through the centre and clamped), a tiny
+    /// `kr1` beside `kr0 = 1`, optical centres off the frame and off-centre on
+    /// a full-size Leica `ActiveArea`, one-pixel-wide and one-pixel-high
+    /// `ActiveArea`s 65,535 long, odd sizes, and an `ActiveArea` whose origin
+    /// sits a few pixels below `u32::MAX` (every tap saturates). Each is
+    /// admitted by `ChromaticShift::new` and equal to `value` by bits,
+    /// with the column table and without.
+    #[test]
+    fn verify_ca_fast_path_hostile_magnitudes() {
+        let sets = |red: [f64; 4]| [Some(AC1_GREEN), Some(red), Some(AC1_BLUE)];
+        let near_max = u32::MAX - 8;
+        let q3 = leica_geometries()
+            .into_iter()
+            .find(|g| g.name == "Q3")
+            .expect("Q3");
+        let mut geometries = vec![
+            Geometry::new(
+                "overflowing ratio",
+                (0, 0, 48, 40),
+                (0.5, 0.5),
+                sets([1e308, 1e308, 1e308, 1e308]),
+            ),
+            Geometry::new(
+                "subnormal ratio",
+                (0, 0, 48, 40),
+                (0.3, 0.7),
+                sets([5e-324, 0.0, 0.0, 0.0]),
+            ),
+            Geometry::new(
+                "negative ratio",
+                (2, 1, 45, 37),
+                (0.5, 0.5),
+                sets([-1.0, 0.0, 0.0, 0.0]),
+            ),
+            Geometry::new(
+                "tiny kr1",
+                (0, 0, 48, 40),
+                (0.5, 0.5),
+                [
+                    Some([1.0, 0.0, 0.0, 0.0]),
+                    Some([1.0, 1e-300, 0.0, 0.0]),
+                    Some([1.0, -1e-15, 0.0, 0.0]),
+                ],
+            ),
+            Geometry::new(
+                "centre off the frame",
+                (0, 0, 47, 39),
+                (2.5, -1.5),
+                sets(AC1_RED),
+            ),
+            Geometry::new("1 x 65535", (0, 0, 1, 65_535), (0.5, 0.5), sets(AC1_RED)),
+            Geometry::new("65535 x 1", (0, 0, 65_535, 1), (0.5, 0.5), sets(AC1_RED)),
+            Geometry::new("3 x 7 odd", (1, 2, 3, 7), (0.13, 0.87), sets(AC1_RED)),
+            Geometry::new(
+                "origin near u32::MAX",
+                (near_max, near_max, 5, 6),
+                (0.2, 0.9),
+                sets(AC1_RED),
+            ),
+            Geometry::new(
+                "Q3 off-centre",
+                q3.area,
+                (0.13, 0.87),
+                [q3.green.into(), q3.red, q3.blue],
+            ),
+        ];
+        geometries.push(Geometry::new(
+            "Q3 corner centre",
+            q3.area,
+            (1.0, 0.0),
+            [q3.green.into(), q3.red, q3.blue],
+        ));
+        let mut nan_k = 0usize;
+        let s = geometries[0].shift();
+        for ay in 0..40 {
+            for ax in 0..48 {
+                let row = s.row(ay);
+                let interval = ChromaticShift::interval(s.column(ax), row);
+                if let [Some(t), _] = s.tables() {
+                    nan_k +=
+                        usize::from(ChromaticShift::ratio_at(t, interval.0, interval.1).is_nan());
+                }
+            }
+        }
+        assert!(nan_k > 0, "the overflowing set makes some k NaN");
+        for g in &geometries {
+            let n = assert_fast_path_equals_value(g);
+            assert!(n > 0, "{}", g.name);
+        }
+    }
 }

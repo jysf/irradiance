@@ -2595,7 +2595,30 @@ impl<'a> CaDelay<'a> {
             window,
             stride,
         };
-        let own = window.ring_row(row).saturating_mul(stride);
+        // The verify's index form (`SPEC-110`): when every row handle is
+        // provably below 2^63 the tap index needs no saturating arithmetic
+        // ([`RingTaps`]); otherwise today's saturating reader. Both read the
+        // same sample at every tap.
+        if reader.handles_fit() {
+            self.finish_row(row, y, window, &RingTaps(reader), out);
+        } else {
+            self.finish_row(row, y, window, &reader, out);
+        }
+    }
+
+    /// [`CaDelay::finish`]'s pixel loop over the ring through `reader`.
+    #[inline(always)]
+    fn finish_row<S: CaSamples>(
+        &self,
+        row: usize,
+        y: u32,
+        window: RingWindow,
+        reader: &S,
+        out: &mut impl FnMut(usize, [u16; 3]),
+    ) {
+        let own = window
+            .ring_row(row)
+            .saturating_mul(self.width.saturating_mul(3));
         let (cells, _) = self.ring.get(own..).unwrap_or_default().as_chunks::<3>();
         let ca = self.shift.row(y);
         let base = row.saturating_mul(self.width);
@@ -2603,7 +2626,7 @@ impl<'a> CaDelay<'a> {
             let mut rgb = cell;
             if ca.inside {
                 if let Some(ax) = self.shift.active_column(xu) {
-                    rgb = self.shift.resample(&reader, self.columns, ca, ax, rgb);
+                    rgb = self.shift.resample(reader, self.columns, ca, ax, rgb);
                 }
             }
             out(base.saturating_add(x), rgb);
@@ -2632,6 +2655,59 @@ impl CaSamples for RingRows<'_> {
         let x = usize::try_from(x).unwrap_or(usize::MAX);
         let i = row.saturating_add(x.saturating_mul(3)).saturating_add(c);
         self.ring.get(i).copied().unwrap_or(0)
+    }
+}
+
+impl RingRows<'_> {
+    /// Whether every handle [`RingRows::row`] can return is below `2^63`:
+    /// `R > 0` makes every ring row `< R` ([`RingWindow::ring_row`]), so a
+    /// handle is at most `(R − 1)·stride`, below `R·stride ≤ 2^63 − 1`. Any
+    /// ring that exists passes (a slice holds at most `isize::MAX` bytes);
+    /// the check keeps the claim local.
+    fn handles_fit(&self) -> bool {
+        self.window.rows > 0
+            && self
+                .window
+                .rows
+                .checked_mul(self.stride)
+                .is_some_and(|n| n <= usize::MAX >> 1)
+    }
+}
+
+/// [`RingRows`] whose handles fit ([`RingRows::handles_fit`]; it reads only
+/// handles its own [`RingRows::row`] returned), reading a tap
+/// without saturating arithmetic (`SPEC-110` verify): the same sample as
+/// [`RingRows::sample`] at every input. The saturating chain cost the mixed
+/// plane about a tenth of its time (Q3 `mix_plane` 2,090 against 1,820 ms).
+struct RingTaps<'r>(RingRows<'r>);
+
+impl CaSamples for RingTaps<'_> {
+    #[inline(always)]
+    fn row(&self, r: u32) -> usize {
+        self.0.row(r)
+    }
+
+    /// `handle + 3·x + c` in `u64`, exact: the handle is below `2^63` and
+    /// `3·x` below `2^34`, so the sum cannot wrap for `c ≤ 2` (the planes
+    /// the resample reads; any other `c` takes [`RingRows::sample`]). A sum
+    /// past `usize` (a 32-bit target) is past the ring and reads `0`, as the
+    /// saturated index did.
+    #[inline(always)]
+    fn sample(&self, row: usize, x: u32, c: usize) -> u16 {
+        if c > 2 {
+            return self.0.sample(row, x, c);
+        }
+        let (Ok(row), Ok(c)) = (u64::try_from(row), u64::try_from(c)) else {
+            return self.0.sample(row, x, c);
+        };
+        let i = row
+            .wrapping_add(u64::from(x).wrapping_mul(3))
+            .wrapping_add(c);
+        usize::try_from(i)
+            .ok()
+            .and_then(|i| self.0.ring.get(i))
+            .copied()
+            .unwrap_or(0)
     }
 }
 
@@ -7136,5 +7212,75 @@ mod tests {
             assert_eq!(window.ring_row(r), r % usize::MAX, "saturated, r {r}");
         }
         assert_eq!(ring_row_cold(7, 0), usize::MAX, "R = 0 reads past any ring");
+    }
+
+    /// `SPEC-110` verify: when [`RingRows::handles_fit`] holds, every handle
+    /// [`RingRows::row`] returns is at most `(R − 1)·stride`, and at every
+    /// handle up to `2^63 − 1` (past the ring included), every column up to
+    /// `u32::MAX` and every plane (past 2 included) [`RingTaps`] reads the
+    /// sample [`RingRows`] reads. `handles_fit` fails for `R = 0` and for a
+    /// stride whose rows could not be addressed.
+    #[test]
+    fn verify_ring_taps_read_what_ring_rows_reads() {
+        let (rows, width) = (4usize, 5usize);
+        let stride = width * 3;
+        let ring: Vec<u16> = (0..rows * stride).map(|i| i as u16 * 7 + 1).collect();
+        let reader = RingRows {
+            ring: &ring,
+            window: RingWindow::new(3, 1, rows),
+            stride,
+        };
+        assert!(reader.handles_fit());
+        let len = ring.len();
+        let handles = [
+            0,
+            1,
+            stride,
+            len - stride,
+            len - 1,
+            len,
+            len + 1,
+            usize::MAX >> 1,
+        ];
+        let columns = [
+            0u32,
+            1,
+            4,
+            5,
+            6,
+            1 << 20,
+            u32::MAX / 3,
+            u32::MAX - 1,
+            u32::MAX,
+        ];
+        let planes = [0usize, 1, 2, 3, 1 << 40, usize::MAX];
+        let taps = RingTaps(reader);
+        let mut inside = 0;
+        for &h in &handles {
+            for &x in &columns {
+                for &c in &planes {
+                    let want = taps.0.sample(h, x, c);
+                    assert_eq!(taps.sample(h, x, c), want, "handle {h}, x {x}, c {c}");
+                    inside += usize::from(want != 0);
+                }
+            }
+        }
+        assert!(inside > 0, "some reads land in the ring");
+        for r in (0..64u32).chain([u32::MAX - 1, u32::MAX]) {
+            assert_eq!(taps.row(r), taps.0.row(r), "row {r}");
+            assert!(taps.row(r) <= (rows - 1) * stride, "row {r}");
+        }
+        let empty = RingRows {
+            ring: &ring,
+            window: RingWindow::new(0, 0, 0),
+            stride,
+        };
+        assert!(!empty.handles_fit(), "R = 0");
+        let huge = RingRows {
+            ring: &ring,
+            window: RingWindow::new(0, 1, rows),
+            stride: usize::MAX / 2,
+        };
+        assert!(!huge.handles_fit(), "rows past 2^63");
     }
 }

@@ -1208,3 +1208,39 @@ fn spec_110_offset_active_area_and_window_edge_match_the_reference() {
         );
     }
 }
+
+/// `SPEC-110` verify: an odd-sized `ActiveArea` (45 × 37, origin `(1, 0)`, so
+/// the masked border is on the right, left and bottom but not the top) with
+/// the optical centre far off-centre, and one with the centre on the bottom
+/// right corner, through all six entries and the rows forms at strips of 1,
+/// 3 and 7 rows. The column table is indexed by `ActiveArea` column, the ring
+/// by plane column, and the per-row geometry by `ActiveArea` row: an odd
+/// origin on one axis only separates the three.
+#[test]
+fn verify_spec_110_odd_active_area_off_centre_matches_the_reference() {
+    let src = mosaic();
+    for (cx, cy) in [(0.13, 0.87), (1.0, 1.0)] {
+        let list = warp_list(&[RED, GREEN, BLUE], cx, cy, MANDATORY);
+        let mut sensor = sensor_with(&src, Some(&list), Variant::Plain);
+        sensor.active_area = Some(ActiveArea {
+            top: 0,
+            left: 1,
+            bottom: 37,
+            right: 46,
+        });
+        let rule = Rule {
+            green: GREEN.0,
+            red: Some(RED.0),
+            blue: Some(BLUE.0),
+            cx,
+            cy,
+        };
+        assert_spec_110_case(
+            &sensor,
+            &src,
+            &rule,
+            &format!("odd ActiveArea, centre ({cx}, {cy})"),
+            true,
+        );
+    }
+}
