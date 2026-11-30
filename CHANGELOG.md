@@ -90,6 +90,14 @@ the patch lane files fixes here (`[Unreleased] → Fixed`), and a release spec
 
 ### Changed
 
+- **The warped colour develop no longer holds a full camera buffer or green
+  plane** (SPEC-109, STAGE-041, PROJ-006, DEC-093). With a mandatory first
+  `WarpRectilinear`, `develop_color_into`, `develop_color_f32_into` and their
+  threaded forms band the crop rows and stream each band's camera rows through
+  a ring of their own and a four-row green ring, so peak memory falls to about
+  0.6× on the Leica Q3 (`u16`). The output is unchanged, byte for byte, at every
+  thread count.
+
 - **The threaded colour develop now threads a mandatory warp** (SPEC-108,
   STAGE-041, PROJ-006, DEC-092). `develop_color_into_threaded` and
   `develop_color_f32_into_threaded` with two or more threads no longer fall back

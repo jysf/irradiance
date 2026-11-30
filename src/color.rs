@@ -176,8 +176,9 @@
 //! See `docs/provenance-ledger.md`.
 
 use crate::demosaic::{
-    band_count, check_supported_bayer, develop_color_fused, develop_rows_banded,
-    develop_rows_banded_in, is_supported_bayer, run_row_bands,
+    band_count, band_edge, band_ring_work_len, check_supported_bayer, develop_color_fused,
+    develop_rows_banded, develop_rows_banded_in, develop_rows_banded_ring_in, is_supported_bayer,
+    run_bands, run_row_bands,
 };
 use crate::develop::{
     black_pattern_dims, normalize_range, oriented_dimensions, output_coords_from_crop,
@@ -388,10 +389,11 @@ pub fn to_srgb_linear_into(
 /// the matrix, the `DefaultCrop` and the orientation. So the output equals the
 /// crop and orientation of `to_srgb_linear_into(warp_planes(ca(demosaic_into(
 /// n))))`. It takes no options: `warp_alpha` is 1 and the framing is the
-/// `DefaultCrop`. That path holds an `ActiveArea`-sized camera-RGB buffer
-/// (`3·A` samples) besides the green plane, and its threaded forms band it in
-/// two phases over that buffer (`SPEC-108`, `DEC-092`), every orientation
-/// included, with the same bytes.
+/// `DefaultCrop`. That path holds no `ActiveArea`-sized camera buffer and no
+/// green plane (`SPEC-109`, `DEC-093`): it bands the crop rows, and each band
+/// streams the camera rows its gather reads through a ring of its own and a
+/// four-row green ring, so this entry runs one band and its threaded forms
+/// several, every orientation included, with the same bytes.
 ///
 /// The per-channel level-normalize happens on the **mosaic, before demosaic**:
 /// black-subtract is per CFA colour and does not commute with interpolation, so
@@ -410,7 +412,8 @@ pub fn to_srgb_linear_into(
 ///
 /// The public `src`/`dst` are caller-owned (`DEC-016`); the only `width·height`
 /// scratch is the green plane (`~47 MB` at 23 MP, down from the pre-fuse
-/// `~187 MB`); the rolling normalised-row cache is a few rows, negligible.
+/// `~187 MB`; with a mandatory warp, no green plane but the bands' rings,
+/// `SPEC-109`); the rolling normalised-row cache is a few rows, negligible.
 ///
 /// `OpcodeList1`'s first `FixBadPixelsConstant`, whatever its flags, is applied
 /// on the raw mosaic as each sample is read, before the levels (`SPEC-098`,
@@ -469,13 +472,13 @@ pub fn develop_color_into(sensor: &Sensor, src: &[u16], dst: &mut [u16]) -> Resu
 /// (`SPEC-108`, `DEC-092`), so the threaded entry runs the very same checks in
 /// the very same order on the calling thread. `threads` reaches only
 /// [`develop_color_warped`]; the unwarped body ignores it. Returns the warped
-/// body's band counts ([`develop_color_warped`]), `None` on any other path.
+/// body's report ([`WarpedBands`], `SPEC-109` AC1), `None` on any other path.
 fn develop_color_into_with_threads(
     sensor: &Sensor,
     src: &[u16],
     dst: &mut [u16],
     threads: usize,
-) -> Result<Option<(usize, usize)>, Error> {
+) -> Result<Option<WarpedBands>, Error> {
     check_colour_required_processing(sensor)?;
     let (expected_src, output) = check_color_buffers(sensor, src.len(), dst.len())?;
     // The black pattern and the `GainMap`s resolve before any allocation or
@@ -492,7 +495,6 @@ fn develop_color_into_with_threads(
         return with_normalizer!(sensor, src, levels, gains, fix, |normalize| {
             develop_color_warped(
                 sensor,
-                expected_src,
                 &normalize,
                 &warp,
                 &coefficients,
@@ -535,8 +537,9 @@ fn develop_color_into_with_threads(
 /// commutes with the quantise-then-divide: each kept pixel is quantised, then
 /// divided, then written to its output slot.
 ///
-/// The only internal scratch is the `width·height` green plane; `src`/`dst` are
-/// caller-owned (`DEC-016`).
+/// The only internal scratch is the `width·height` green plane (with a
+/// mandatory warp, the bands' camera-row and green rings instead, `SPEC-109`);
+/// `src`/`dst` are caller-owned (`DEC-016`).
 ///
 /// # Errors
 ///
@@ -579,7 +582,7 @@ fn develop_color_f32_into_with_threads(
     src: &[u16],
     dst: &mut [f32],
     threads: usize,
-) -> Result<Option<(usize, usize)>, Error> {
+) -> Result<Option<WarpedBands>, Error> {
     check_colour_required_processing(sensor)?;
     let (expected_src, output) = check_color_buffers(sensor, src.len(), dst.len())?;
     // As in `develop_color_into`: resolve the black pattern and the
@@ -593,7 +596,6 @@ fn develop_color_f32_into_with_threads(
         return with_normalizer!(sensor, src, levels, gains, fix, |normalize| {
             develop_color_warped(
                 sensor,
-                expected_src,
                 &normalize,
                 &warp,
                 &coefficients,
@@ -1488,6 +1490,8 @@ struct ActiveWindow {
     row_start: usize,
     row_end: usize,
     row_base: Option<usize>,
+    /// The cached row's `ActiveArea` row (`None` outside it).
+    row_y: Option<usize>,
 }
 
 impl ActiveWindow {
@@ -1502,16 +1506,33 @@ impl ActiveWindow {
             row_start: 0,
             row_end: 0,
             row_base: None,
+            row_y: None,
         }
+    }
+
+    /// Plane pixel `pixel`'s `ActiveArea` position `(x, y)`, `None` in the
+    /// masked border (`SPEC-109`, the ring sink's slot).
+    fn position(&mut self, pixel: usize) -> Option<(usize, usize)> {
+        if pixel < self.row_start || pixel >= self.row_end {
+            self.enter_row(pixel);
+        }
+        let active_y = self.row_y?;
+        let active_x = pixel
+            .wrapping_sub(self.row_start)
+            .checked_sub(self.left)
+            .filter(|active_x| *active_x < self.width)?;
+        Some((active_x, active_y))
     }
 
     fn enter_row(&mut self, pixel: usize) {
         let y = pixel.checked_div(self.plane_width).unwrap_or(0);
         self.row_start = y.saturating_mul(self.plane_width);
         self.row_end = self.row_start.saturating_add(self.plane_width);
-        self.row_base = y
+        self.row_y = y
             .checked_sub(self.top)
-            .filter(|active_y| *active_y < self.height)
+            .filter(|active_y| *active_y < self.height);
+        self.row_base = self
+            .row_y
             .and_then(|active_y| active_y.checked_mul(self.width));
     }
 }
@@ -1793,8 +1814,8 @@ struct ColourWarp {
 
 /// Whether the colour develop applies `sensor`'s warp (`DEC-088` item 2): its
 /// first `WarpRectilinear` is mandatory. The threaded forms ask this to route
-/// the sensor to the banded warped body (`SPEC-108`, `DEC-092`) through the
-/// single-thread entry's own checks; a list they cannot read answers `false`,
+/// the sensor to the warped body's band driver (`SPEC-109`, `DEC-093`) through
+/// the single-thread entry's own checks; a list they cannot read answers `false`,
 /// and the unwarped banded path's own checks then refuse it exactly as the
 /// single-thread entry does.
 fn colour_warp_applies(sensor: &Sensor) -> bool {
@@ -1858,284 +1879,587 @@ fn resolve_colour_warp(sensor: &Sensor) -> Result<Option<ColourWarp>, Error> {
 }
 
 /// The warped colour develop's body (`SPEC-100`, `DEC-088` item 2), for one
-/// resolved normalizer; every check has passed. The fused traversal over the
-/// whole plane (green plane as [`develop_color_with`]) emits each camera
-/// triple, through the CA delay ring when the step runs, into an
-/// `ActiveArea`-sized interleaved camera buffer (`3·A` samples; the masked
-/// border dropped). Then, for each output pixel in the crop-and-orientation
-/// order, its `ActiveArea` position, `W`'s source coordinate once and the
-/// bilinear sample of each camera plane ([`crate::warp::warp_sample3`], the
-/// arithmetic of [`crate::warp::apply_warp_into`]; an identity `W` copies),
-/// and `store` (the matrix, the entry's own quantisation). So each pixel is
-/// the matrix of the warped CA-corrected camera triple, DNG's stage order.
+/// resolved normalizer; every check has passed. Each output pixel is the
+/// matrix of the warped CA-corrected camera triple, DNG's stage order: its
+/// `ActiveArea` position (crop origin plus the orientation's crop
+/// coordinates), `W`'s source coordinate once and the bilinear sample of each
+/// camera plane ([`crate::warp::warp_sample3`], the arithmetic of
+/// [`crate::warp::apply_warp_into`]; an identity `W` copies), and `store` (the
+/// matrix, the entry's own quantisation).
 ///
-/// With `threads >= 2` both halves are banded (`SPEC-108`, `DEC-092`):
-/// [`fill_camera_banded`] fills the same buffer over `ActiveArea` row bands,
-/// then, once it has joined, [`gather_warped_banded`] runs the same per-pixel
-/// gather over output row bands reading the buffer read-only. Every sample is
-/// the single-thread one, so the output does not depend on `threads`. Returns
-/// the two band counts, `(min(threads, A_h), min(threads, out_h))`, or `None`
-/// for the single-thread body (`threads <= 1`), which is unchanged.
+/// It holds no `ActiveArea`-sized camera buffer and no `w·h` green plane
+/// (`SPEC-109`, `DEC-093`): the crop rows are split into bands
+/// ([`plan_ring_bands`], every thread count and orientation, `threads <= 1`
+/// one band), `dst` into each band's disjoint row segments
+/// ([`carve_ring_segments`]), and each band runs [`stream_ring_band`] on
+/// [`run_bands`]' queue: one band traversal with the four-row green ring,
+/// through the CA delay when the step runs, into a ring of the camera rows its
+/// gather reads, gathering each tile of crop rows once those rows have
+/// arrived. Every camera row a band develops equals the whole plane's
+/// (`DEC-044`, `DEC-087` item 4) and nothing is reduced across bands, so no
+/// output depends on `threads`, the band edges, the tile height or the ring
+/// heights (`DEC-092`'s argument). Returns the report: the band count, each
+/// band's ring rows and the ring misses (zero whenever the bound is right).
 #[allow(clippy::too_many_arguments)]
 fn develop_color_warped<T, S, N>(
     sensor: &Sensor,
-    expected_src: usize,
     normalize: &N,
     colour_warp: &ColourWarp,
     coefficients: &[[f64; 3]; 3],
     dst: &mut [T],
     store: S,
     threads: usize,
-) -> Result<Option<(usize, usize)>, Error>
+) -> Result<Option<WarpedBands>, Error>
 where
     T: Send,
     S: Fn(&mut [T; 3], &[[f64; 3]; 3], [u16; 3]) + Sync,
     N: Fn(u32, u32) -> u16 + Sync,
 {
     let geometry = resolve_geometry(sensor)?;
+    let warp = &colour_warp.warp;
+    let plan = plan_ring_bands(&geometry, warp, threads);
+    let ring_rows = plan.iter().map(|band| band.ring_rows).collect();
+    let (groups, _remainder) = dst.as_chunks_mut::<3>();
+    let segments = carve_ring_segments(&geometry, &plan, groups)?;
+    let stream = RingStream {
+        sensor,
+        geometry: &geometry,
+        normalize,
+        shift: colour_warp.shift.as_ref(),
+        warp,
+        identity: crate::warp::is_identity(warp),
+        coefficients,
+        store: &store,
+    };
+    let payloads: Vec<_> = plan.iter().zip(segments).collect();
+    let misses = run_bands(payloads, |(band, segments)| {
+        stream_ring_band(&stream, band, segments)
+    })?;
+    Ok(Some(WarpedBands {
+        bands: plan.len(),
+        ring_rows,
+        misses: misses.into_iter().fold(0u64, u64::saturating_add),
+    }))
+}
+
+/// The warped colour develop's report (`SPEC-109` AC1, crate-private): the
+/// bands it ran, each band's ring height in camera rows, and the ring reads
+/// that fell outside a tile's rows (each read `0`, as an out-of-buffer read
+/// did; zero whenever [`crate::warp::read_row_bounds`] holds).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct WarpedBands {
+    pub(crate) bands: usize,
+    pub(crate) ring_rows: Vec<usize>,
+    pub(crate) misses: u64,
+}
+
+/// The tile height `K` of the warped colour develop, in crop rows (`DEC-093`
+/// item 2; the build's choice in `1..=64`, measured in the `SPEC-109`
+/// handback). A band gathers a tile once the camera rows it reads have
+/// arrived, so its ring holds about a tile more than one row's reach.
+const RING_TILE_ROWS: usize = 16;
+
+/// One tile of a band: crop rows `crop.0..crop.1`, and the camera rows its
+/// ring must hold when it is gathered, `keep_lo..=need_hi` (`ActiveArea`
+/// rows): the suffix minimum of the low bounds and the prefix maximum of the
+/// high bounds over the band's tiles, so arrival and eviction are monotone.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct RingTile {
+    pub(crate) crop: (usize, usize),
+    pub(crate) keep_lo: usize,
+    pub(crate) need_hi: usize,
+}
+
+/// One band of the warped colour develop (`DEC-093` item 2): crop rows
+/// `crop.0..crop.1`, its develop window `window.0..=window.1` (`ActiveArea`
+/// rows, its tiles' lowest `keep_lo` to highest `need_hi`), its ring height
+/// `ring_rows` (the largest `need_hi − keep_lo + 1` of its tiles) and its tiles.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct RingBand {
+    pub(crate) crop: (usize, usize),
+    pub(crate) window: (usize, usize),
+    pub(crate) ring_rows: usize,
+    pub(crate) tiles: Vec<RingTile>,
+}
+
+/// Each crop row's `ActiveArea` read rows, inclusive (`DEC-093` item 1):
+/// [`crate::warp::read_row_bounds`] over the crop's columns, or the row and
+/// its neighbours for an identity `W` (which copies row `a`).
+fn ring_row_bounds(geometry: &Geometry, warp: &crate::opcode::WarpRect) -> Vec<(usize, usize)> {
+    let to_usize = |v: u32| usize::try_from(v).unwrap_or(usize::MAX);
     let (aw, ah) = (geometry.active_width, geometry.active_height);
-    let samples = u64::from(aw)
-        .checked_mul(u64::from(ah))
-        .and_then(|v| v.checked_mul(3))
-        .and_then(|v| usize::try_from(v).ok())
+    let cols = (
+        geometry.crop_origin_x,
+        geometry
+            .crop_origin_x
+            .saturating_add(geometry.crop_width.saturating_sub(1)),
+    );
+    let identity = crate::warp::is_identity(warp);
+    let last = ah.saturating_sub(1);
+    (0..geometry.crop_height)
+        .map(|c| {
+            let a = geometry.crop_origin_y.saturating_add(c);
+            let (lo, hi) = if identity {
+                (
+                    a.saturating_sub(1),
+                    core::cmp::min(a.saturating_add(1), last),
+                )
+            } else {
+                crate::warp::read_row_bounds(warp, aw, ah, cols, a)
+            };
+            (to_usize(lo), to_usize(hi))
+        })
+        .collect()
+}
+
+/// The warped colour develop's band plan for `threads` (`DEC-093` item 2):
+/// `band_count(crop_h, threads)` bands of crop rows at `band_edge`'s edges,
+/// each with its tiles of [`RING_TILE_ROWS`], window and ring height. The
+/// **hostile cap**: while there is more than one band and the rings' rows sum
+/// past the `ActiveArea` height, halve the bands (`⌈n / 2⌉`) and re-plan, so
+/// the rings together never hold more camera rows than a full buffer would.
+/// One band always fits. Deterministic and, like every band choice,
+/// output-invariant. Empty for a crop with no rows.
+pub(crate) fn plan_ring_bands(
+    geometry: &Geometry,
+    warp: &crate::opcode::WarpRect,
+    threads: usize,
+) -> Vec<RingBand> {
+    let to_usize = |v: u32| usize::try_from(v).unwrap_or(usize::MAX);
+    let crop_h = to_usize(geometry.crop_height);
+    if crop_h == 0 {
+        return Vec::new();
+    }
+    let bounds = ring_row_bounds(geometry, warp);
+    let active_h = to_usize(geometry.active_height);
+    let mut n = band_count(crop_h, threads);
+    loop {
+        let plan: Vec<RingBand> = (0..n)
+            .map(|i| {
+                let c0 = band_edge(crop_h, n, i);
+                let c1 = band_edge(crop_h, n, i.saturating_add(1));
+                plan_ring_band(&bounds, (c0, c1))
+            })
+            .collect();
+        let rows = plan
+            .iter()
+            .fold(0usize, |sum, band| sum.saturating_add(band.ring_rows));
+        if n <= 1 || rows <= active_h {
+            return plan;
+        }
+        n = n.div_ceil(2);
+    }
+}
+
+/// One band's tiles, window and ring height over crop rows `c0..c1`.
+fn plan_ring_band(bounds: &[(usize, usize)], (c0, c1): (usize, usize)) -> RingBand {
+    let mut tiles: Vec<RingTile> = (c0..c1)
+        .step_by(RING_TILE_ROWS)
+        .map(|t0| {
+            let t1 = core::cmp::min(t0.saturating_add(RING_TILE_ROWS), c1);
+            let rows = bounds.get(t0..t1).unwrap_or(&[]);
+            let lo = rows.iter().map(|b| b.0).min().unwrap_or(0);
+            let hi = rows.iter().map(|b| b.1).max().unwrap_or(0);
+            RingTile {
+                crop: (t0, t1),
+                keep_lo: lo,
+                need_hi: hi,
+            }
+        })
+        .collect();
+    // Prefix maximum of the high bounds, suffix minimum of the low bounds.
+    let mut need = 0usize;
+    for tile in &mut tiles {
+        need = need.max(tile.need_hi);
+        tile.need_hi = need;
+    }
+    let mut keep = usize::MAX;
+    for tile in tiles.iter_mut().rev() {
+        keep = keep.min(tile.keep_lo);
+        tile.keep_lo = keep;
+    }
+    let ring_rows = tiles
+        .iter()
+        .map(|t| t.need_hi.saturating_sub(t.keep_lo).saturating_add(1))
+        .max()
+        .unwrap_or(0);
+    let window = (
+        tiles.first().map_or(0, |t| t.keep_lo),
+        tiles.last().map_or(0, |t| t.need_hi),
+    );
+    RingBand {
+        crop: (c0, c1),
+        window,
+        ring_rows,
+        tiles,
+    }
+}
+
+/// One band's share of `dst` (`DEC-093` item 3): its output pixels as
+/// disjoint row segments. Output pixel `(out_x, out_y)` is segment
+/// `out_y − row0`, item `out_x − col0`.
+struct RingSegments<'a, T> {
+    rows: Vec<&'a mut [[T; 3]]>,
+    row0: usize,
+    col0: usize,
+}
+
+/// Carve `groups` (the whole output, `out_w·out_h` sample groups) into each
+/// band's [`RingSegments`] (`DEC-093` item 3), on the calling thread, with
+/// `split_at_mut_checked`. Orientations 1 to 4: a band's output rows, crop
+/// rows `c0..c1` (or `ch − c1..ch − c0` for 3 and 4), each a whole row. 5 to
+/// 8: one column segment of every output row, output columns `c0..c1` for 5
+/// and 8 (`ch − c1..ch − c0` for 6 and 7), the inverse of
+/// [`output_coords_from_crop`]. The bands' segments are disjoint and cover
+/// `groups`.
+fn carve_ring_segments<'a, T>(
+    geometry: &Geometry,
+    plan: &[RingBand],
+    groups: &'a mut [[T; 3]],
+) -> Result<Vec<RingSegments<'a, T>>, Error> {
+    let to_usize = |v: u32| usize::try_from(v).unwrap_or(usize::MAX);
+    let (out_width, _) = oriented_dimensions(
+        geometry.orientation,
+        geometry.crop_width,
+        geometry.crop_height,
+    );
+    let out_w = to_usize(out_width);
+    let crop_h = to_usize(geometry.crop_height);
+    let short = |remaining: usize| Error::RgbBufferWrongLength {
+        expected: u64::MAX,
+        actual: remaining,
+    };
+    let flipped = matches!(geometry.orientation, 3 | 4 | 6 | 7);
+    // The output-order position (rows for 1 to 4, columns for 5 to 8) of each
+    // band, and the bands in that order.
+    let start = |band: &RingBand| {
+        if flipped {
+            crop_h.saturating_sub(band.crop.1)
+        } else {
+            band.crop.0
+        }
+    };
+    let mut order: Vec<usize> = (0..plan.len()).collect();
+    if flipped {
+        order.reverse();
+    }
+    let mut carved: Vec<RingSegments<'a, T>> = plan
+        .iter()
+        .map(|band| {
+            let transposed = (5..=8).contains(&geometry.orientation);
+            RingSegments {
+                rows: Vec::new(),
+                row0: if transposed { 0 } else { start(band) },
+                col0: if transposed { start(band) } else { 0 },
+            }
+        })
+        .collect();
+    if (5..=8).contains(&geometry.orientation) {
+        for row in groups.chunks_mut(out_w.max(1)) {
+            let mut rest = row;
+            for &i in &order {
+                let (Some(band), Some(segments)) = (plan.get(i), carved.get_mut(i)) else {
+                    return Err(short(0));
+                };
+                let len = band.crop.1.saturating_sub(band.crop.0);
+                let remaining = rest.len();
+                let (piece, tail) = rest
+                    .split_at_mut_checked(len)
+                    .ok_or_else(|| short(remaining))?;
+                segments.rows.push(piece);
+                rest = tail;
+            }
+        }
+    } else {
+        let mut rest = groups;
+        for &i in &order {
+            let (Some(band), Some(segments)) = (plan.get(i), carved.get_mut(i)) else {
+                return Err(short(0));
+            };
+            let len = band
+                .crop
+                .1
+                .saturating_sub(band.crop.0)
+                .saturating_mul(out_w);
+            let remaining = rest.len();
+            let (piece, tail) = rest
+                .split_at_mut_checked(len)
+                .ok_or_else(|| short(remaining))?;
+            segments.rows.extend(piece.chunks_mut(out_w.max(1)));
+            rest = tail;
+        }
+    }
+    Ok(carved)
+}
+
+/// What every band of one warped colour develop shares, read-only.
+struct RingStream<'a, S, N> {
+    sensor: &'a Sensor,
+    geometry: &'a Geometry,
+    normalize: &'a N,
+    shift: Option<&'a ChromaticShift>,
+    warp: &'a crate::opcode::WarpRect,
+    identity: bool,
+    coefficients: &'a [[f64; 3]; 3],
+    store: &'a S,
+}
+
+/// Stream one band (`DEC-093` item 4): allocate its camera ring
+/// (`3·A_w·R_b` samples), the slot table of its window (each `ActiveArea` row
+/// to its ring offset, no per-sample division), its band traversal's work
+/// (`RING` rows and the four-row green ring) and, with the CA step, its
+/// [`CaDelay`] ring; run one band traversal over its window (plus the CA halo
+/// `H`, clamped to the plane) through the delay that keeps the window's rows,
+/// writing each `ActiveArea` pixel into its ring slot; when a row completes,
+/// gather every pending tile whose rows have all arrived; flush the delay and
+/// gather any tile left. Returns the ring misses.
+fn stream_ring_band<T, S, N>(
+    stream: &RingStream<'_, S, N>,
+    band: &RingBand,
+    segments: RingSegments<'_, T>,
+) -> Result<u64, Error>
+where
+    S: Fn(&mut [T; 3], &[[f64; 3]; 3], [u16; 3]),
+    N: Fn(u32, u32) -> u16,
+{
+    let to_usize = |v: u32| usize::try_from(v).unwrap_or(usize::MAX);
+    let sensor = stream.sensor;
+    let geometry = stream.geometry;
+    let active_width = to_usize(geometry.active_width);
+    let row_len = active_width.saturating_mul(3);
+    let ring_len = band
+        .ring_rows
+        .checked_mul(row_len)
         .ok_or(Error::RgbBufferWrongLength {
             expected: u64::MAX,
-            actual: dst.len(),
+            actual: 0,
         })?;
-    let mut camera = vec![0u16; samples];
-    let (out_width, out_height) = crate::develop::oriented_dimensions(
-        geometry.orientation,
-        geometry.crop_width,
-        geometry.crop_height,
-    );
-    let warp = &colour_warp.warp;
-    if threads >= 2 {
-        let to_usize = |v: u32| usize::try_from(v).unwrap_or(usize::MAX);
-        let bands = (
-            band_count(to_usize(ah), threads),
-            band_count(to_usize(out_height), threads),
-        );
-        fill_camera_banded(
-            sensor,
-            &geometry,
-            normalize,
-            colour_warp.shift.as_ref(),
-            &mut camera,
-            threads,
-        )?;
-        gather_warped_banded(&geometry, &camera, warp, coefficients, dst, &store, threads)?;
-        return Ok(Some(bands));
-    }
-    {
-        // The green plane lives only while the traversal runs.
-        let mut green = vec![0u16; expected_src];
-        let mut slots = ActiveWindow::new(sensor.width, &geometry);
-        let mut put = |pixel: usize, rgb: [u16; 3]| {
-            let Some(at) = slots.slot_of(pixel).and_then(|i| i.checked_mul(3)) else {
-                return;
-            };
-            if let Some(cell) = at.checked_add(3).and_then(|end| camera.get_mut(at..end)) {
-                cell.copy_from_slice(&rgb);
-            }
-        };
-        match &colour_warp.shift {
-            None => develop_color_fused(sensor, &mut green, normalize, || {
-                Ok(|pixel: usize, r: u16, g: u16, b: u16| put(pixel, [r, g, b]))
-            })?,
-            Some(shift) => {
-                let height = usize::try_from(sensor.height).unwrap_or(0);
-                let mut ring = vec![0u16; ca_ring_len(shift.halo(), sensor.width)];
-                let mut delay = CaDelay::new(shift, sensor.width, 0..height, &mut ring);
-                {
-                    let delay = &mut delay;
-                    let put = &mut put;
-                    develop_color_fused(sensor, &mut green, normalize, move || {
-                        Ok(move |pixel: usize, r: u16, g: u16, b: u16| {
-                            delay.push(pixel, [r, g, b], put);
-                        })
-                    })?;
-                }
-                delay.flush(&mut put);
-            }
-        }
-    }
-
-    let identity = crate::warp::is_identity(warp);
-    let aw_usize = usize::try_from(aw).unwrap_or(0);
-    let read = |x: u32, y: u32, c: usize| -> u16 {
-        let index = usize::try_from(y)
-            .ok()
-            .and_then(|y| y.checked_mul(aw_usize))
-            .and_then(|v| v.checked_add(usize::try_from(x).ok()?))
-            .and_then(|v| v.checked_mul(3))
-            .and_then(|v| v.checked_add(c));
-        index.and_then(|i| camera.get(i)).copied().unwrap_or(0)
+    let (lo, hi) = band.window;
+    let slots: Vec<usize> = (0..hi.saturating_sub(lo).saturating_add(1))
+        .map(|i| {
+            i.checked_rem(band.ring_rows)
+                .unwrap_or(0)
+                .saturating_mul(row_len)
+        })
+        .collect();
+    let mut sink = RingSink {
+        stream,
+        band,
+        ring: vec![0u16; ring_len],
+        slots,
+        segments,
+        window: ActiveWindow::new(sensor.width, geometry),
+        arrived: None,
+        next_tile: 0,
+        tile_rows: Vec::with_capacity(band.ring_rows),
+        misses: core::cell::Cell::new(0),
+        result: Ok(()),
     };
-    let (groups, _remainder) = dst.as_chunks_mut::<3>();
-    let mut result = Ok(());
-    crate::develop::for_each_cropped_active_pixel(&geometry, out_width, out_height, |out, x, y| {
-        let triple = if identity {
-            [read(x, y, 0), read(x, y, 1), read(x, y, 2)]
-        } else {
-            match crate::warp::warp_sample3(warp, aw, ah, x, y, read) {
-                Ok(triple) => triple,
-                Err(e) => {
-                    result = Err(e);
-                    return;
-                }
-            }
-        };
-        if let Some(group) = groups.get_mut(out) {
-            store(group, coefficients, triple);
-        }
-    });
-    result.map(|()| None)
-}
-
-/// Phase 1 of the threaded warped colour develop (`SPEC-108`, `DEC-092` item
-/// 1): fill the `ActiveArea`-sized interleaved camera buffer over
-/// `min(threads, A_h)` disjoint bands of whole `ActiveArea` rows. Band
-/// `a0..a1` is sensor rows `top + a0..top + a1`, developed through
-/// [`develop_rows_banded`] (whose pixels equal the whole plane's, `DEC-044`);
-/// with the CA step it develops `H` more rows each side, clamped to the plane,
-/// through its own [`CaDelay`] that keeps only the band's rows, the rows form
-/// of [`srgb_linear_plane_rows_shifted`] (`DEC-087` item 4). Each pixel is
-/// written at its `ActiveArea` slot less the band's first, in the band's own
-/// slice. So the buffer equals the single-thread body's, sample for sample.
-fn fill_camera_banded<N>(
-    sensor: &Sensor,
-    geometry: &Geometry,
-    normalize: &N,
-    shift: Option<&ChromaticShift>,
-    camera: &mut [u16],
-    threads: usize,
-) -> Result<(), Error>
-where
-    N: Fn(u32, u32) -> u16 + Sync,
-{
-    let to_usize = |v: u32| usize::try_from(v).unwrap_or(usize::MAX);
     let top = to_usize(geometry.active_top);
-    let active_width = to_usize(geometry.active_width);
     let height = to_usize(sensor.height);
-    let row_len = active_width.saturating_mul(3);
-    let rows = to_usize(geometry.active_height);
-    run_row_bands(camera, row_len, rows, threads, |a0, a1, band| {
-        let (s0, s1) = (top.saturating_add(a0), top.saturating_add(a1));
-        // The band's first pixel, as an `ActiveArea` index: `band` starts there.
-        let first = a0.saturating_mul(active_width);
-        let mut slots = ActiveWindow::new(sensor.width, geometry);
-        let mut put = |pixel: usize, rgb: [u16; 3]| {
-            let Some(at) = slots
-                .slot_of(pixel)
-                .and_then(|i| i.checked_sub(first))
-                .and_then(|i| i.checked_mul(3))
-            else {
-                return;
-            };
-            if let Some(cell) = at.checked_add(3).and_then(|end| band.get_mut(at..end)) {
-                cell.copy_from_slice(&rgb);
-            }
-        };
-        match shift {
-            None => develop_rows_banded(sensor, (s0, s1), normalize, |pixel, r, g, b| {
-                put(pixel, [r, g, b]);
-            }),
-            Some(shift) => {
-                let halo = shift.halo();
-                let developed = (
-                    s0.saturating_sub(halo),
-                    core::cmp::min(s1.saturating_add(halo), height),
-                );
-                let mut ring = vec![0u16; ca_ring_len(halo, sensor.width)];
-                let mut delay = CaDelay::new(shift, sensor.width, s0..s1, &mut ring);
-                develop_rows_banded(sensor, developed, normalize, |pixel, r, g, b| {
-                    delay.push(pixel, [r, g, b], &mut put);
-                })?;
-                delay.flush(&mut put);
-                Ok(())
-            }
+    let (s0, s1) = (
+        top.saturating_add(lo),
+        top.saturating_add(hi).saturating_add(1),
+    );
+    let mut work = vec![0u16; band_ring_work_len(to_usize(sensor.width))];
+    let normalize = stream.normalize;
+    match stream.shift {
+        None => {
+            develop_rows_banded_ring_in(sensor, (s0, s1), normalize, &mut work, |p, r, g, b| {
+                sink.put(p, [r, g, b]);
+            })?
         }
-    })
+        Some(shift) => {
+            let halo = shift.halo();
+            let developed = (
+                s0.saturating_sub(halo),
+                core::cmp::min(s1.saturating_add(halo), height),
+            );
+            let mut ca_ring = vec![0u16; ca_ring_len(halo, sensor.width)];
+            let mut delay = CaDelay::new(shift, sensor.width, s0..s1, &mut ca_ring);
+            let mut put = |pixel: usize, rgb: [u16; 3]| sink.put(pixel, rgb);
+            develop_rows_banded_ring_in(sensor, developed, normalize, &mut work, |p, r, g, b| {
+                delay.push(p, [r, g, b], &mut put);
+            })?;
+            delay.flush(&mut put);
+        }
+    }
+    // Every row of the window has arrived; only a degenerate plane leaves a
+    // tile here.
+    while sink.next_tile < band.tiles.len() && sink.result.is_ok() {
+        sink.gather_next();
+    }
+    sink.result.map(|()| sink.misses.get())
 }
 
-/// Phase 2 of the threaded warped colour develop (`SPEC-108`, `DEC-092` item
-/// 2): after phase 1 has joined, the gather over `min(threads, out_h)`
-/// disjoint bands of whole output rows, each visited in
-/// [`crate::develop::for_each_cropped_active_pixel_in_rows`]' tiles (so
-/// orientations 5 to 8 keep the single-thread walk's cache behaviour), reading
-/// the camera buffer read-only. Each pixel is computed exactly as
-/// [`develop_color_warped`]'s single-thread gather computes it: its
-/// `ActiveArea` position, the identity copy or [`crate::warp::warp_sample3`],
-/// and `store`, into the band's own slice of `dst`.
-fn gather_warped_banded<T, S>(
-    geometry: &Geometry,
-    camera: &[u16],
-    warp: &crate::opcode::WarpRect,
-    coefficients: &[[f64; 3]; 3],
-    dst: &mut [T],
-    store: &S,
-    threads: usize,
-) -> Result<(), Error>
+/// A band's ring sink and its gather state (`DEC-093` items 4 and 5).
+struct RingSink<'a, 'b, T, S, N> {
+    stream: &'a RingStream<'a, S, N>,
+    band: &'a RingBand,
+    ring: Vec<u16>,
+    slots: Vec<usize>,
+    segments: RingSegments<'b, T>,
+    window: ActiveWindow,
+    /// The last `ActiveArea` row whose every pixel is in the ring.
+    arrived: Option<usize>,
+    next_tile: usize,
+    /// The ring offsets of the rows the tile being gathered may read.
+    tile_rows: Vec<usize>,
+    misses: core::cell::Cell<u64>,
+    result: Result<(), Error>,
+}
+
+impl<T, S, N> RingSink<'_, '_, T, S, N>
 where
-    T: Send,
-    S: Fn(&mut [T; 3], &[[f64; 3]; 3], [u16; 3]) + Sync,
+    S: Fn(&mut [T; 3], &[[f64; 3]; 3], [u16; 3]),
 {
-    let (aw, ah) = (geometry.active_width, geometry.active_height);
-    let (out_width, out_height) = crate::develop::oriented_dimensions(
-        geometry.orientation,
-        geometry.crop_width,
-        geometry.crop_height,
-    );
-    let identity = crate::warp::is_identity(warp);
-    let aw_usize = usize::try_from(aw).unwrap_or(0);
-    let read = |x: u32, y: u32, c: usize| -> u16 {
-        let index = usize::try_from(y)
-            .ok()
-            .and_then(|y| y.checked_mul(aw_usize))
-            .and_then(|v| v.checked_add(usize::try_from(x).ok()?))
-            .and_then(|v| v.checked_mul(3))
-            .and_then(|v| v.checked_add(c));
-        index.and_then(|i| camera.get(i)).copied().unwrap_or(0)
-    };
-    let to_usize = |v: u32| usize::try_from(v).unwrap_or(usize::MAX);
-    let row_len = to_usize(out_width);
-    let (groups, _remainder) = dst.as_chunks_mut::<3>();
-    run_row_bands(
-        groups,
-        row_len,
-        to_usize(out_height),
-        threads,
-        |oy0, oy1, band| {
-            let (Ok(start), Ok(end)) = (u32::try_from(oy0), u32::try_from(oy1)) else {
-                return Ok(());
+    /// Take plane pixel `pixel`'s camera triple into its ring slot; when it
+    /// completes its `ActiveArea` row, gather every tile whose rows are in.
+    fn put(&mut self, pixel: usize, rgb: [u16; 3]) {
+        let Some((ax, ay)) = self.window.position(pixel) else {
+            return;
+        };
+        let (lo, hi) = self.band.window;
+        if ay < lo || ay > hi {
+            return;
+        }
+        let at = ay
+            .checked_sub(lo)
+            .and_then(|i| self.slots.get(i))
+            .and_then(|base| base.checked_add(ax.checked_mul(3)?));
+        if let Some(cell) = at.and_then(|at| self.ring.get_mut(at..at.checked_add(3)?)) {
+            cell.copy_from_slice(&rgb);
+        }
+        if ax.saturating_add(1) == self.window.width {
+            self.arrived = Some(ay);
+            while self.result.is_ok()
+                && self
+                    .band
+                    .tiles
+                    .get(self.next_tile)
+                    .is_some_and(|tile| tile.need_hi <= ay)
+            {
+                self.gather_next();
+            }
+        }
+    }
+
+    /// Gather the next tile: each of its crop pixels from the ring, into its
+    /// segment. A read of a row outside the tile's rows, or not in the ring
+    /// now (not yet arrived, or evicted), is a miss: it reads `0`.
+    fn gather_next(&mut self) {
+        let Some(tile) = self.band.tiles.get(self.next_tile) else {
+            return;
+        };
+        self.next_tile = self.next_tile.saturating_add(1);
+        let stream = self.stream;
+        let geometry = stream.geometry;
+        let (aw, ah) = (geometry.active_width, geometry.active_height);
+        let (lo, _) = self.band.window;
+        // The rows the ring holds now that the tile may read, and each one's
+        // ring offset, so a read is one subtraction and one checked index (the
+        // check is the miss test).
+        let (first, last) = match self.arrived {
+            Some(arrived) => (
+                tile.keep_lo.max(
+                    arrived
+                        .saturating_add(1)
+                        .saturating_sub(self.band.ring_rows),
+                ),
+                tile.need_hi.min(arrived),
+            ),
+            None => (1, 0),
+        };
+        self.tile_rows.clear();
+        for y in first..=last {
+            if let Some(&base) = y.checked_sub(lo).and_then(|i| self.slots.get(i)) {
+                self.tile_rows.push(base);
+            }
+        }
+        let rows = self.tile_rows.as_slice();
+        let ring = self.ring.as_slice();
+        let misses = &self.misses;
+        let read = |x: u32, y: u32, c: usize| -> u16 {
+            let at = usize::try_from(y)
+                .ok()
+                .and_then(|y| y.checked_sub(first))
+                .and_then(|i| rows.get(i))
+                .and_then(|base| {
+                    let x = usize::try_from(x).ok()?;
+                    base.checked_add(x.checked_mul(3)?.checked_add(c)?)
+                });
+            match at.and_then(|i| ring.get(i)) {
+                Some(&v) => v,
+                None => {
+                    misses.set(misses.get().saturating_add(1));
+                    0
+                }
+            }
+        };
+        let sample = |x: u32, y: u32| -> Result<[u16; 3], Error> {
+            if stream.identity {
+                Ok([read(x, y, 0), read(x, y, 1), read(x, y, 2)])
+            } else {
+                crate::warp::warp_sample3(stream.warp, aw, ah, x, y, read)
+            }
+        };
+        let segments = &mut self.segments;
+        let (row0, col0) = (segments.row0, segments.col0);
+        let (cw, ch) = (geometry.crop_width, geometry.crop_height);
+        let orientation = geometry.orientation;
+        let (ox0, oy0) = (geometry.crop_origin_x, geometry.crop_origin_y);
+        let (Ok(t0), Ok(t1)) = (u32::try_from(tile.crop.0), u32::try_from(tile.crop.1)) else {
+            return;
+        };
+        let to_index = |v: u32, base: usize| usize::try_from(v).ok()?.checked_sub(base);
+        let mut result = Ok(());
+        // One output row segment per outer step: a crop row for orientations
+        // 1 to 4, a crop column for 5 to 8 (a column of the crop is an output
+        // row there, written contiguously down the tile's rows). Each pixel's
+        // output position is `output_coords_from_crop`'s, stepped along the
+        // segment: `+1` or `−1` per inner step.
+        let transposed = (5..=8).contains(&orientation);
+        let (outer, inner) = if transposed {
+            (0..cw, t0..t1)
+        } else {
+            (t0..t1, 0..cw)
+        };
+        let backwards = matches!(orientation, 2 | 3 | 6 | 7);
+        for o in outer {
+            let (first_x, first_y) = if transposed { (o, t0) } else { (0, o) };
+            let (out_x, out_y) = output_coords_from_crop(orientation, first_x, first_y, cw, ch);
+            let Some(row) = to_index(out_y, row0).and_then(|r| segments.rows.get_mut(r)) else {
+                continue;
             };
-            // The band's first sample group, as a whole-output index.
-            let first = oy0.saturating_mul(row_len);
-            let mut result = Ok(());
-            crate::develop::for_each_cropped_active_pixel_in_rows(
-                geometry,
-                out_width,
-                start..end,
-                |out, x, y| {
-                    let triple = if identity {
-                        [read(x, y, 0), read(x, y, 1), read(x, y, 2)]
-                    } else {
-                        match crate::warp::warp_sample3(warp, aw, ah, x, y, read) {
-                            Ok(triple) => triple,
-                            Err(e) => {
-                                result = Err(e);
-                                return;
-                            }
-                        }
-                    };
-                    if let Some(group) = out.checked_sub(first).and_then(|i| band.get_mut(i)) {
-                        store(group, coefficients, triple);
+            let Some(start) = to_index(out_x, col0) else {
+                continue;
+            };
+            for (step, i) in inner.clone().zip(0usize..) {
+                let (crop_x, crop_y) = if transposed { (o, step) } else { (step, o) };
+                let triple = match sample(ox0.saturating_add(crop_x), oy0.saturating_add(crop_y)) {
+                    Ok(triple) => triple,
+                    Err(e) => {
+                        result = Err(e);
+                        break;
                     }
-                },
-            );
-            result
-        },
-    )
+                };
+                let at = if backwards {
+                    start.checked_sub(i)
+                } else {
+                    start.checked_add(i)
+                };
+                if let Some(group) = at.and_then(|at| row.get_mut(at)) {
+                    (stream.store)(group, stream.coefficients, triple);
+                }
+            }
+            if result.is_err() {
+                break;
+            }
+        }
+        if let Err(e) = result {
+            self.result = Err(e);
+        }
+    }
 }
 
 /// The sink-side delay ring of the CA step (`SPEC-099`, `DEC-087` item 4): the
@@ -2408,8 +2732,8 @@ fn check_plane_buffers(
 /// (`SPEC-051`, `DEC-044`): the same cropped, oriented linear-sRGB render, byte
 /// for byte, split across `threads` scoped threads.
 ///
-/// `threads <= 1` is a straight call to [`develop_color_into`] — no banding, no
-/// allocation. With `threads >= 2` the geometry is resolved once, then:
+/// `threads <= 1` is a straight call to [`develop_color_into`]'s body — no
+/// banding beyond its own (one band of a warped body). With `threads >= 2` the geometry is resolved once, then:
 ///
 /// - **Orientations 1–4 (non-transposing)** are threaded. Each output row comes
 ///   from one source row (identity or vertically flipped), so an output row band
@@ -2422,14 +2746,17 @@ fn check_plane_buffers(
 /// - **Orientations 5–8 (the 90° rotations) fall back to [`develop_color_into`]**:
 ///   an output row band there is fed by source *columns* spanning every source
 ///   row, so no contiguous source band feeds it. Correct, just not parallel.
-/// - **A mandatory first `WarpRectilinear` is threaded over two banded phases**
-///   (`SPEC-108`, `DEC-092`), every orientation 1 to 8 included: after
-///   [`develop_color_into`]'s own checks, on the calling thread, the
-///   `ActiveArea` camera buffer is filled over disjoint `ActiveArea` row bands
-///   (the CA step's rows form with its halo when it runs), then the warped
-///   gather runs over disjoint output row bands reading that buffer read-only.
-///   Every output sample is the same function of the same buffer, so the bytes
-///   are the single-thread warped body's (`SPEC-100`, `DEC-088` item 2).
+/// - **A mandatory first `WarpRectilinear` is threaded over bands of crop
+///   rows** (`SPEC-109`, `DEC-093`), every orientation 1 to 8 included: after
+///   [`develop_color_into`]'s own checks, on the calling thread, the crop rows
+///   are split into bands (fewer when the rings would sum past the
+///   `ActiveArea` height) and `dst` into each band's disjoint row segments;
+///   each band develops the camera rows its gather reads (the CA step's rows
+///   form with its halo when it runs) into its own ring of camera rows,
+///   gathering as they arrive. It is the single-thread entry's own body, one
+///   band there, so every output sample is the same function of the same
+///   camera samples and the bytes are the single-thread warped body's
+///   (`SPEC-100`, `DEC-088` item 2).
 ///
 /// Every pixel is computed by the same kernel, from the same neighbours, with
 /// the same `f64` matrix, in the same order — there is no cross-thread
@@ -2458,24 +2785,25 @@ pub fn develop_color_into_threaded(
     develop_color_into_threaded_bands(sensor, src, dst, threads).map(|_| ())
 }
 
-/// [`develop_color_into_threaded`]'s body. Returns the warped body's band
-/// counts (`SPEC-108` AC1: [`develop_color_warped`]), `None` on every other
-/// path, so a unit test can see that a warped sensor really is banded.
+/// [`develop_color_into_threaded`]'s body. Returns the warped body's report
+/// (`SPEC-109` AC1: [`WarpedBands`], for `threads <= 1` too), `None` on every
+/// other path, so a unit test can see the band count, the rings and the
+/// misses of a warped sensor.
 fn develop_color_into_threaded_bands(
     sensor: &Sensor,
     src: &[u16],
     dst: &mut [u16],
     threads: usize,
-) -> Result<Option<(usize, usize)>, Error> {
+) -> Result<Option<WarpedBands>, Error> {
     // Its own door, so its own check (`SPEC-054`): the banded path below never
     // passes through `develop_color_into`.
     check_colour_required_processing(sensor)?;
     if threads <= 1 {
-        return develop_color_into(sensor, src, dst).map(|()| None);
+        return develop_color_into_with_threads(sensor, src, dst, 1);
     }
-    // A warp the colour develop applies runs the warped body in two banded
-    // phases (`SPEC-108`, `DEC-092`), after the single-thread entry's own
-    // checks, in its order.
+    // A warp the colour develop applies runs the warped body's band driver
+    // (`SPEC-109`, `DEC-093`), after the single-thread entry's own checks, in
+    // its order.
     if colour_warp_applies(sensor) {
         return develop_color_into_with_threads(sensor, src, dst, threads);
     }
@@ -2494,8 +2822,8 @@ fn develop_color_into_threaded_bands(
 /// call to [`develop_color_f32_into`]; orientations 1–4 are threaded over
 /// disjoint output row bands; the 90° rotations (5–8) fall back to
 /// [`develop_color_f32_into`]; a mandatory first `WarpRectilinear` is threaded
-/// over the two banded phases (`SPEC-108`, `DEC-092`), every orientation
-/// included.
+/// over bands of crop rows, each with its own camera-row ring (`SPEC-109`,
+/// `DEC-093`), every orientation included.
 ///
 /// # Errors
 ///
@@ -2513,21 +2841,21 @@ pub fn develop_color_f32_into_threaded(
     develop_color_f32_into_threaded_bands(sensor, src, dst, threads).map(|_| ())
 }
 
-/// [`develop_color_f32_into_threaded`]'s body, returning the warped body's band
-/// counts as [`develop_color_into_threaded_bands`] does (`SPEC-108` AC1).
+/// [`develop_color_f32_into_threaded`]'s body, returning the warped body's
+/// report as [`develop_color_into_threaded_bands`] does (`SPEC-109` AC1).
 fn develop_color_f32_into_threaded_bands(
     sensor: &Sensor,
     src: &[u16],
     dst: &mut [f32],
     threads: usize,
-) -> Result<Option<(usize, usize)>, Error> {
+) -> Result<Option<WarpedBands>, Error> {
     // Its own door, so its own check (`SPEC-054`), as in
     // `develop_color_into_threaded`.
     check_colour_required_processing(sensor)?;
     if threads <= 1 {
-        return develop_color_f32_into(sensor, src, dst).map(|()| None);
+        return develop_color_f32_into_with_threads(sensor, src, dst, 1);
     }
-    // As in `develop_color_into_threaded` (`SPEC-108`, `DEC-092`).
+    // As in `develop_color_into_threaded` (`SPEC-109`, `DEC-093`).
     if colour_warp_applies(sensor) {
         return develop_color_f32_into_with_threads(sensor, src, dst, threads);
     }
@@ -5702,84 +6030,6 @@ mod tests {
             .collect()
     }
 
-    /// SPEC-108 AC1 (`DEC-092`): with a mandatory warp, the threaded colour
-    /// entries take the banded warped path, phase 1 over `min(T, A_h)` bands
-    /// and phase 2 over `min(T, out_h)`, for every orientation 1 to 8, with the CA step (`N = 3`, sets that differ)
-    /// and without it (`N = 1`), and give the single-thread bytes. The
-    /// fallback (the single-thread body under a warp) reports `None` and fails
-    /// here, which the output-equality tests cannot see, so a fallback kept for
-    /// one orientation or for one phase-1 branch fails too (verify). `T = 22`
-    /// sits between the `ActiveArea` height (20) and the 90° rotations'
-    /// output height (24); `usize::MAX` is clamped to the rows.
-    #[test]
-    fn threaded_warped_colour_takes_the_banded_path() {
-        let src = ca_src();
-        // The third case is a red set that pulls red up to 40 % toward the
-        // centre, so its reads stay inside the frame, on a two-column
-        // `ActiveArea`, so the half-diagonal `m` is close to the half-height and
-        // the bound `H = ⌈B⌉ + 1` close to the rows a pixel really reads. A
-        // band that develops `H − 2` rows each side then reads rows that never
-        // arrived (verify). On the full-width fixtures the reach is two rows or
-        // more under `H`, so a short halo is invisible there. `H − 1` is still
-        // enough whenever `B` is not a whole number, by the bound's own `+ 1`.
-        let strong_red = [0.6, -0.04, -0.05, 0.01];
-        let narrow = crate::ifd::ActiveArea {
-            top: 0,
-            left: 10,
-            bottom: 20,
-            right: 12,
-        };
-        let cases = [
-            (ca_warp_list(&[CA_RED, CA_GREEN, CA_BLUE]), None),
-            (ca_warp_list(&[CA_GREEN]), None),
-            (ca_warp_list(&[strong_red, CA_GREEN, CA_BLUE]), Some(narrow)),
-        ];
-        for ((list, active_area), orientation) in cases
-            .iter()
-            .flat_map(|case| (1u32..=8).map(move |o| (case, o)))
-        {
-            let mut sensor = ca_sensor(list.clone());
-            sensor.active_area = *active_area;
-            sensor.orientation = Some(orientation);
-            let (ow, oh) = crate::develop::output_dimensions(&sensor).unwrap();
-            let n = usize::try_from(ow * oh * 3).unwrap();
-            let mut want = vec![0u16; n];
-            develop_color_into(&sensor, &src, &mut want).unwrap();
-            let mut want_f32 = vec![0f32; n];
-            develop_color_f32_into(&sensor, &src, &mut want_f32).unwrap();
-            for threads in [2usize, 4, 7, 22, usize::MAX] {
-                let bands = Some((threads.min(20), threads.min(usize::try_from(oh).unwrap())));
-                let mut got = vec![0xA5A5u16; n];
-                assert_eq!(
-                    develop_color_into_threaded_bands(&sensor, &src, &mut got, threads).unwrap(),
-                    bands,
-                    "orientation {orientation}, {threads} threads"
-                );
-                assert!(got == want, "orientation {orientation}, {threads} threads");
-                let mut got_f32 = vec![-1f32; n];
-                assert_eq!(
-                    develop_color_f32_into_threaded_bands(&sensor, &src, &mut got_f32, threads)
-                        .unwrap(),
-                    bands,
-                    "orientation {orientation}, {threads} threads (f32)"
-                );
-                assert!(
-                    got_f32
-                        .iter()
-                        .map(|v| v.to_bits())
-                        .eq(want_f32.iter().map(|v| v.to_bits())),
-                    "orientation {orientation}, {threads} threads (f32)"
-                );
-            }
-            // One thread is the single-thread entry, not the banded body.
-            let mut one = vec![0u16; n];
-            assert_eq!(
-                develop_color_into_threaded_bands(&sensor, &src, &mut one, 1).unwrap(),
-                None
-            );
-        }
-    }
-
     /// Rule-clause map, DEC-087 item 2: a plane whose set equals green's is
     /// not resampled, and with both equal no step (and no ring) is built.
     #[test]
@@ -5875,6 +6125,899 @@ mod tests {
                 .collect();
             assert_eq!(got, want_f32.map(f32::to_bits), "f32 pixel {i}");
             assert_eq!(mono[i], mono_mix_pixel(&row, tri), "mono pixel {i}");
+        }
+    }
+
+    // ─────────────────────────────────────────────────────────────────────
+    // SPEC-109 (DEC-093): the warped colour develop's fixtures and their
+    // digests computed on `main` (ed02a01) before the ring path replaced the
+    // full camera buffer, so tier A can say the bytes did not move.
+    // ─────────────────────────────────────────────────────────────────────
+
+    /// 64-bit FNV-1a over `bytes`, as `tests/determinism.rs` hashes.
+    fn fnv1a(bytes: impl IntoIterator<Item = u8>) -> u64 {
+        let mut hash = 0xcbf2_9ce4_8422_2325u64;
+        for b in bytes {
+            hash ^= u64::from(b);
+            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        hash
+    }
+
+    /// A one-`WarpRectilinear` `OpcodeList3` with `sets` and the optical
+    /// centre `(cx, cy)`.
+    fn warp_list_at(sets: &[[f64; 4]], cx: f64, cy: f64) -> Vec<u8> {
+        let mut list = ca_warp_list(sets);
+        let at = list.len() - 16;
+        list[at..at + 8].copy_from_slice(&cx.to_be_bytes());
+        list[at + 8..].copy_from_slice(&cy.to_be_bytes());
+        list
+    }
+
+    /// One ring-path fixture: a `width × height` sensor (the `ca_sensor`
+    /// calibration and RGGB), its `ActiveArea` and its `OpcodeList3`.
+    struct RingFixture {
+        name: &'static str,
+        width: u32,
+        height: u32,
+        active: Option<crate::ifd::ActiveArea>,
+        list: Vec<u8>,
+    }
+
+    impl RingFixture {
+        fn sensor(&self, orientation: u32) -> Sensor {
+            let mut sensor = ca_sensor(self.list.clone());
+            sensor.width = self.width;
+            sensor.height = self.height;
+            sensor.active_area = self.active;
+            sensor.orientation = Some(orientation);
+            sensor
+        }
+
+        fn src(&self) -> Vec<u16> {
+            (0..self.width * self.height)
+                .map(|i| u16::try_from((i * 7919 + 1234) % 50000 + 3000).unwrap())
+                .collect()
+        }
+    }
+
+    fn active(top: u32, left: u32, bottom: u32, right: u32) -> Option<crate::ifd::ActiveArea> {
+        Some(crate::ifd::ActiveArea {
+            top,
+            left,
+            bottom,
+            right,
+        })
+    }
+
+    /// The fixtures `warped_colour_is_main_s_bytes` pins, in order:
+    /// - the three cases of `warped_colour_runs_the_ring_and_never_misses`
+    ///   (SPEC-108's AC1 cases: `N = 3` differing sets, `N = 1`, and the
+    ///   verify's narrow two-column strong-red `ActiveArea`);
+    /// - `tall`, `tall-n1`, `tall-identity`: 36 × 160 `ActiveArea`s that keep
+    ///   several bands under the hostile cap, with and without the CA step,
+    ///   and with an identity `W` (the copy, whose ring heights the AC1 test
+    ///   checks by hand);
+    /// - `overlap`: a 6 × 400 `ActiveArea` whose `W` folds (`f = 1 − 0.9 u²`),
+    ///   so the edge bands read rows of their neighbours and a tile's raw
+    ///   per-row bounds are not monotone;
+    /// - `hostile`, `hostile-huge`: the two `W`s of
+    ///   `the_hostile_cap_halves_the_bands` (every row reading across the
+    ///   frame, and a huge `kr1` that overflows to a non-finite `sy`).
+    fn ring_fixtures() -> Vec<RingFixture> {
+        let strong_red = [0.6, -0.04, -0.05, 0.01];
+        vec![
+            RingFixture {
+                name: "n3",
+                width: 24,
+                height: 20,
+                active: None,
+                list: ca_warp_list(&[CA_RED, CA_GREEN, CA_BLUE]),
+            },
+            RingFixture {
+                name: "n1",
+                width: 24,
+                height: 20,
+                active: None,
+                list: ca_warp_list(&[CA_GREEN]),
+            },
+            RingFixture {
+                name: "narrow",
+                width: 24,
+                height: 20,
+                active: active(0, 10, 20, 12),
+                list: ca_warp_list(&[strong_red, CA_GREEN, CA_BLUE]),
+            },
+            RingFixture {
+                name: "tall",
+                width: 40,
+                height: 164,
+                active: active(3, 2, 163, 38),
+                list: ca_warp_list(&[CA_RED, CA_GREEN, CA_BLUE]),
+            },
+            RingFixture {
+                name: "tall-n1",
+                width: 40,
+                height: 164,
+                active: active(3, 2, 163, 38),
+                list: warp_list_at(&[CA_GREEN], 0.4, 0.55),
+            },
+            RingFixture {
+                name: "tall-identity",
+                width: 40,
+                height: 164,
+                active: active(3, 2, 163, 38),
+                list: ca_warp_list(&[[1.0, 0.0, 0.0, 0.0]]),
+            },
+            RingFixture {
+                name: "overlap",
+                width: 12,
+                height: 404,
+                active: active(2, 3, 402, 9),
+                list: ca_warp_list(&[[1.0, 0.0, -0.9, 0.0]]),
+            },
+            RingFixture {
+                name: "hostile",
+                width: 40,
+                height: 164,
+                active: active(3, 2, 163, 38),
+                list: ca_warp_list(&[[1.0, -2.0, 0.0, 0.0]]),
+            },
+            RingFixture {
+                name: "hostile-huge",
+                width: 40,
+                height: 164,
+                active: active(3, 2, 163, 38),
+                list: ca_warp_list(&[[1.0, 1e308, 0.0, 0.0]]),
+            },
+            RingFixture {
+                name: "vanishing-cubic",
+                width: 96,
+                height: 80,
+                active: None,
+                list: ca_warp_list(&[VANISHING_CUBIC]),
+            },
+            RingFixture {
+                name: "vanishing-cubic-ca",
+                width: 96,
+                height: 80,
+                active: None,
+                list: ca_warp_list(&[CA_RED, VANISHING_CUBIC, CA_BLUE]),
+            },
+            RingFixture {
+                name: "edge-centre-ca",
+                width: 8,
+                height: 164,
+                active: active(2, 1, 162, 7),
+                list: warp_list_at(&[EDGE_RED, [0.98, 0.0, 0.0, 0.0], EDGE_RED], 0.5, 0.0),
+            },
+            RingFixture {
+                name: "capped",
+                width: 40,
+                height: 104,
+                active: active(3, 2, 103, 38),
+                list: ca_warp_list(&[[1.0, -0.1, 0.0, 0.0]]),
+            },
+        ]
+    }
+
+    /// Red and blue of `edge-centre-ca`: 1 % outward of green's `0.98`, so
+    /// with the optical centre on the top row the CA reach grows down the
+    /// frame and is near its bound `B` at the lower bands' interior edges.
+    const EDGE_RED: [f64; 4] = [0.98 * 1.01, 0.0, 0.0, 0.0];
+
+    /// `f = 1 − 2u + 2u² + 1e-16·u³`: a fitted quadratic with float noise
+    /// in `kr3`, whose interior critical point (`u = 1/2`) the textbook
+    /// root formula of `f'` cancelled away (`SPEC-109` verify); the bound
+    /// then missed rows the warp reads, and the ring read them as `0`.
+    const VANISHING_CUBIC: [f64; 4] = [1.0, -2.0, 2.0, 1e-16];
+
+    /// The digest of `fixture` at `orientation`: the `u16` bytes, then the
+    /// `f32` bit patterns, of the single-thread entries.
+    fn ring_digest(fixture: &RingFixture, orientation: u32, threads: usize) -> u64 {
+        let sensor = fixture.sensor(orientation);
+        let src = fixture.src();
+        let (ow, oh) = crate::develop::output_dimensions(&sensor).unwrap();
+        let n = usize::try_from(ow * oh * 3).unwrap();
+        let mut a = vec![0xA5A5u16; n];
+        let mut b = vec![-1f32; n];
+        if threads == 1 {
+            develop_color_into(&sensor, &src, &mut a).unwrap();
+            develop_color_f32_into(&sensor, &src, &mut b).unwrap();
+        } else {
+            develop_color_into_threaded(&sensor, &src, &mut a, threads).unwrap();
+            develop_color_f32_into_threaded(&sensor, &src, &mut b, threads).unwrap();
+        }
+        fnv1a(
+            a.iter()
+                .flat_map(|v| v.to_le_bytes())
+                .chain(b.iter().flat_map(|v| v.to_bits().to_le_bytes())),
+        )
+    }
+
+    /// Each fixture's digests at orientations 1 to 8, computed on `main`
+    /// (ed02a01, the full-buffer body) by the single-thread entries.
+    const MAIN_RING_PINS: [(&str, [u64; 8]); 13] = [
+        (
+            "n3",
+            [
+                0x7791b02c7b0bee71,
+                0x419a79420b26346d,
+                0xd2a7dcfde3b63ed9,
+                0x3a18ccc45213bf1d,
+                0x248dac2397979a39,
+                0xb41160f3d8d7f7e9,
+                0xa9ec43ebed930499,
+                0x89f258409e27cc89,
+            ],
+        ),
+        (
+            "n1",
+            [
+                0x3f936d19f22e2e43,
+                0x8c5ec99c3e406ef7,
+                0x050ff539f6e6723f,
+                0x53229e38f490d513,
+                0xc11871817c55bc2b,
+                0x0ce57c726f33248f,
+                0x09dd8678897277af,
+                0xb44d3954b91ee7f3,
+            ],
+        ),
+        (
+            "narrow",
+            [
+                0xd574a4f494509076,
+                0x54696ae4a91667ba,
+                0x36e8183e6acfb596,
+                0x22c7abe2b32abf92,
+                0x62563947faec36a6,
+                0xc2cf05fa17e8f932,
+                0xcd04b6b440761056,
+                0x688b4af93db225f2,
+            ],
+        ),
+        (
+            "tall",
+            [
+                0x43e13d37318a4a9b,
+                0x2f7db99e2c0ec517,
+                0x9b604e7916879917,
+                0xfa374da9f38bdb93,
+                0x310fed262cac20d3,
+                0x881c0caace76bc77,
+                0xd6608b375fdc8077,
+                0x4dcac43863d1df6b,
+            ],
+        ),
+        (
+            "tall-n1",
+            [
+                0xdc47dd130ac370f3,
+                0x26769850bc91a50f,
+                0xe332b92247fdc3fb,
+                0x562a0ab933e88127,
+                0x81a46b4a5e96a3fb,
+                0x4cd154c58a4edecb,
+                0xde02c3a3f1226083,
+                0x90df6716952f136b,
+            ],
+        ),
+        (
+            "tall-identity",
+            [
+                0x8fade39d853828ec,
+                0x0d82138bcd62044c,
+                0x00940402f1b1db9c,
+                0x61fca729f9654584,
+                0xec5cea4481477844,
+                0xc5a3804648ba4194,
+                0x11fff8fecf2813ec,
+                0x5bcb5dfccf7f6de4,
+            ],
+        ),
+        (
+            "overlap",
+            [
+                0xc79856c3ddda7e85,
+                0x44ef0d34f815e159,
+                0x5287d689b331b42d,
+                0x72646c5c10506979,
+                0x6a86721634afc42d,
+                0x363c4216c5af5ad5,
+                0x85a068d42eec240d,
+                0x1014ab1bbe782705,
+            ],
+        ),
+        (
+            "hostile",
+            [
+                0x19fed278a0081c5b,
+                0x44c9a6f310671bef,
+                0xc4c4378bd69f7d47,
+                0xb14db6e233ed4a3b,
+                0xad0209620b24eb83,
+                0xb4c3d4838e7a3adf,
+                0x42d17d0106266edf,
+                0xdeca5c51dd2df35b,
+            ],
+        ),
+        (
+            "hostile-huge",
+            [
+                0x30534eebed5f6265,
+                0x1f17d826e3e03a65,
+                0xd9f1b73e5cb03d65,
+                0xead489b012e56565,
+                0x79b461c4cd63f865,
+                0xc499cce132e1ba65,
+                0x3ec53fccec5ec865,
+                0x02ebcde09bccc065,
+            ],
+        ),
+        (
+            "vanishing-cubic",
+            [
+                0x4e867329b44fe872,
+                0x838d5cedde303862,
+                0xd677af25755cf98e,
+                0x13f8ecdb8657e2f6,
+                0x1593ed3663989a4a,
+                0x5aaa978fe4a07802,
+                0x5d08f300031791ae,
+                0xaa1ace1d299a1b4e,
+            ],
+        ),
+        (
+            "vanishing-cubic-ca",
+            [
+                0xcdab0e513fb36046,
+                0xf72919512d845e26,
+                0x1d682033a7fa934e,
+                0x9cd337a2d9d460f6,
+                0xe59c80e2be8a77b2,
+                0xcf2314d2f25be546,
+                0x4e74baa5995b87f2,
+                0xc61f8127960f46ce,
+            ],
+        ),
+        (
+            "edge-centre-ca",
+            [
+                0x6b59bb42c0d14adc,
+                0x9b172be339e17e1c,
+                0xb4a37b8c91aafe90,
+                0x0f4703b3055126b8,
+                0x35f9a8f9a9653810,
+                0xea51e66cab06a920,
+                0x3c4e30a58dd4281c,
+                0x10313ecea049e74c,
+            ],
+        ),
+        (
+            "capped",
+            [
+                0x6a1c28bb7c118164,
+                0x7fbde3d1de3e66a4,
+                0xc25b0ba0fc5785a0,
+                0x03af41ffe86e86c8,
+                0x0131e829892f8268,
+                0x1ac20c87e94fc15c,
+                0x14b7b8bc1b6bd59c,
+                0x64c754df6065d488,
+            ],
+        ),
+    ];
+
+    /// SPEC-109 AC2 (`DEC-093`): every warped entry, single-thread and
+    /// threaded at T = 1, 2, 3, 4, 5, 7, 8, 13 and 64, gives `main`'s bytes on
+    /// every ring fixture and orientation. The old body is gone, so these
+    /// pins are tier A's only oracle for "unchanged".
+    #[test]
+    fn warped_colour_is_main_s_bytes() {
+        let fixtures = ring_fixtures();
+        let got: Vec<(&str, [u64; 8])> = fixtures
+            .iter()
+            .map(|f| {
+                (
+                    f.name,
+                    core::array::from_fn(|o| ring_digest(f, o as u32 + 1, 1)),
+                )
+            })
+            .collect();
+        assert_eq!(got.as_slice(), MAIN_RING_PINS.as_slice(), "{got:#x?}");
+        for (fixture, (_, pins)) in fixtures.iter().zip(MAIN_RING_PINS) {
+            for (orientation, pin) in (1u32..=8).zip(pins) {
+                for threads in [2usize, 3, 4, 5, 7, 8, 13, 64] {
+                    assert_eq!(
+                        ring_digest(fixture, orientation, threads),
+                        pin,
+                        "{} orientation {orientation}, {threads} threads",
+                        fixture.name
+                    );
+                }
+            }
+        }
+    }
+
+    /// The fixture named `name`, and its pins.
+    fn ring_fixture(name: &str) -> (RingFixture, [u64; 8]) {
+        let fixture = ring_fixtures()
+            .into_iter()
+            .find(|f| f.name == name)
+            .unwrap();
+        let pins = MAIN_RING_PINS.iter().find(|(n, _)| *n == name).unwrap().1;
+        (fixture, pins)
+    }
+
+    /// Run both `_bands` entries on `fixture` at `orientation` and `threads`:
+    /// the `u16` report, then the digest of the `u16` and `f32` outputs
+    /// (`ring_digest`'s), after checking the `f32` report equals the `u16`'s.
+    fn ring_report(fixture: &RingFixture, orientation: u32, threads: usize) -> (WarpedBands, u64) {
+        let sensor = fixture.sensor(orientation);
+        let src = fixture.src();
+        let (ow, oh) = crate::develop::output_dimensions(&sensor).unwrap();
+        let n = usize::try_from(ow * oh * 3).unwrap();
+        let mut a = vec![0xA5A5u16; n];
+        let mut b = vec![-1f32; n];
+        let report = develop_color_into_threaded_bands(&sensor, &src, &mut a, threads)
+            .unwrap()
+            .unwrap();
+        let report_f32 = develop_color_f32_into_threaded_bands(&sensor, &src, &mut b, threads)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            report, report_f32,
+            "{} orientation {orientation}",
+            fixture.name
+        );
+        let digest = fnv1a(
+            a.iter()
+                .flat_map(|v| v.to_le_bytes())
+                .chain(b.iter().flat_map(|v| v.to_bits().to_le_bytes())),
+        );
+        (report, digest)
+    }
+
+    /// SPEC-109 verify (`DEC-093` items 1 and 5): a `W` whose `f'` has a
+    /// root the textbook quadratic formula cancels (`VANISHING_CUBIC`, with
+    /// and without the CA step) never misses at any orientation or thread
+    /// count and gives `main`'s bytes. Before the stable root form the bound
+    /// dropped the breakpoint: on orientation 1 alone, 1,104 misses at T = 1
+    /// and bytes that changed with the thread count.
+    #[test]
+    fn a_vanishing_cubic_term_never_misses() {
+        for name in ["vanishing-cubic", "vanishing-cubic-ca"] {
+            let (fixture, pins) = ring_fixture(name);
+            for (orientation, pin) in (1u32..=8).zip(pins) {
+                for threads in [1usize, 2, 4, 7, 64] {
+                    let (report, digest) = ring_report(&fixture, orientation, threads);
+                    let case = format!("{name} orientation {orientation}, T = {threads}");
+                    assert_eq!(report.misses, 0, "{case}");
+                    assert_eq!(digest, pin, "{case}");
+                }
+            }
+        }
+    }
+
+    /// SPEC-109 verify (`DEC-093` items 1 to 5): a seeded sweep of warped
+    /// colour sensors (odd and even sizes, `ActiveArea`s from one pixel to the
+    /// whole plane at odd offsets, optical centres inside and outside the
+    /// frame, barrel, pincushion, folding and two-critical-point radial sets,
+    /// with and without the CA step), every orientation and thread counts that
+    /// do not divide the height: no ring read misses, and every thread count
+    /// gives the single-thread bytes, `u16` and `f32`. A refusal (a CA set
+    /// the fold check rejects) must be the same refusal at every count.
+    #[test]
+    fn the_ring_never_misses_on_a_seeded_sweep() {
+        let mut state = 0x2545_f491_4f6c_dd1du64;
+        let mut unit = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state >> 11) as f64 / (1u64 << 53) as f64
+        };
+        let shapes: [[f64; 4]; 6] = [
+            [1.0, -0.05, -0.05, 0.0],
+            [0.9, 0.08, 0.02, 0.0],
+            [1.0, 0.0, -0.9, 0.0],
+            [0.8, 2.25, -6.0, 4.0],
+            [1.0, -2.0, 2.0, 1e-16],
+            [1.1, -0.3, 0.1, -0.05],
+        ];
+        let (mut refused, mut multi) = (0usize, 0usize);
+        for case in 0..48 {
+            let pick = |u: f64, n: usize| ((u * n as f64) as usize).min(n - 1);
+            let width = 6 + 2 * pick(unit(), 10) as u32;
+            let height = 24 + pick(unit(), 220) as u32;
+            let left = pick(unit(), (width / 2) as usize) as u32;
+            let top = pick(unit(), (height / 8) as usize) as u32;
+            let right = left + 1 + pick(unit(), (width - left) as usize) as u32;
+            let bottom = if unit() < 0.2 {
+                top + 1 + pick(unit(), 3) as u32
+            } else {
+                height - pick(unit(), (height / 8) as usize) as u32
+            };
+            let mut green = shapes[pick(unit(), shapes.len())];
+            green[0] += (unit() - 0.5) * 0.1;
+            let (cx, cy) = (unit() * 1.6 - 0.3, unit() * 1.6 - 0.3);
+            let sets: Vec<[f64; 4]> = if unit() < 0.5 {
+                vec![green]
+            } else {
+                vec![CA_RED, green, CA_BLUE]
+            };
+            let fixture = RingFixture {
+                name: "seeded",
+                width,
+                height,
+                active: active(top, left, bottom, right),
+                list: warp_list_at(&sets, cx, cy),
+            };
+            let orientation = 1 + pick(unit(), 8) as u32;
+            let sensor = fixture.sensor(orientation);
+            let src = fixture.src();
+            let Ok((ow, oh)) = crate::develop::output_dimensions(&sensor) else {
+                continue;
+            };
+            let n = usize::try_from(ow * oh * 3).unwrap();
+            let run = |threads: usize| {
+                let mut a = vec![0xA5A5u16; n];
+                let mut b = vec![-1f32; n];
+                let ra = develop_color_into_threaded_bands(&sensor, &src, &mut a, threads);
+                let rb = develop_color_f32_into_threaded_bands(&sensor, &src, &mut b, threads);
+                let digest = fnv1a(
+                    a.iter()
+                        .flat_map(|v| v.to_le_bytes())
+                        .chain(b.iter().flat_map(|v| v.to_bits().to_le_bytes())),
+                );
+                (ra, rb, digest)
+            };
+            let case = format!(
+                "case {case}: {width}x{height} active ({top}, {left}, {bottom}, {right}) \
+                 sets {sets:?} centre ({cx}, {cy}) orientation {orientation}"
+            );
+            let (one_a, one_b, one) = run(1);
+            refused += usize::from(one_a.is_err());
+            let mut banded = false;
+            for threads in [1usize, 2, 3, 5, 7, 22] {
+                let (ra, rb, digest) = run(threads);
+                match (&ra, &rb) {
+                    (Ok(Some(ua)), Ok(Some(ub))) => {
+                        assert_eq!(ua.misses, 0, "{case}, T = {threads}");
+                        assert_eq!(ua, ub, "{case}, T = {threads}");
+                        assert_eq!(digest, one, "{case}, T = {threads}");
+                        banded |= ua.bands > 1;
+                    }
+                    _ => {
+                        let shape = |r: &Result<Option<WarpedBands>, Error>| {
+                            r.as_ref().map(|_| ()).map_err(ToString::to_string)
+                        };
+                        assert_eq!(
+                            (shape(&ra), shape(&rb)),
+                            (shape(&one_a), shape(&one_b)),
+                            "{case}, T = {threads}"
+                        );
+                    }
+                }
+            }
+            multi += usize::from(banded);
+        }
+        assert!(refused < 12, "{refused} of 48 cases refused");
+        assert!(
+            multi >= 20,
+            "only {multi} of 48 cases ran more than one band"
+        );
+    }
+
+    /// SPEC-109 verify (`DEC-093` item 4, `DEC-092`'s halo `H`): the CA halo
+    /// holds at **interior** band edges. The `narrow` fixture that pinned a
+    /// short halo in SPEC-108 now runs one band under the hostile cap, and the
+    /// one-row widening of the bound leaves each window's edge row unread, so
+    /// `H − 1` and `H − 2` are equivalent here. `edge-centre-ca` puts the
+    /// optical centre on the top row, so the reach is near `B` at the lower
+    /// bands' interior edges: at T = 4 and 8 it runs that many bands, never
+    /// misses and gives `main`'s bytes, and a halo three rows short at the
+    /// interior edges alone changes them.
+    #[test]
+    fn the_ca_halo_holds_at_interior_band_edges() {
+        let (fixture, pins) = ring_fixture("edge-centre-ca");
+        for (orientation, pin) in (1u32..=8).zip(pins) {
+            for threads in [4usize, 8] {
+                let (report, digest) = ring_report(&fixture, orientation, threads);
+                let case = format!("orientation {orientation}, T = {threads}");
+                assert_eq!(report.bands, threads, "{case}");
+                assert_eq!(report.misses, 0, "{case}");
+                assert_eq!(digest, pin, "{case}");
+            }
+        }
+    }
+
+    /// SPEC-109 verify (`DEC-093` item 2): the hostile cap **halves**. On
+    /// `capped` (`f = 1 − 0.1u`, `A_h = 100`) the uncapped rings of 6, 7 and
+    /// 8 bands sum past 100 rows and those of 5 or fewer do not, so T = 8 and
+    /// 7 run `⌈n / 2⌉ = 4` bands, T = 6 runs 3, and T = 5 and 3 run uncapped.
+    /// A cap that stepped `n` down by one would stop at 5. No miss, `main`'s
+    /// bytes at every count.
+    #[test]
+    fn the_hostile_cap_halves_to_the_first_count_that_fits() {
+        let (fixture, pins) = ring_fixture("capped");
+        let sensor = fixture.sensor(1);
+        let geometry = resolve_geometry(&sensor).unwrap();
+        let warp = resolve_colour_warp(&sensor).unwrap().unwrap().warp;
+        let bounds = ring_row_bounds(&geometry, &warp);
+        let uncapped = |n: usize| -> usize {
+            (0..n)
+                .map(|i| {
+                    let c = (band_edge(100, n, i), band_edge(100, n, i + 1));
+                    plan_ring_band(&bounds, c).ring_rows
+                })
+                .sum()
+        };
+        for n in 1..=8 {
+            assert_eq!(
+                uncapped(n) > 100,
+                n >= 6,
+                "{n} bands sum to {}",
+                uncapped(n)
+            );
+        }
+        for (threads, bands) in [(8usize, 4usize), (7, 4), (6, 3), (5, 5), (3, 3)] {
+            assert_eq!(plan_ring_bands(&geometry, &warp, threads).len(), bands);
+            for (orientation, pin) in (1u32..=8).zip(pins) {
+                let (report, digest) = ring_report(&fixture, orientation, threads);
+                let case = format!("orientation {orientation}, T = {threads}");
+                assert_eq!(report.bands, bands, "{case}");
+                assert_eq!(report.misses, 0, "{case}");
+                assert_eq!(digest, pin, "{case}");
+            }
+        }
+    }
+
+    /// The band plan `fixture` should run at `threads`, from the bound.
+    fn ring_plan(fixture: &RingFixture, threads: usize) -> Vec<RingBand> {
+        let sensor = fixture.sensor(1);
+        let geometry = resolve_geometry(&sensor).unwrap();
+        let warp = resolve_colour_warp(&sensor).unwrap().unwrap().warp;
+        plan_ring_bands(&geometry, &warp, threads)
+    }
+
+    /// SPEC-109 AC1 (`DEC-093`; replaces SPEC-108's
+    /// `threaded_warped_colour_takes_the_banded_path`): every warped entry,
+    /// single-thread and threaded at T = 1, 2, 4, 7, 22 and `usize::MAX`, runs
+    /// the band driver for orientations 1 to 8, with the CA step (`n3`,
+    /// `narrow`, `tall`) and without (`n1`, `tall-n1`, `tall-identity`): its
+    /// report is the plan the bound predicts (band count and each ring's
+    /// rows), it never misses, and its bytes are `main`'s. The 20-row
+    /// fixtures run one band at every T: a band's ring is at least a tile and
+    /// its bilinear rows, so more than one would sum past `A_h` and the
+    /// hostile cap halves them to one; the 160-row ones keep `band_count(160,
+    /// T)` bands at T = 2 and 4 with every ring far shorter than `A_h`.
+    /// `narrow` is the SPEC-108 verify's two-column strong-red case, which a
+    /// band window two rows short of the CA halo `H` fails (mutant 6).
+    #[test]
+    fn warped_colour_runs_the_ring_and_never_misses() {
+        for name in ["n3", "n1", "narrow", "tall", "tall-n1", "tall-identity"] {
+            let (fixture, pins) = ring_fixture(name);
+            for threads in [1usize, 2, 4, 7, 22, usize::MAX] {
+                let plan = ring_plan(&fixture, threads);
+                let want = WarpedBands {
+                    bands: plan.len(),
+                    ring_rows: plan.iter().map(|band| band.ring_rows).collect(),
+                    misses: 0,
+                };
+                for (orientation, pin) in (1u32..=8).zip(pins) {
+                    let (report, digest) = ring_report(&fixture, orientation, threads);
+                    assert_eq!(
+                        report, want,
+                        "{name} orientation {orientation}, T = {threads}"
+                    );
+                    assert_eq!(
+                        digest, pin,
+                        "{name} orientation {orientation}, T = {threads}"
+                    );
+                }
+                if name.starts_with("tall") && matches!(threads, 2 | 4) {
+                    assert_eq!(plan.len(), band_count(160, threads), "{name} T = {threads}");
+                    assert!(
+                        plan.iter().all(|band| band.ring_rows < 40),
+                        "{name}: {want:?}"
+                    );
+                }
+                if !name.starts_with("tall") {
+                    assert_eq!(plan.len(), 1, "{name} T = {threads}");
+                }
+            }
+        }
+        // By hand: the identity `W` copies row `a`, so a row's bound is
+        // `a − 1..=a + 1`. At T = 4 the bands are 40 crop rows (crop row =
+        // `ActiveArea` row here), tiles of 16, 16 and 8; a full tile needs 16
+        // rows plus one each side, 18, and the edge tiles are clamped shorter.
+        let (fixture, _) = ring_fixture("tall-identity");
+        let (report, _) = ring_report(&fixture, 1, 4);
+        assert_eq!(report.ring_rows, vec![18, 18, 18, 18]);
+        let windows: Vec<_> = ring_plan(&fixture, 4).iter().map(|b| b.window).collect();
+        assert_eq!(windows, vec![(0, 40), (39, 80), (79, 120), (119, 159)]);
+    }
+
+    /// SPEC-109 AC1 and AC2 (`DEC-093` items 1 and 4): `overlap`'s `W`
+    /// (`f = 1 − 0.9 u²` on a 6 × 400 `ActiveArea`) pulls the edge rows far
+    /// inward, so at T = 8 (50-row bands) the edge bands' windows lie wholly
+    /// inside their neighbours' rows and neighbouring bands develop shared
+    /// rows; and its rows fold (`sy` turns back toward the centre near the
+    /// edges), so a tile's raw per-row bounds are not monotone and the
+    /// suffix minimum and prefix maximum are what keep the ring in order.
+    /// Every T gives `main`'s bytes with no miss. A tile gathered one row
+    /// early (mutant 3) or a ring a row short (mutant 4) misses here.
+    #[test]
+    fn ring_bands_overlap_when_the_reach_exceeds_a_band() {
+        let (fixture, pins) = ring_fixture("overlap");
+        let plan = ring_plan(&fixture, 8);
+        assert_eq!(plan.len(), 8, "no halving at T = 8");
+        let (first, last) = (&plan[0], &plan[7]);
+        assert_eq!((first.crop, last.crop), ((0, 50), (350, 400)));
+        assert!(
+            first.window.0 >= first.crop.1,
+            "band 0 reads only rows past its own: {first:?}"
+        );
+        assert!(
+            last.window.1 < last.crop.0,
+            "band 7 reads only rows before its own: {last:?}"
+        );
+        assert!(
+            plan.windows(2)
+                .any(|pair| pair[0].window.1 >= pair[1].window.0),
+            "neighbouring bands develop shared rows"
+        );
+        // The raw per-row low bound falls as the crop row rises somewhere
+        // inside one tile of band 0, so it is not monotone.
+        let sensor = fixture.sensor(1);
+        let geometry = resolve_geometry(&sensor).unwrap();
+        let warp = resolve_colour_warp(&sensor).unwrap().unwrap().warp;
+        let bounds = ring_row_bounds(&geometry, &warp);
+        let falls: Vec<usize> = (1..50).filter(|&c| bounds[c].0 < bounds[c - 1].0).collect();
+        assert!(!falls.is_empty(), "{:?}", &bounds[..50]);
+        assert!(
+            falls.iter().any(|&c| c % RING_TILE_ROWS != 0),
+            "a fall inside a tile: {falls:?}"
+        );
+        for threads in [1usize, 2, 3, 4, 5, 7, 8, 13, 64] {
+            let plan = ring_plan(&fixture, threads);
+            for (orientation, pin) in (1u32..=8).zip(pins) {
+                let (report, digest) = ring_report(&fixture, orientation, threads);
+                assert_eq!(report.bands, plan.len(), "T = {threads}");
+                assert_eq!(report.misses, 0, "orientation {orientation}, T = {threads}");
+                assert_eq!(digest, pin, "orientation {orientation}, T = {threads}");
+            }
+        }
+    }
+
+    /// SPEC-109 AC1 (`DEC-093` item 2, the hostile cap; item 1, the
+    /// non-finite fallback): two `W`s whose rows read across the whole
+    /// `ActiveArea`. `hostile` (`f = 1 − 2u`: the edge rows reach the opposite
+    /// edge) gives the edge tiles a window of every row; `hostile-huge`
+    /// (`kr1 = 1e308`, so `f·(y − cy)` overflows and `sy` is not finite)
+    /// makes the bound of every row two or more rows from the centre the
+    /// whole `ActiveArea`. At T = 8 the eight
+    /// uncapped rings sum past `A_h = 160`, so the plan halves to 4, 2 and 1
+    /// band, one ring of 160 rows; no miss, `main`'s bytes.
+    #[test]
+    fn the_hostile_cap_halves_the_bands() {
+        for name in ["hostile", "hostile-huge"] {
+            let (fixture, pins) = ring_fixture(name);
+            let sensor = fixture.sensor(1);
+            let geometry = resolve_geometry(&sensor).unwrap();
+            let warp = resolve_colour_warp(&sensor).unwrap().unwrap().warp;
+            let bounds = ring_row_bounds(&geometry, &warp);
+            for n in [8usize, 4, 2] {
+                let uncapped: usize = (0..n)
+                    .map(|i| {
+                        let c = (band_edge(160, n, i), band_edge(160, n, i + 1));
+                        plan_ring_band(&bounds, c).ring_rows
+                    })
+                    .sum();
+                assert!(uncapped > 160, "{name}: {n} bands sum to {uncapped}");
+            }
+            if name == "hostile-huge" {
+                // Away from the centre `f·(y − cy)` overflows: the fallback.
+                // Near it `sy` is finite but far outside the frame, so the
+                // clamped reads are the first or last two rows.
+                for (c, &b) in bounds.iter().enumerate() {
+                    let fallback = !(62..98).contains(&c);
+                    let edge = if c < 80 { (0, 2) } else { (158, 159) };
+                    let want = if fallback { (0, 159) } else { edge };
+                    assert_eq!(b, want, "{name}: crop row {c}");
+                }
+            }
+            for (orientation, pin) in (1u32..=8).zip(pins) {
+                let (report, digest) = ring_report(&fixture, orientation, 8);
+                let want = WarpedBands {
+                    bands: 1,
+                    ring_rows: vec![160],
+                    misses: 0,
+                };
+                assert_eq!(report, want, "{name} orientation {orientation}");
+                assert_eq!(digest, pin, "{name} orientation {orientation}");
+            }
+        }
+    }
+
+    /// SPEC-109 (`DEC-093` item 3; replaces SPEC-108's row-range walk test):
+    /// for every orientation and band count, the carved segments cover each
+    /// output pixel exactly once, and the pixel a band's gather writes for
+    /// its crop pixel `(x, y)` (segment `out_y − row0`, item `out_x − col0`)
+    /// is that pixel's slot in the whole output, so a band writes only its
+    /// own pixels. Orientation 6 carved as 5 (mutant 5) fails it.
+    #[test]
+    fn ring_segments_cover_the_output_once() {
+        for (crop_w, crop_h) in [(1u32, 1u32), (5, 3), (7, 40), (33, 17)] {
+            for orientation in 1u32..=8 {
+                let mut sensor = color_sensor(ColorMeta {
+                    forward_matrix_1: None,
+                    color_matrix_1: None,
+                    as_shot_neutral: None,
+                });
+                sensor.width = crop_w + 3;
+                sensor.height = crop_h + 2;
+                sensor.active_area = Some(crate::ifd::ActiveArea {
+                    top: 1,
+                    left: 2,
+                    bottom: crop_h + 1,
+                    right: crop_w + 2,
+                });
+                sensor.orientation = Some(orientation);
+                let geometry = resolve_geometry(&sensor).unwrap();
+                assert_eq!(
+                    (geometry.crop_width, geometry.crop_height),
+                    (crop_w, crop_h)
+                );
+                let (ow, oh) =
+                    oriented_dimensions(orientation, geometry.crop_width, geometry.crop_height);
+                let pixels = usize::try_from(ow * oh).unwrap();
+                let h = usize::try_from(crop_h).unwrap();
+                for n in [1usize, 2, 3, 7, h] {
+                    let n = band_count(h, n);
+                    let plan: Vec<RingBand> = (0..n)
+                        .map(|i| RingBand {
+                            crop: (band_edge(h, n, i), band_edge(h, n, i + 1)),
+                            window: (0, 0),
+                            ring_rows: 1,
+                            tiles: Vec::new(),
+                        })
+                        .collect();
+                    // Each output group holds its own index, so a write lands
+                    // where it says it does.
+                    let mut groups: Vec<[usize; 3]> =
+                        (0..pixels).map(|i| [i, usize::MAX, 0]).collect();
+                    let mut carved = carve_ring_segments(&geometry, &plan, &mut groups).unwrap();
+                    for (b, (band, segments)) in plan.iter().zip(carved.iter_mut()).enumerate() {
+                        for crop_y in band.crop.0..band.crop.1 {
+                            for crop_x in 0..crop_w {
+                                let crop_y = u32::try_from(crop_y).unwrap();
+                                let (ox, oy) = output_coords_from_crop(
+                                    orientation,
+                                    crop_x,
+                                    crop_y,
+                                    crop_w,
+                                    crop_h,
+                                );
+                                let group = &mut segments.rows
+                                    [usize::try_from(oy).unwrap() - segments.row0]
+                                    [usize::try_from(ox).unwrap() - segments.col0];
+                                let at = usize::try_from(oy * ow + ox).unwrap();
+                                assert_eq!(group[0], at, "orientation {orientation}, {n} bands");
+                                assert_eq!(group[1], usize::MAX, "written twice");
+                                group[1] = b;
+                                group[2] += 1;
+                            }
+                        }
+                    }
+                    drop(carved);
+                    assert!(
+                        groups.iter().all(|g| g[2] == 1),
+                        "orientation {orientation}, {n} bands: every pixel once"
+                    );
+                }
+            }
         }
     }
 }

@@ -410,6 +410,155 @@ pub fn apply_warp_into(
     Ok(())
 }
 
+/// The rows of a `width × height` plane that [`warp_sample3`] can read for
+/// destination row `y` over the columns `cols.0..=cols.1` (`SPEC-109`,
+/// `DEC-093` item 1): the lowest and highest of `floor(sy)` and
+/// `min(floor(sy) + 1, height − 1)` over those columns, widened by one row
+/// each side and clamped into the plane, inclusive.
+///
+/// For a fixed row, `sy(x) = cy + f(u)·(y − cy)` with `u = r²`; `u` is
+/// monotone in `x` on each side of `cx`, and `f` is a cubic in `u` whose
+/// slope `f'(u) = kr1 + 2·kr2·u + 3·kr3·u²` vanishes at most twice. So `sy`
+/// is monotone in `x` between the crop's ends, `cx` and the columns where
+/// `f'(u) = 0`, and its extremes over the integer columns are among
+/// [`source_coord`] at the integer columns next to those breakpoints (one more
+/// each side, for the rounding of the breakpoint itself); the one-row widening
+/// covers a floating-point wobble across a whole row.
+///
+/// The whole plane `(0, height − 1)` when the argument does not hold: a
+/// non-finite or tangential coefficient, a non-finite breakpoint, or a
+/// non-finite `sy` at any candidate (a hostile `W`; a read outside a band's
+/// rows would then be a counted miss, never a wrong index).
+pub(crate) fn read_row_bounds(
+    warp: &WarpRect,
+    width: u32,
+    height: u32,
+    cols: (u32, u32),
+    y: u32,
+) -> (u32, u32) {
+    let last = height.saturating_sub(1);
+    let whole = (0, last);
+    let (first_col, last_col) = cols;
+    if width == 0 || height == 0 || first_col > last_col || last_col >= width {
+        return whole;
+    }
+    if !is_finite(warp) || warp.kt != [0.0, 0.0] {
+        return whole;
+    }
+    // At most 2 ends + 4 about `cx` + 2 roots × 2 sides × 4 = 22 columns.
+    let mut candidates = [0u32; 24];
+    let mut count = 0usize;
+    let mut push = |v: f64| -> bool {
+        if !v.is_finite() {
+            return false;
+        }
+        let clamped = v.clamp(f64::from(first_col), f64::from(last_col));
+        // `clamped` is finite and inside `first_col..=last_col`, a `u32` range.
+        let column = clamped as u32;
+        if let Some(slot) = candidates.get_mut(count) {
+            *slot = column;
+            count = count.saturating_add(1);
+        }
+        true
+    };
+    let around = |v: f64| [v.floor() - 1.0, v.floor(), v.ceil(), v.ceil() + 1.0];
+
+    // `source_coord`'s geometry, in its own operation order.
+    let x1 = f64::from(width.saturating_sub(1));
+    let y1 = f64::from(height.saturating_sub(1));
+    let cx = warp.cx * x1;
+    let cy = warp.cy * y1;
+    let mx = cx.abs().max((x1 - cx).abs());
+    let my = cy.abs().max((y1 - cy).abs());
+    let m = mx.hypot(my);
+
+    push(f64::from(first_col));
+    push(f64::from(last_col));
+    for v in around(cx) {
+        if !push(v) {
+            return whole;
+        }
+    }
+    if m > 0.0 {
+        let dy = (f64::from(y) - cy) / m;
+        let dy2 = dy * dy;
+        let [_, kr1, kr2, kr3] = warp.kr;
+        // The roots of `f'(u)`: two for a cubic `f` with a real pair, one for
+        // a quadratic, none for a linear or constant `f`.
+        let mut roots = [f64::NAN; 2];
+        if kr3 != 0.0 {
+            // `f'(u) = a·u² + b·u + c`. The stable form of the quadratic
+            // formula (`q = −(b + sign(b)·√disc) / 2`, roots `q / a` and
+            // `c / q`): the textbook `(−b ± √disc) / 2a` cancels when `a` is
+            // tiny beside `b` (a `kr3` of `1e-16` next to `kr2 = 1` puts the
+            // root `u = 1/4` at `0`), dropping a breakpoint the bound needs
+            // (`SPEC-109` verify).
+            let (a, b, c) = (3.0 * kr3, 2.0 * kr2, kr1);
+            let disc = b * b - 4.0 * a * c;
+            if !disc.is_finite() {
+                return whole;
+            }
+            if disc >= 0.0 {
+                let q = -0.5 * (b + disc.sqrt().copysign(b));
+                roots = if q == 0.0 {
+                    // `b = 0` and `disc = 0`, so `c = 0`: a double root at 0.
+                    [0.0, 0.0]
+                } else {
+                    [q / a, c / q]
+                };
+            }
+        } else if kr2 != 0.0 {
+            roots[0] = -kr1 / (2.0 * kr2);
+        }
+        for u in roots {
+            if u.is_nan() {
+                continue;
+            }
+            let d = u - dy2;
+            if !d.is_finite() {
+                return whole;
+            }
+            if d > 0.0 {
+                let dx = d.sqrt() * m;
+                for side in [cx - dx, cx + dx] {
+                    for v in around(side) {
+                        if !push(v) {
+                            return whole;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let (mut min_sy, mut max_sy) = (f64::INFINITY, f64::NEG_INFINITY);
+    for &x in candidates.get(..count).unwrap_or(&[]) {
+        let Ok((_, sy)) = source_coord(warp, width, height, x, y) else {
+            return whole;
+        };
+        if !sy.is_finite() {
+            return whole;
+        }
+        min_sy = min_sy.min(sy);
+        max_sy = max_sy.max(sy);
+    }
+    if !(min_sy.is_finite() && max_sy.is_finite()) {
+        return whole;
+    }
+    // `bilinear_sample_with`'s rows: the clamped `floor(sy)`, and the next
+    // row capped at the last.
+    let row = |sy: f64| -> u32 {
+        // Clamped into `[0, height − 1]`, so the cast cannot overflow.
+        sy.clamp(0.0, y1).floor() as u32
+    };
+    let low = row(min_sy);
+    let high = core::cmp::min(row(max_sy).saturating_add(1), last);
+    (
+        low.saturating_sub(1),
+        core::cmp::min(high.saturating_add(1), last),
+    )
+}
+
 /// The value [`apply_warp_into`]`(warp, width, height, plane_c, ..)` writes at
 /// `(x, y)`, for each of three planes at once (`SPEC-100`, `DEC-088` item 2):
 /// `at(xi, yi, c)` reads plane `c` at `(xi, yi)`. The same two functions
@@ -1281,5 +1430,236 @@ mod tests {
             apart > 0,
             "hypot and sqrt(mx² + my²) agree on all {cases} geometries on this platform"
         );
+    }
+
+    /// SPEC-109 AC1 (`DEC-093` item 1): for a grid of radial sets (barrel,
+    /// pincushion, a quadratic `f` with one critical point, cubics with both
+    /// critical points inside `[0, 1]`, a fold, a constant `f`), optical
+    /// centres at the corners, the middle and off it, planes with one- and
+    /// two-pixel axes and larger ones, and the whole row or a middle run of
+    /// columns, [`read_row_bounds`] contains `floor(sy)` and
+    /// `min(floor(sy) + 1, h − 1)` of every column of every row, by brute
+    /// force with [`source_coord`]; and it is tight, within two rows of the
+    /// brute-force extremes each side, so it is not the whole plane by
+    /// default. Dropping the critical-point candidates (mutant 1) fails the
+    /// two-critical-point sets on the 200 × 150 plane.
+    #[test]
+    fn row_bounds_contain_every_read() {
+        let sets: [[f64; 4]; 9] = [
+            [1.0, -0.05, -0.05, 0.0],
+            [1.0, 0.08, 0.02, 0.0],
+            [1.0, 0.4, -0.5, 0.0],
+            [0.8, 2.25, -6.0, 4.0],
+            [1.0, -0.6, 1.5, -1.0],
+            [1.0, 0.0, -0.9, 0.0],
+            [0.0, 0.0, 0.0, 0.0],
+            [0.75, 0.0, 0.0, 0.0],
+            [
+                0.999_251_106,
+                -0.061_376_512_877_263_58,
+                -0.093_915_541_393_360_16,
+                0.055_882_009_215_291_75,
+            ],
+        ];
+        let centres = [(0.0, 0.0), (0.5, 0.5), (1.0, 1.0), (0.3, 0.7)];
+        let planes = [
+            (1u32, 1u32),
+            (1, 7),
+            (2, 2),
+            (2, 9),
+            (9, 1),
+            (9, 2),
+            (40, 30),
+            (200, 150),
+        ];
+        for kr in sets {
+            for (cx, cy) in centres {
+                let warp = WarpRect {
+                    kr,
+                    kt: [0.0, 0.0],
+                    cx,
+                    cy,
+                    planes: 1,
+                };
+                for (w, h) in planes {
+                    let last = h - 1;
+                    for cols in [(0, w - 1), (w / 4, w - 1 - w / 4)] {
+                        for y in 0..h {
+                            let (lo, hi) = read_row_bounds(&warp, w, h, cols, y);
+                            let (mut min, mut max) = (u32::MAX, 0);
+                            for x in cols.0..=cols.1 {
+                                let (_, sy) = source_coord(&warp, w, h, x, y).unwrap();
+                                let y0 = sy.clamp(0.0, f64::from(last)).floor() as u32;
+                                let y1 = (y0 + 1).min(last);
+                                min = min.min(y0);
+                                max = max.max(y1);
+                            }
+                            let case =
+                                format!("{kr:?} centre ({cx}, {cy}) {w}x{h} {cols:?} row {y}");
+                            assert!(
+                                lo <= min && max <= hi,
+                                "{case}: [{lo}, {hi}] vs [{min}, {max}]"
+                            );
+                            assert!(
+                                min <= lo + 2 && hi <= max + 2,
+                                "{case}: [{lo}, {hi}] vs [{min}, {max}]"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// SPEC-109 (`DEC-093` item 1): a non-finite or tangential `W`, an empty
+    /// or out-of-plane column run and a zero-height plane take the whole
+    /// plane, never a panic.
+    #[test]
+    fn row_bounds_of_a_hostile_warp_are_the_whole_plane() {
+        let base = WarpRect {
+            kr: [1.0, -0.05, 0.0, 0.0],
+            kt: [0.0, 0.0],
+            cx: 0.5,
+            cy: 0.5,
+            planes: 1,
+        };
+        let hostile = [
+            WarpRect {
+                kr: [f64::NAN, 0.0, 0.0, 0.0],
+                ..base
+            },
+            WarpRect {
+                kr: [1.0, f64::INFINITY, 0.0, 0.0],
+                ..base
+            },
+            WarpRect {
+                cx: f64::NAN,
+                ..base
+            },
+            WarpRect {
+                kt: [0.001, 0.0],
+                ..base
+            },
+            WarpRect {
+                kr: [1.0, 1e308, 1e308, 1e308],
+                ..base
+            },
+            WarpRect {
+                kr: [1.0, 1e300, -1e300, 1e-300],
+                ..base
+            },
+        ];
+        for warp in hostile {
+            for y in [0u32, 5, 9] {
+                assert_eq!(
+                    read_row_bounds(&warp, 20, 10, (0, 19), y),
+                    (0, 9),
+                    "{warp:?} row {y}"
+                );
+            }
+        }
+        assert_eq!(read_row_bounds(&base, 20, 10, (5, 4), 3), (0, 9));
+        assert_eq!(read_row_bounds(&base, 20, 10, (0, 20), 3), (0, 9));
+        assert_eq!(read_row_bounds(&base, 20, 0, (0, 19), 0), (0, 0));
+        assert_eq!(read_row_bounds(&base, 0, 10, (0, 0), 0), (0, 9));
+    }
+
+    /// The brute-force read rows of row `y` over `cols`: the lowest
+    /// `floor(sy)` and highest `min(floor(sy) + 1, h − 1)` of every column.
+    fn brute_read_rows(warp: &WarpRect, w: u32, h: u32, cols: (u32, u32), y: u32) -> (u32, u32) {
+        let last = h - 1;
+        let (mut min, mut max) = (u32::MAX, 0);
+        for x in cols.0..=cols.1 {
+            let (_, sy) = source_coord(warp, w, h, x, y).unwrap();
+            let y0 = sy.clamp(0.0, f64::from(last)).floor() as u32;
+            min = min.min(y0);
+            max = max.max((y0 + 1).min(last));
+        }
+        (min, max)
+    }
+
+    /// SPEC-109 verify (`DEC-093` item 1): a cubic `f` whose `kr3` is tiny
+    /// beside `kr2` (`1 − u/2 + u² + 1e-16·u³`, the float noise a fitted
+    /// quadratic can carry) has its interior critical point at `u = 1/4`.
+    /// The textbook quadratic formula for the roots of `f'` cancels to
+    /// `u = 0` there and drops that breakpoint, so the bound missed rows the
+    /// warp reads by about ten rows on a 2000 × 1500 plane; the stable form
+    /// (`c / q`) keeps it.
+    #[test]
+    fn row_bounds_hold_with_a_vanishing_cubic_term() {
+        for kr3 in [1e-16, -1e-16, 1e-13, 1e-10, 1e-300] {
+            let warp = WarpRect {
+                kr: [1.0, -0.5, 1.0, kr3],
+                kt: [0.0, 0.0],
+                cx: 0.5,
+                cy: 0.5,
+                planes: 1,
+            };
+            let (w, h) = (2000u32, 1500u32);
+            for y in (0..h).step_by(7) {
+                let (lo, hi) = read_row_bounds(&warp, w, h, (0, w - 1), y);
+                let (min, max) = brute_read_rows(&warp, w, h, (0, w - 1), y);
+                assert!(
+                    lo <= min && max <= hi,
+                    "kr3 {kr3:e} row {y}: [{lo}, {hi}] vs [{min}, {max}]"
+                );
+            }
+        }
+    }
+
+    /// SPEC-109 verify (`DEC-093` item 1): a seeded sweep of radial sets with
+    /// coefficients from `1e-18` to `1e6` in magnitude and either sign,
+    /// optical centres inside and outside `[0, 1]`, odd and even planes and
+    /// column runs: [`read_row_bounds`] contains every read row.
+    #[test]
+    fn row_bounds_contain_every_read_of_a_seeded_sweep() {
+        let mut state = 0x9e37_79b9_7f4a_7c15u64;
+        let mut next = || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        let mut unit = || (next() >> 11) as f64 / (1u64 << 53) as f64;
+        for case in 0..3000 {
+            let coefficient = |unit: &mut dyn FnMut() -> f64| {
+                let pick = unit();
+                if pick < 0.15 {
+                    return 0.0;
+                }
+                let magnitude = 10f64.powf(unit() * 24.0 - 18.0);
+                if unit() < 0.5 {
+                    -magnitude
+                } else {
+                    magnitude
+                }
+            };
+            let kr = [
+                1.0 + (unit() - 0.5),
+                coefficient(&mut unit),
+                coefficient(&mut unit),
+                coefficient(&mut unit),
+            ];
+            let warp = WarpRect {
+                kr,
+                kt: [0.0, 0.0],
+                cx: unit() * 1.6 - 0.3,
+                cy: unit() * 1.6 - 0.3,
+                planes: 1,
+            };
+            let w = 1 + (unit() * 300.0) as u32;
+            let h = 1 + (unit() * 300.0) as u32;
+            let a = (unit() * f64::from(w)) as u32 % w;
+            let b = (unit() * f64::from(w)) as u32 % w;
+            let cols = (a.min(b), a.max(b));
+            for y in 0..h {
+                let (lo, hi) = read_row_bounds(&warp, w, h, cols, y);
+                let (min, max) = brute_read_rows(&warp, w, h, cols, y);
+                assert!(
+                    lo <= min && max <= hi,
+                    "case {case} {warp:?} {w}x{h} {cols:?} row {y}: [{lo}, {hi}] vs [{min}, {max}]"
+                );
+            }
+        }
     }
 }
