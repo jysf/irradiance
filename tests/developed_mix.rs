@@ -196,15 +196,14 @@ fn narrow(height: u32) -> (Sensor, Vec<u16>) {
     read(&d)
 }
 
+/// Around the strip edges (512 and 513 rows) and the old cap of `T` (519 and
+/// 520 rows) the mix still equals its oracle. Since `SPEC-111` (`DEC-094` item
+/// 4) `T` is `8·(min(h, 4) + 8) = 96` at every one of these heights; before
+/// it, `T` was `8·(min(h, 519) + 8)`: 4,160, 4,168, 4,216 and 4,216.
 #[test]
 fn ac3_strip_count_and_the_cap_of_t() {
     let o = options(Framing::FullActiveArea, true, 1.0);
-    for (height, expected_len) in [
-        (512u32, 4_160usize),
-        (513, 4_168),
-        (519, 4_216),
-        (520, 4_216),
-    ] {
+    for (height, expected_len) in [(512u32, 96usize), (513, 96), (519, 96), (520, 96)] {
         let (sensor, src) = narrow(height);
         assert_same!(
             developed(&sensor, &src, LUMINANCE, &o),
@@ -468,9 +467,10 @@ fn halo_of(planes: &[[f64; 4]], cx: f64, cy: f64, aw: u32, ah: u32) -> u64 {
     (b.ceil() as u64 + 1).min(u64::from(ah))
 }
 
-/// `T_H` and `R` (`DEC-088` item 4) for a `w × h` plane and halo `hh`.
+/// `T` and `R` (`DEC-088` item 4, `T` as amended by `DEC-094` item 4: the same
+/// for every halo) for a `w × h` plane and halo `hh`.
 fn strip_and_ring(w: u32, h: u32, hh: u64) -> (u64, u64) {
-    let t = u64::from(w) * (u64::from(h).min(STRIP_ROWS + 2 * hh + 7) + RING_ROWS);
+    let t = u64::from(w) * (u64::from(h).min(GREEN_RING_ROWS) + RING_ROWS);
     (t, 3 * (2 * hh + 2) * u64::from(w))
 }
 
@@ -1053,6 +1053,8 @@ struct Held {
     /// default, `warp_alpha` 0, `FullActiveArea`, `apply_orientation` false.
     outcomes: [Outcome; 4],
     /// `scratch_len` with the mix: default options, then `warp_alpha` 0.
+    /// Without an applied warp it is `T = w·(min(h, 4) + 8) = 12·w`
+    /// (`SPEC-111`, `DEC-094` item 4; `527·w` before it); with one, `2A`.
     scratch: [usize; 2],
 }
 
@@ -1069,7 +1071,7 @@ const HELD: [Held; 5] = [
             Digest(0xc2f1f457c0b0ff19),
             Digest(0x7fa38a4df1ef70fa),
         ],
-        scratch: [3_119_840, 3_119_840],
+        scratch: [71_040, 71_040],
     },
     Held {
         file: "GOOGLE-PIXEL-3A/IMG_20190918_164153.dng",
@@ -1079,7 +1081,7 @@ const HELD: [Held; 5] = [
             Refused,
             Digest(0x4139c125eb0480cc),
         ],
-        scratch: [24_385_536, 2_124_864],
+        scratch: [24_385_536, 48_384],
     },
     Held {
         file: "GOOGLE-PIXEL-4A/PXL_20201121_100251397.dng",
@@ -1089,7 +1091,7 @@ const HELD: [Held; 5] = [
             Digest(0x46fa545dcdd1fdcc),
             Digest(0x3a0b22d387e1fa1b),
         ],
-        scratch: [2_124_864, 2_124_864],
+        scratch: [48_384, 48_384],
     },
     Held {
         file: "GOOGLE-PIXEL-7-PRO/PXL_20221204_063131635.dng",
@@ -1099,7 +1101,7 @@ const HELD: [Held; 5] = [
             Digest(0x6e7c387db9c1b748),
             Digest(0xa41a139d6b54ae07),
         ],
-        scratch: [22_701_936, 2_045_814],
+        scratch: [22_701_936, 46_584],
     },
     Held {
         file: "NIKON-D300S/_DSC4615.DNG",
@@ -1109,7 +1111,7 @@ const HELD: [Held; 5] = [
             Digest(0xc258fdc0f7af9434),
             Digest(0xc865b3ed76b53366),
         ],
-        scratch: [2_293_504, 2_293_504],
+        scratch: [52_224, 52_224],
     },
 ];
 

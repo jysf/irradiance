@@ -82,8 +82,9 @@
 //!
 //! **The developed mix's scratch — `SPEC-093`, `DEC-084` item 6.** The mixer
 //! runs through the banded demosaic traversal in strips of 512 rows, each
-//! strip's green rows and ring cache in the caller's scratch: `T = w·(min(h,
-//! 519) + 8)` samples for a `w × h` plane (about 10 MB at 9,600 columns). With
+//! strip's four-row green ring and ring cache in the caller's scratch: `T =
+//! w·(min(h, 4) + 8)` samples for a `w × h` plane (about 230 KB at 9,600
+//! columns; `SPEC-111`, `DEC-094` item 4, where it was `w·(min(h, 519) + 8)`). With
 //! no non-identity warp each framed pixel goes straight to `dst`, so the
 //! scratch is `T`, with no full-frame intermediate. With one, the strips mix
 //! the `ActiveArea` into an `A`-sample buffer and the mono develop's warp runs
@@ -1788,12 +1789,12 @@ fn needed_scratch(
     usize::try_from(expected).map_err(|_| Error::DevelopScratchWrongLength { expected, actual })
 }
 
-/// The developed mix's strip work `T_H` and CA ring `R` (`SPEC-100`, `DEC-088`
-/// item 4) for a CA halo `halo` (`None`: the step does not run, `R = 0`), or
-/// `None` on overflow.
+/// The developed mix's strip work `T` (`SPEC-111`, `DEC-094` item 4: the same
+/// for every halo) and CA ring `R` (`SPEC-100`, `DEC-088` item 4) for a CA
+/// halo `halo` (`None`: the step does not run, `R = 0`), or `None` on
+/// overflow.
 fn mix_strip_and_ring(sensor: &Sensor, halo: Option<usize>) -> Option<(u64, u64)> {
-    let strips =
-        crate::demosaic::mix_strip_work_len(sensor.width, sensor.height, halo.unwrap_or(0))?;
+    let strips = crate::demosaic::mix_strip_work_len(sensor.width, sensor.height)?;
     let ring = match halo {
         Some(halo) => u64::try_from(halo)
             .ok()?
@@ -1807,9 +1808,10 @@ fn mix_strip_and_ring(sensor: &Sensor, halo: Option<usize>) -> Option<(u64, u64)
 }
 
 /// The developed mix's scratch (`SPEC-093` Design §7, `DEC-084` item 6 as
-/// amended by `DEC-088` item 4), as a `usize`: `T_H + R` (the strip working
-/// memory, [`crate::demosaic::mix_strip_work_len`], and the CA ring) without a
-/// non-identity warp, and `A + max(A, T_H + R)` with one (`A1`, then the strips
+/// amended by `DEC-088` item 4 and `DEC-094` item 4), as a `usize`: `T + R`
+/// (the strip working memory `T = w·(min(h, 4) + 8)`,
+/// [`crate::demosaic::mix_strip_work_len`], and the CA ring) without a
+/// non-identity warp, and `A + max(A, T + R)` with one (`A1`, then the strips
 /// and the ring in `A2`'s place while they run). With no CA step (`halo`
 /// `None`) both are `SPEC-093`'s numbers. [`Error::DevelopScratchWrongLength`]
 /// carrying `actual` on overflow.
@@ -2243,13 +2245,13 @@ fn strips_and_ring(
 
 /// The developed mix's passes (`SPEC-093` Design §5, `DEC-084` item 5), over
 /// `scratch` laid out as Design §7 records, with `SPEC-100`'s CA ring
-/// (`DEC-088` item 4; `T_H` the strip working memory, `R` the ring, both for
-/// the step's halo, `R = 0` without it; `A` the active area):
+/// (`DEC-088` item 4; `T` the strip working memory, `DEC-094` item 4; `R` the
+/// ring for the step's halo, `R = 0` without it; `A` the active area):
 ///
 /// | warp | scratch | `A1` | strips | ring | `A2` |
 /// |---|---|---|---|---|---|
-/// | no | `T_H + R` | | `[0, T_H)` | `[T_H, T_H + R)` | |
-/// | yes | `A + max(A, T_H + R)` | `[0, A)` | `[A, A + T_H)` | `[A + T_H, A + T_H + R)` | `[A, 2A)` |
+/// | no | `T + R` | | `[0, T)` | `[T, T + R)` | |
+/// | yes | `A + max(A, T + R)` | `[0, A)` | `[A, A + T)` | `[A + T, A + T + R)` | `[A, 2A)` |
 ///
 /// Without a non-identity warp the strips mix the framed rows straight into
 /// `dst`. With one they mix the `ActiveArea` into `A1`, and then the mono
@@ -2873,14 +2875,15 @@ mod tests {
         list
     }
 
-    /// `SPEC-093` AC9 (d), `FU-5`: `scratch_len` with the mix is Design §7's
-    /// strip formula, `T = w·(min(h, S + 7) + RING)` without a warp and
-    /// `A + max(A, T)` with one, as literals, and the two constants it reads
-    /// are the strip height and the traversal's ring.
+    /// `SPEC-093` AC9 (d), `FU-5`, moved by `SPEC-111` AC6 (`DEC-094` item 4):
+    /// `scratch_len` with the mix is the strip formula,
+    /// `T = w·(min(h, 4) + RING)` without a warp and `A + max(A, T)` with one,
+    /// as literals, and the constants it reads are the green ring's rows and
+    /// the traversal's ring. The strip height no longer enters it.
     #[test]
     fn ac9_scratch_len_under_the_mix_is_the_strip_formula() {
-        // The strip height S and the ring, each named.
-        assert_eq!(crate::demosaic::MIX_STRIP_ROWS, 512);
+        // The green ring's rows and the ring, each named.
+        assert_eq!(crate::demosaic::GREEN_RING_ROWS, 4);
         assert_eq!(crate::demosaic::RING, 8);
 
         let rational = |num, den| Rational { num, den };
@@ -2894,7 +2897,7 @@ mod tests {
         };
 
         // Fixture (iii): 20 x 1100, ActiveArea 18 x 1096, no warp:
-        // 20·(519 + 8) = 10,540.
+        // 20·(4 + 8) = 240 (10,540 before SPEC-111).
         let mut tall = base_sensor();
         tall.width = 20;
         tall.height = 1100;
@@ -2909,24 +2912,80 @@ mod tests {
             width: 16,
             height: 1090,
         });
-        assert_eq!(scratch_len(&tall, &options).unwrap(), 10_540);
+        assert_eq!(scratch_len(&tall, &options).unwrap(), 240);
 
-        // An 8 x 8 plane with a warp: 64 + max(64, 8·(8 + 8)) = 192.
+        // An 8 x 8 plane with a warp: 64 + max(64, 8·(4 + 8)) = 160 (192
+        // before SPEC-111).
         let mut small = base_sensor();
         small.width = 8;
         small.height = 8;
         small.opcode_lists[2] = true;
         small.opcode_list_3 = Some(optional_radial_warp());
-        assert_eq!(scratch_len(&small, &options).unwrap(), 192);
+        assert_eq!(scratch_len(&small, &options).unwrap(), 160);
 
         // Fixture (iv): (iii) with the warp, active 18·1096 = 19,728:
-        // 19,728 + max(19,728, 10,540) = 39,456.
+        // 19,728 + max(19,728, 240) = 39,456 (unchanged).
         let mut tall_warped = tall.clone();
         tall_warped.opcode_lists[2] = true;
         tall_warped.opcode_list_3 = Some(optional_radial_warp());
         assert_eq!(scratch_len(&tall_warped, &options).unwrap(), 39_456);
         // At warp_alpha 0 the warp is the identity, so it is T again.
         options.warp_alpha = 0.0;
-        assert_eq!(scratch_len(&tall_warped, &options).unwrap(), 10_540);
+        assert_eq!(scratch_len(&tall_warped, &options).unwrap(), 240);
+
+        // A 20 x 3 plane, no warp: the ring holds min(h, 4) = 3 rows, so
+        // 20·(3 + 8) = 220 (`DEC-094` item 3).
+        let mut short = base_sensor();
+        short.width = 20;
+        short.height = 3;
+        options.warp_alpha = 1.0;
+        assert_eq!(scratch_len(&short, &options).unwrap(), 220);
+    }
+
+    /// `SPEC-111` AC6 (`DEC-094` item 4): the developed mix's scratch with the
+    /// four-row green ring is never larger than the pre-`SPEC-111` strip
+    /// formula, `T_H = w·(min(h, 512 + 2H + 7) + 8)`, written here as the
+    /// reference; and strictly smaller whenever `h ≥ 5` and no warp applies.
+    /// Over widths 1 to 9 and 4,000, heights 1 to 9 and 600 to 1,200, with and
+    /// without a warp, and no CA step or a halo `H` of 0 to 3.
+    #[test]
+    fn scratch_len_never_grows() {
+        let old = |w: u64, h: u64, warp: bool, halo: Option<u64>| -> u64 {
+            let hh = halo.unwrap_or(0);
+            let t = w * (core::cmp::min(h, 512 + 2 * hh + 7) + 8);
+            let r = halo.map_or(0, |hh| 3 * (2 * hh + 2) * w);
+            let a = w * h;
+            if warp {
+                a + core::cmp::max(a, t + r)
+            } else {
+                t + r
+            }
+        };
+        let widths = (1u32..=9).chain([4000]);
+        let heights: Vec<u32> = (1u32..=9).chain(600..=1200).collect();
+        let halos = [None, Some(0usize), Some(1), Some(2), Some(3)];
+        for w in widths {
+            for &h in &heights {
+                let mut sensor = base_sensor();
+                sensor.width = w;
+                sensor.height = h;
+                sensor.active_area = None;
+                sensor.default_crop_origin = None;
+                sensor.default_crop_size = None;
+                let geometry = resolve_geometry(&sensor).unwrap();
+                for warp in [false, true] {
+                    for halo in halos {
+                        let new = mix_needed_scratch(&sensor, &geometry, warp, halo, 0).unwrap();
+                        let new = u64::try_from(new).unwrap();
+                        let reference =
+                            old(u64::from(w), u64::from(h), warp, halo.map(|v| v as u64));
+                        assert!(new <= reference, "{w} x {h} warp {warp} halo {halo:?}");
+                        if h >= 5 && !warp {
+                            assert!(new < reference, "{w} x {h} halo {halo:?}");
+                        }
+                    }
+                }
+            }
+        }
     }
 }

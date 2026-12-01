@@ -58,14 +58,17 @@ pub const ONE_HOT: [[Rational; 3]; 3] = [
 /// A sentinel no develop writes, so an untouched buffer is recognisable.
 pub const SENTINEL: u16 = 0xA5A5;
 
-/// The mono develop's own strip and ring constants, as the design names them
-/// (`DEC-084` item 6): `T = w·(min(h, S + 7) + RING)`.
+/// The developed mix's strip height (`DEC-084` item 5; the strips are
+/// unchanged), and the constants its strip work reads (`DEC-084` item 6 as
+/// amended by `DEC-094` item 4): `T = w·(min(h, GREEN_RING_ROWS) + RING)`.
 pub const STRIP_ROWS: u64 = 512;
+pub const GREEN_RING_ROWS: u64 = 4;
 pub const RING_ROWS: u64 = 8;
 
-/// `T`, the strip working memory, for a `w × h` plane (`SPEC-093` Design §7).
+/// `T`, the strip working memory, for a `w × h` plane (`SPEC-093` Design §7,
+/// `SPEC-111` / `DEC-094` item 4: the four-row green ring and the ring).
 pub fn strip_t(w: u32, h: u32) -> u64 {
-    u64::from(w) * (u64::from(h).min(STRIP_ROWS + 7) + RING_ROWS)
+    u64::from(w) * (u64::from(h).min(GREEN_RING_ROWS) + RING_ROWS)
 }
 
 /// `A + max(A, T)`, the mix's scratch with a non-identity warp.

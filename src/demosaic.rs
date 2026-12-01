@@ -591,20 +591,26 @@ where
     N: Fn(u32, u32) -> u16,
     Sink: FnMut(usize, u16, u16, u16),
 {
-    // The band's own working memory, allocated here: its green rows and the
-    // ring (`SPEC-093` moved the ring's allocation out of the traversal).
+    // The band's own working memory, allocated here: the ring and the green
+    // ring (`SPEC-093` moved the ring's allocation out of the traversal;
+    // `SPEC-111`, `DEC-094` item 2, put the band's green on the four-row ring),
+    // so it does not grow with the band's height.
     let w = usize::try_from(sensor.width).unwrap_or(0);
     let h = usize::try_from(sensor.height).unwrap_or(0);
-    let mut work = vec![0u16; band_work_len(w, h, rows)];
+    let mut work = vec![0u16; band_work_len::<GreenRing>(w, h, rows)];
     develop_rows_banded_in(sensor, rows, normalize, &mut work, emit)
 }
 
-/// The samples [`develop_rows_banded_in`] reads from `work` for source rows
-/// `rows` of a `w × h` plane: the band's `w·local_rows` green rows (its rows
-/// plus the halo, the local top rounded down to even) and the `RING·w` ring.
-fn band_work_len(w: usize, h: usize, rows: (usize, usize)) -> usize {
+/// The samples the band traversal for green storage `G` reads from `work` for
+/// source rows `rows` of a `w × h` plane: the `RING·w` ring, then
+/// `G::rows(local_rows)·w` of green, where `local_rows` is the band's rows plus
+/// the halo, the local top rounded down to even. For [`GreenRing`] that is at
+/// most [`band_ring_work_len`], whatever the band's height (`DEC-094` item 3).
+fn band_work_len<G: GreenRows>(w: usize, h: usize, rows: (usize, usize)) -> usize {
     let (lo, hi) = band_extent(h, rows);
-    hi.saturating_sub(lo).saturating_add(RING).saturating_mul(w)
+    G::rows(hi.saturating_sub(lo))
+        .saturating_add(RING)
+        .saturating_mul(w)
 }
 
 /// The local plane a band develops: rows `lo..hi`, its rows `s0..s1` plus
@@ -615,68 +621,37 @@ fn band_extent(h: usize, (s0, s1): (usize, usize)) -> (usize, usize) {
     (lo, hi)
 }
 
-/// The most rows one band of at most [`MIX_STRIP_ROWS`] rows develops: its
-/// rows, [`BAND_HALO`] each side, and one more for the even local top.
-pub(crate) const MIX_STRIP_LOCAL_ROWS: usize = MIX_STRIP_ROWS + 2 * BAND_HALO + 1;
-
 /// The developed mix's strip height (`SPEC-093`, `DEC-084` item 5): the mixer
 /// runs through [`develop_rows_banded_in`] in strips of this many rows.
-/// Private; strips are output-invariant, so only the scratch size reads it.
+/// Private; strips are output-invariant, and since `SPEC-111` (`DEC-094` item
+/// 4) the strip work no longer depends on it, so only the strips read it.
 pub(crate) const MIX_STRIP_ROWS: usize = 512;
 
-/// `T_H`, the developed mix's strip working memory for a `w × h` plane and a
-/// CA halo of `halo` rows (`SPEC-093` Design §7, `SPEC-100` / `DEC-088` item
-/// 4): `w·(min(h, S + 2H + 7) + RING)` samples, enough for
-/// [`develop_rows_banded_in`] on any band of at most [`MIX_STRIP_ROWS`] `+ 2H`
-/// rows (a strip and its CA halo on each side). `halo = 0` is `SPEC-093`'s
-/// `T`. `None` on overflow.
-pub(crate) fn mix_strip_work_len(w: u32, h: u32, halo: usize) -> Option<u64> {
-    let band = u64::try_from(halo)
-        .ok()?
-        .checked_mul(2)?
-        .checked_add(MIX_STRIP_LOCAL_ROWS as u64)?;
-    let local = core::cmp::min(u64::from(h), band);
-    local.checked_add(RING as u64)?.checked_mul(u64::from(w))
+/// `T`, the developed mix's strip working memory for a `w × h` plane
+/// (`SPEC-093` Design §7, `DEC-084` item 6 as amended by `DEC-088` item 4 and
+/// `SPEC-111` / `DEC-094` item 4): `w·(min(h, 4) + RING)` samples, the ring and
+/// the four-row green ring [`develop_rows_banded_in`] reads for a band of any
+/// height, so neither the strip height nor the CA halo enters it. `None` on
+/// overflow.
+pub(crate) fn mix_strip_work_len(w: u32, h: u32) -> Option<u64> {
+    let green = core::cmp::min(u64::from(h), GREEN_RING_ROWS as u64);
+    green.checked_add(RING as u64)?.checked_mul(u64::from(w))
 }
 
 /// [`develop_rows_banded`] with its working memory from the caller
-/// (`SPEC-093`, `DEC-084` item 5): `work` holds the ring (its first `RING·w`
-/// samples) and the band's green rows (the next `w·local_rows`), so the band
-/// allocates nothing and clones nothing. The traversal reads the same values in
-/// the same order as [`develop_rows_banded`], which calls this, so the output
-/// is the same.
+/// (`SPEC-093`, `DEC-084` item 5): `work` holds the `RING·w` ring and then the
+/// band's green on the four-row green ring ([`GreenRing`]; `SPEC-109`,
+/// `DEC-093`; every band caller since `SPEC-111`, `DEC-094` item 2), at most
+/// [`band_ring_work_len`] samples whatever the band's height. So the band
+/// allocates nothing and clones nothing. The kernel reads the same green
+/// values in the same order as the plane would give, so every emitted pixel is
+/// the plane form's, bit for bit; [`develop_rows_banded`] calls this.
 ///
 /// [`Error::DevelopScratchWrongLength`] if `work` is shorter than the band
 /// needs (unreachable from the developed mix, which sizes it by
-/// [`mix_strip_work_len`]); nothing is emitted then.
+/// [`mix_strip_work_len`]); nothing is emitted then. A longer `work` is fine:
+/// the traversal reads only the samples it needs.
 pub(crate) fn develop_rows_banded_in<N, Sink>(
-    sensor: &Sensor,
-    rows: (usize, usize),
-    normalize: &N,
-    work: &mut [u16],
-    emit: Sink,
-) -> Result<(), Error>
-where
-    N: Fn(u32, u32) -> u16,
-    Sink: FnMut(usize, u16, u16, u16),
-{
-    develop_rows_banded_green_in::<GreenPlane, N, Sink>(sensor, rows, normalize, work, emit)
-}
-
-/// The samples [`develop_rows_banded_ring_in`] reads from `work` for a
-/// `w`-wide plane: the `RING·w` ring and the [`GREEN_RING_ROWS`]`·w` green
-/// ring, whatever the band's height (`SPEC-109`, `DEC-093`).
-pub(crate) fn band_ring_work_len(w: usize) -> usize {
-    RING.saturating_add(GREEN_RING_ROWS).saturating_mul(w)
-}
-
-/// [`develop_rows_banded_in`] with the four-row green ring in place of the
-/// band's green rows (`SPEC-109`, `DEC-093`): `work` holds the `RING·w` ring
-/// and then the [`GREEN_RING_ROWS`]`·w` green ring
-/// ([`band_ring_work_len`]). The kernel reads the same green values in the
-/// same order ([`GreenRing`]), so every emitted pixel is the plane form's, bit
-/// for bit. The warped colour develop's band traversal.
-pub(crate) fn develop_rows_banded_ring_in<N, Sink>(
     sensor: &Sensor,
     rows: (usize, usize),
     normalize: &N,
@@ -690,9 +665,34 @@ where
     develop_rows_banded_green_in::<GreenRing, N, Sink>(sensor, rows, normalize, work, emit)
 }
 
+/// The samples [`develop_rows_banded_in`] reads from `work` for a band of any
+/// height of a `w`-wide plane: the `RING·w` ring and the [`GREEN_RING_ROWS`]`·w`
+/// green ring (`SPEC-109`, `DEC-093`).
+pub(crate) fn band_ring_work_len(w: usize) -> usize {
+    RING.saturating_add(GREEN_RING_ROWS).saturating_mul(w)
+}
+
+/// The band traversal over the plane-indexed green rows: the pre-`SPEC-111`
+/// [`develop_rows_banded_in`], kept only as the test oracle every band
+/// traversal is compared against (`DEC-094` item 5).
+#[cfg(test)]
+fn develop_rows_banded_plane_in<N, Sink>(
+    sensor: &Sensor,
+    rows: (usize, usize),
+    normalize: &N,
+    work: &mut [u16],
+    emit: Sink,
+) -> Result<(), Error>
+where
+    N: Fn(u32, u32) -> u16,
+    Sink: FnMut(usize, u16, u16, u16),
+{
+    develop_rows_banded_green_in::<GreenPlane, N, Sink>(sensor, rows, normalize, work, emit)
+}
+
 /// The band traversal for green storage `G`: [`develop_rows_banded_in`]
-/// (`G` = [`GreenPlane`]) and [`develop_rows_banded_ring_in`] (`G` =
-/// [`GreenRing`]).
+/// (`G` = [`GreenRing`]) and, in tests, the plane oracle (`G` =
+/// [`GreenPlane`]).
 fn develop_rows_banded_green_in<G, N, Sink>(
     sensor: &Sensor,
     rows: (usize, usize),
@@ -860,16 +860,16 @@ fn u32_from(v: usize) -> u32 {
 /// The **fused** colour-develop demosaic (`SPEC-049`, `DEC-042`): the same
 /// Hamilton-Adams kernel as [`demosaic_into`], but driven as a single
 /// output-row sweep that normalises each mosaic sample **exactly once** into a
-/// small rolling ring of normalised rows, keeps the finalised green in
-/// caller-owned `green` storage (not in `dst`; its indexing a type parameter,
-/// [`GreenRows`]: the `w·h` plane here and for every caller but one, a
-/// four-row ring for the warped colour develop, `SPEC-109`, `DEC-093`), and
+/// small rolling ring of normalised rows, keeps the finalised green in a
+/// four-row green ring (not in `dst`, and not in a `w·h` plane; [`GreenRing`],
+/// `SPEC-109` / `DEC-093`, for every caller since `SPEC-111` / `DEC-094`), and
 /// hands each pixel's
 /// camera-RGB triple to `emit` rather than writing a `camera_rgb` intermediate.
 /// [`crate::color::develop_color_into`] supplies `normalize` (per-CFA-slot level
 /// normalisation) and an `emit` that applies the colour matrix straight into
 /// `dst`, so neither the `normalized` mosaic nor the `camera_rgb` buffer is
-/// allocated — only the `w·h` green plane and the `RING`-row cache.
+/// allocated — only one work buffer of `(RING + min(h, 4))·w` samples: the
+/// `RING`-row cache and the green ring.
 ///
 /// **Why a rolling cache (`DEC-042`, revised).** The first cut normalised on
 /// every neighbour read (up to ~9× per photosite), which kept the memory win
@@ -908,12 +908,12 @@ fn u32_from(v: usize) -> u32 {
 ///
 /// Never panics: every read goes through `.get` (cached interior) or reflects
 /// into range (border), green reads and writes are `.get`/`.get_mut`, and all
-/// arithmetic is checked/saturating/wrapping. `green` and the `emit` destination
-/// are caller-owned and sized by the caller (`DEC-016`); a short `green` plane
-/// would read/write short rather than panic.
+/// arithmetic is checked/saturating/wrapping. The `emit` destination is
+/// caller-owned and sized by the caller (`DEC-016`); the work buffer is sized
+/// here from the sensor, and a short one would only read/write short rather
+/// than panic.
 pub(crate) fn develop_color_fused<N, Setup, Sink>(
     sensor: &Sensor,
-    green: &mut [u16],
     normalize: &N,
     setup: Setup,
 ) -> Result<(), Error>
@@ -922,16 +922,59 @@ where
     Setup: FnOnce() -> Result<Sink, Error>,
     Sink: FnMut(usize, u16, u16, u16),
 {
-    // The rolling ring of normalised rows, allocated here for the whole-plane
-    // callers (`SPEC-093` moved it out of the traversal). `w` is a `u32`, so
-    // `RING·w` cannot overflow a 64-bit `usize`; an empty ring on the
-    // impossible overflow only sends every read down the reflecting path.
+    // The traversal's one work buffer, allocated here for the whole-plane
+    // callers: the rolling ring of normalised rows (`SPEC-093` moved it out of
+    // the traversal), then the green ring (`SPEC-111`, `DEC-094` item 1), so
+    // nothing scales with the height. `w` is a `u32`, so `(RING + 4)·w` cannot
+    // overflow a 64-bit `usize`; an empty buffer on the impossible overflow
+    // only sends every read down the reflecting path.
     let w = usize::try_from(sensor.width).unwrap_or(0);
-    let mut cache = match RING.checked_mul(w) {
+    let h = usize::try_from(sensor.height).unwrap_or(0);
+    let mut work = match GreenRing::rows(h)
+        .checked_add(RING)
+        .and_then(|rows| rows.checked_mul(w))
+    {
         Some(n) => vec![0u16; n],
         None => Vec::new(),
     };
-    develop_color_fused_in(sensor, sensor.height, green, &mut cache, normalize, setup)
+    let split = core::cmp::min(RING.saturating_mul(w), work.len());
+    let (cache, green) = work.split_at_mut(split);
+    develop_color_fused_green_in::<GreenRing, N, Setup, Sink>(
+        sensor,
+        sensor.height,
+        green,
+        cache,
+        normalize,
+        setup,
+    )
+}
+
+/// The whole-plane traversal over a `w·h` green plane: the pre-`SPEC-111`
+/// [`develop_color_fused`], kept only as the test oracle the ring traversal
+/// is compared against (`DEC-094` item 5).
+#[cfg(test)]
+fn develop_color_fused_plane<N, Setup, Sink>(
+    sensor: &Sensor,
+    normalize: &N,
+    setup: Setup,
+) -> Result<(), Error>
+where
+    N: Fn(u32, u32) -> u16,
+    Setup: FnOnce() -> Result<Sink, Error>,
+    Sink: FnMut(usize, u16, u16, u16),
+{
+    let w = usize::try_from(sensor.width).unwrap_or(0);
+    let h = usize::try_from(sensor.height).unwrap_or(0);
+    let mut green = vec![0u16; w.saturating_mul(h)];
+    let mut cache = vec![0u16; RING.saturating_mul(w)];
+    develop_color_fused_green_in::<GreenPlane, N, Setup, Sink>(
+        sensor,
+        sensor.height,
+        &mut green,
+        &mut cache,
+        normalize,
+        setup,
+    )
 }
 
 /// The rolling ring's height, in rows (`DEC-042`, revised): safely larger than
@@ -940,36 +983,15 @@ where
 /// scratch ([`mix_strip_work_len`]) is sized from it (`SPEC-093`).
 pub(crate) const RING: usize = 8;
 
-/// [`develop_color_fused`] over a plane of `height` rows (the sensor's, or a
-/// band's local height) with the ring `cache` (`RING·width` samples) from the
-/// caller (`SPEC-093`): the traversal itself, allocating nothing. Every read and
-/// write is the one [`develop_color_fused`] documents.
-pub(crate) fn develop_color_fused_in<N, Setup, Sink>(
-    sensor: &Sensor,
-    height: u32,
-    green: &mut [u16],
-    cache: &mut [u16],
-    normalize: &N,
-    setup: Setup,
-) -> Result<(), Error>
-where
-    N: Fn(u32, u32) -> u16,
-    Setup: FnOnce() -> Result<Sink, Error>,
-    Sink: FnMut(usize, u16, u16, u16),
-{
-    develop_color_fused_green_in::<GreenPlane, N, Setup, Sink>(
-        sensor, height, green, cache, normalize, setup,
-    )
-}
-
 /// Where the fused kernel keeps its finalised green (`DEC-042`; `SPEC-109`,
 /// `DEC-093`): the index of each green sample in the caller's `green`
 /// storage. The kernel finalises green row `y + 1` before it emits row `y`,
 /// and red/blue for row `y` read green rows `y − 1` to `y + 1` only (the
 /// border path reflects into the same rows), so any storage that keeps those
-/// rows apart gives the same values. Two forms, each a monomorphised copy of
-/// the one kernel: [`GreenPlane`] (`row·w`, every caller's since `SPEC-049`)
-/// and [`GreenRing`] (`(row & 3)·w`, the warped colour develop's).
+/// rows apart gives the same values. One production form, [`GreenRing`]
+/// (`(row & 3)·w`, every caller's since `SPEC-111`, `DEC-094`); the `w·h`
+/// plane `GreenPlane` (`row·w`, every caller's from `SPEC-049` to `SPEC-110`)
+/// is kept only as the tests' oracle.
 pub(crate) trait GreenRows {
     /// The index of green row `row`'s first sample in a `w`-wide store.
     fn row_base(row: usize, w: usize) -> Option<usize>;
@@ -980,9 +1002,12 @@ pub(crate) trait GreenRows {
     fn rows(height: usize) -> usize;
 }
 
-/// The `w·h` green plane: row `y` at `y·w` (`DEC-042`), today's code.
+/// The `w·h` green plane: row `y` at `y·w` (`DEC-042`), the storage before
+/// `SPEC-111`; the test oracle only (`DEC-094` item 5).
+#[cfg(test)]
 pub(crate) struct GreenPlane;
 
+#[cfg(test)]
 impl GreenRows for GreenPlane {
     #[inline(always)]
     fn row_base(row: usize, w: usize) -> Option<usize> {
@@ -1008,6 +1033,7 @@ pub(crate) const GREEN_RING_ROWS: usize = 4;
 const GREEN_RING_MASK: usize = GREEN_RING_ROWS - 1;
 
 /// The four-row green ring (`SPEC-109`, `DEC-093`): row `y` at `(y & 3)·w`.
+/// Every caller's green storage since `SPEC-111` (`DEC-094`).
 pub(crate) struct GreenRing;
 
 impl GreenRows for GreenRing {
@@ -1022,13 +1048,20 @@ impl GreenRows for GreenRing {
         plane_index(width, x, y & mask)
     }
 
+    /// `min(height, 4)` (`DEC-094` item 3): a plane under four rows uses
+    /// slots `0..height` only (`y & 3 = y` there), so no work grows on any
+    /// input, however small.
     #[inline(always)]
-    fn rows(_height: usize) -> usize {
-        GREEN_RING_ROWS
+    fn rows(height: usize) -> usize {
+        core::cmp::min(height, GREEN_RING_ROWS)
     }
 }
 
-/// [`develop_color_fused_in`] for green storage `G` ([`GreenRows`]).
+/// The fused traversal itself over a plane of `height` rows (the sensor's, or
+/// a band's local height), for green storage `G` ([`GreenRows`]), with the ring
+/// `cache` (`RING·width` samples) and the `green` store from the caller
+/// (`SPEC-093`, `SPEC-109`): it allocates nothing. Every read and write is the
+/// one [`develop_color_fused`] documents.
 fn develop_color_fused_green_in<G, N, Setup, Sink>(
     sensor: &Sensor,
     height: u32,
@@ -1271,7 +1304,7 @@ fn cache_green_interior(
 }
 
 /// Pass-2 red and blue at an **interior** pixel, reading the normalised ring
-/// (`src`) by direct index and the finalised greens from the `w·h` green plane —
+/// (`src`) by direct index and the finalised greens from the green store —
 /// the memoised twin of [`fused_interpolate_red_blue`], feeding the shared
 /// [`colour_difference`] / [`diagonal_from_neighbours`] kernels on the same
 /// neighbours in the same order, so the result is bit-identical. The site's own
@@ -1372,8 +1405,8 @@ fn norm_sample_i32<N: Fn(u32, u32) -> u16>(
     i32::from(normalize(rx, ry))
 }
 
-/// The finalised green at `(x, y)` (reflect border) read from the fused `w·h`
-/// green plane, the counterpart of [`green_sample`] (which reads green from the
+/// The finalised green at `(x, y)` (reflect border) read from the fused
+/// green store `G`, the counterpart of [`green_sample`] (which reads green from the
 /// interleaved `dst`). `0` if the index somehow does not resolve — unreachable
 /// after a reflect into range, but never a panic.
 fn green_plane_sample<G: GreenRows>(green: &[u16], width: u32, height: u32, x: i64, y: i64) -> i32 {
@@ -2269,7 +2302,9 @@ mod tests {
     /// the green rows of the plane, for every Bayer phase, odd and even band
     /// tops and phase origins, bands at the top and bottom edges (where the
     /// border path reflects), one-row bands, and the whole plane, on planes of
-    /// one to nineteen rows. A three-row ring fails it (mutant 7).
+    /// one to nineteen rows. A three-row ring fails it (mutant 7). Since
+    /// `SPEC-111` (AC2, `DEC-094` items 2 and 5) the ring side is the one band
+    /// form and the plane side the `#[cfg(test)]` oracle.
     #[test]
     fn green_ring_traversal_equals_the_plane() {
         let patterns = [[0, 1, 1, 2], [2, 1, 1, 0], [1, 0, 2, 1], [1, 2, 0, 1]];
@@ -2284,10 +2319,10 @@ mod tests {
             let emit = |pixel: usize, r: u16, g: u16, b: u16| out.push((pixel, r, g, b));
             if ring {
                 let mut work = vec![0xA5A5u16; band_ring_work_len(w)];
-                develop_rows_banded_ring_in(sensor, rows, &normalize, &mut work, emit).unwrap();
-            } else {
-                let mut work = vec![0xA5A5u16; band_work_len(w, h, rows)];
                 develop_rows_banded_in(sensor, rows, &normalize, &mut work, emit).unwrap();
+            } else {
+                let mut work = vec![0xA5A5u16; band_work_len::<GreenPlane>(w, h, rows)];
+                develop_rows_banded_plane_in(sensor, rows, &normalize, &mut work, emit).unwrap();
             }
             out
         };
@@ -2312,6 +2347,95 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+    /// The `(pixel, r, g, b)` sequence the whole-plane traversal emits: the
+    /// ring ([`develop_color_fused`]) or the plane oracle.
+    fn whole_plane_sequence(sensor: &Sensor, ring: bool) -> Vec<(usize, u16, u16, u16)> {
+        let normalize = |x: u32, y: u32| -> u16 {
+            let v = x.wrapping_mul(7919) ^ y.wrapping_mul(104_729) ^ (x * y);
+            u16::try_from(v % 60000).unwrap_or(0)
+        };
+        let mut out = Vec::new();
+        let sink = &mut out;
+        let setup =
+            move || Ok(move |pixel: usize, r: u16, g: u16, b: u16| sink.push((pixel, r, g, b)));
+        if ring {
+            develop_color_fused(sensor, &normalize, setup).unwrap();
+        } else {
+            develop_color_fused_plane(sensor, &normalize, setup).unwrap();
+        }
+        out
+    }
+
+    /// SPEC-111 AC1 (`DEC-094` item 1): the whole-plane traversal on the
+    /// four-row green ring emits the same `(pixel, r, g, b)` sequence as the
+    /// plane-indexed oracle, for every Bayer phase, three phase origins and
+    /// heights 1 to 19 (width 13), and on a 65 × 7 plane whose interior is
+    /// wider than a cache line of green.
+    #[test]
+    fn whole_plane_ring_traversal_equals_the_plane() {
+        let patterns = [[0, 1, 1, 2], [2, 1, 1, 0], [1, 0, 2, 1], [1, 2, 0, 1]];
+        for pattern in patterns {
+            for origin in [(0, 0), (1, 1), (2, 3)] {
+                let mut sizes: Vec<(u32, u32)> = [1u32, 2, 3, 4, 5, 6, 12, 19]
+                    .iter()
+                    .map(|&h| (13, h))
+                    .collect();
+                sizes.push((65, 7));
+                for (width, height) in sizes {
+                    let sensor = ring_sensor(width, height, pattern, origin);
+                    let plane = whole_plane_sequence(&sensor, false);
+                    assert_eq!(plane.len(), (width * height) as usize);
+                    assert!(
+                        whole_plane_sequence(&sensor, true) == plane,
+                        "{pattern:?} origin {origin:?} {width} x {height}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// SPEC-111 (`DEC-094` item 3): the ring holds `min(h, 4)` rows, so a
+    /// plane or band under four rows develops with only its own rows of green
+    /// work, and still equals the plane.
+    #[test]
+    fn green_ring_rows_never_exceed_the_height() {
+        for h in 0..10usize {
+            assert_eq!(GreenRing::rows(h), h.min(4), "h {h}");
+        }
+        let normalize =
+            |x: u32, y: u32| -> u16 { u16::try_from((x * 31 + y * 977) % 4096).unwrap_or(0) };
+        for height in [1u32, 2, 3] {
+            let sensor = ring_sensor(13, height, [0, 1, 1, 2], (0, 0));
+            let h = height as usize;
+            // Exactly `(RING + h)·w` of work: one sample less is refused.
+            let exact = (RING + h) * 13;
+            assert_eq!(band_work_len::<GreenRing>(13, h, (0, h)), exact);
+            let mut ring = Vec::new();
+            let mut work = vec![0u16; exact];
+            develop_rows_banded_in(&sensor, (0, h), &normalize, &mut work, |p, r, g, b| {
+                ring.push((p, r, g, b));
+            })
+            .unwrap();
+            let mut short = vec![0u16; exact - 1];
+            assert!(develop_rows_banded_in(
+                &sensor,
+                (0, h),
+                &normalize,
+                &mut short,
+                |_, _, _, _| {}
+            )
+            .is_err());
+            let mut plane = Vec::new();
+            let mut work = vec![0u16; band_work_len::<GreenPlane>(13, h, (0, h))];
+            develop_rows_banded_plane_in(&sensor, (0, h), &normalize, &mut work, |p, r, g, b| {
+                plane.push((p, r, g, b));
+            })
+            .unwrap();
+            assert_eq!(plane.len(), 13 * h);
+            assert!(ring == plane, "height {height}");
+            assert!(whole_plane_sequence(&sensor, true) == whole_plane_sequence(&sensor, false));
         }
     }
 }

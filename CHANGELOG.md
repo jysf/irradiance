@@ -90,6 +90,18 @@ the patch lane files fixes here (`[Unreleased] → Fixed`), and a release spec
 
 ### Changed
 
+- **No colour entry holds a full-size green plane any more** (SPEC-111,
+  STAGE-041, PROJ-006, DEC-094). The unwarped colour develop
+  (`develop_color_into`, `develop_color_f32_into` and their threaded forms), the
+  sensor-geometry planes (`srgb_linear_plane_into`, `srgb_linear_plane_f32_into`,
+  `mono_mix_plane_into`) and their `_rows_` forms, `demosaic_into_threaded` and
+  the developed mix keep their finalised green in a four-row ring. Peak memory
+  falls by about 121 MB on a 60 MP frame. The output is unchanged, byte for byte.
+  `scratch_len` with `mono_mix` now returns a smaller number on a file without an
+  applied warp (on the Leica M11, 5,025,472 samples become 114,432), and the same
+  or smaller with one. Size the scratch with `scratch_len` rather than keep an
+  old value: `develop_with_scratch_into` checks the length exactly.
+
 - **The sensor-geometry planes take 0.76× to 0.80× the time on the Leica Q2,
   Q3 and SL3** (SPEC-110, STAGE-041, PROJ-006, DEC-087). The CA step that
   resamples red and blue does the same arithmetic with less repeated work. The

@@ -110,9 +110,10 @@
 //! Like [`crate::plane::unpack_into`], [`crate::develop::develop_into`] and
 //! [`crate::demosaic::demosaic_into`], the public functions here write a
 //! caller-owned `dst`. [`develop_color_into`] and [`develop_color_f32_into`]
-//! allocate one internal `width·height` green plane (`SPEC-049`'s fuse,
-//! `DEC-042`): the mosaic is level-normalised once into a small rolling row
-//! cache (not a full scratch plane) and the colour matrix is applied straight
+//! allocate no `width·height` scratch (`SPEC-049`'s fuse, `DEC-042`; the green
+//! on a four-row ring since `SPEC-111`, `DEC-094`): the mosaic is
+//! level-normalised once into a small rolling row cache (not a full scratch
+//! plane) and the colour matrix is applied straight
 //! into `dst`, so neither a normalized mosaic nor a camera-RGB intermediate is
 //! allocated. The public `src`/`dst` stay caller-owned.
 //!
@@ -177,8 +178,7 @@
 
 use crate::demosaic::{
     band_count, band_edge, band_ring_work_len, check_supported_bayer, develop_color_fused,
-    develop_rows_banded, develop_rows_banded_in, develop_rows_banded_ring_in, is_supported_bayer,
-    run_bands, run_row_bands,
+    develop_rows_banded, develop_rows_banded_in, is_supported_bayer, run_bands, run_row_bands,
 };
 use crate::develop::{
     black_pattern_dims, normalize_range, oriented_dimensions, output_coords_from_crop,
@@ -402,18 +402,19 @@ pub fn to_srgb_linear_into(
 /// `0`/`2^bits-1`), clamped per `DEC-018`. Rather than materialise a normalized
 /// mosaic and a `camera_rgb` intermediate, the fused path (`DEC-042`) sweeps one
 /// output row at a time: it level-normalises each sample **once** into a small
-/// rolling cache of recent rows, writes the finalised green into a single
-/// `width·height` green plane, then interpolates red/blue, assembles the
+/// rolling cache of recent rows, writes the finalised green into a four-row
+/// green ring (`SPEC-111`, `DEC-094`), then interpolates red/blue, assembles the
 /// camera-RGB triple in registers, and applies the colour matrix
 /// (`build_camera_to_srgb_linear`) straight into `dst`. The `u16` output is
 /// **byte-identical** to the pre-fuse `normalize → demosaic_into → matrix`
 /// composition (the colour goldens and `tests/color_oracle.rs`'s byte-equivalence
 /// test are the gate).
 ///
-/// The public `src`/`dst` are caller-owned (`DEC-016`); the only `width·height`
-/// scratch is the green plane (`~47 MB` at 23 MP, down from the pre-fuse
-/// `~187 MB`; with a mandatory warp, no green plane but the bands' rings,
-/// `SPEC-109`); the rolling normalised-row cache is a few rows, negligible.
+/// The public `src`/`dst` are caller-owned (`DEC-016`); there is no
+/// `width·height` scratch (the green plane, `~47 MB` at 23 MP, went with
+/// `SPEC-111`, `DEC-094`; with a mandatory warp, the bands' rings, `SPEC-109`):
+/// the rolling normalised-row cache and the four-row green ring are a few rows,
+/// negligible.
 ///
 /// `OpcodeList1`'s first `FixBadPixelsConstant`, whatever its flags, is applied
 /// on the raw mosaic as each sample is read, before the levels (`SPEC-098`,
@@ -480,7 +481,7 @@ fn develop_color_into_with_threads(
     threads: usize,
 ) -> Result<Option<WarpedBands>, Error> {
     check_colour_required_processing(sensor)?;
-    let (expected_src, output) = check_color_buffers(sensor, src.len(), dst.len())?;
+    let output = check_color_buffers(sensor, src.len(), dst.len())?;
     // The black pattern and the `GainMap`s resolve before any allocation or
     // write (`DEC-068` §2, `DEC-069` §3), and the match on their shapes runs
     // once, here, not per pixel.
@@ -507,7 +508,6 @@ fn develop_color_into_with_threads(
     with_normalizer!(sensor, src, levels, gains, fix, |normalize| {
         develop_color_with(
             sensor,
-            expected_src,
             output,
             &normalize,
             dst,
@@ -537,9 +537,10 @@ fn develop_color_into_with_threads(
 /// commutes with the quantise-then-divide: each kept pixel is quantised, then
 /// divided, then written to its output slot.
 ///
-/// The only internal scratch is the `width·height` green plane (with a
-/// mandatory warp, the bands' camera-row and green rings instead, `SPEC-109`);
-/// `src`/`dst` are caller-owned (`DEC-016`).
+/// The only internal scratch is a few rows: the row cache and the four-row
+/// green ring (`SPEC-111`, `DEC-094`; with a mandatory warp, the bands'
+/// camera-row and green rings, `SPEC-109`); `src`/`dst` are caller-owned
+/// (`DEC-016`).
 ///
 /// # Errors
 ///
@@ -584,7 +585,7 @@ fn develop_color_f32_into_with_threads(
     threads: usize,
 ) -> Result<Option<WarpedBands>, Error> {
     check_colour_required_processing(sensor)?;
-    let (expected_src, output) = check_color_buffers(sensor, src.len(), dst.len())?;
+    let output = check_color_buffers(sensor, src.len(), dst.len())?;
     // As in `develop_color_into`: resolve the black pattern and the
     // `GainMap`s once, before any write (`DEC-068` §2, `DEC-069` §3).
     let levels = resolve_colour_levels(sensor)?;
@@ -608,7 +609,6 @@ fn develop_color_f32_into_with_threads(
     with_normalizer!(sensor, src, levels, gains, fix, |normalize| {
         develop_color_with(
             sensor,
-            expected_src,
             output,
             &normalize,
             dst,
@@ -620,8 +620,8 @@ fn develop_color_f32_into_with_threads(
 }
 
 /// The colour develop's body for one resolved normalizer, shared by every
-/// single-thread colour entry (`SPEC-049`'s fuse, `DEC-042`): one `width·height`
-/// green plane, the one fused traversal, and a sink that maps each developed
+/// single-thread colour entry (`SPEC-049`'s fuse, `DEC-042`): the one fused
+/// traversal (its green on the four-row ring, `SPEC-111`, `DEC-094`), and a sink that maps each developed
 /// plane pixel to its `dst` sample group of `C` samples (`slots`: the `SPEC-050`
 /// crop/orient scatter, or the `SPEC-091` identity) and writes it with `store`
 /// (each entry's own arithmetic on the camera triple; `C` is 3 for an RGB
@@ -631,7 +631,6 @@ fn develop_color_f32_into_with_threads(
 /// nothing is written unless it succeeds.
 fn develop_color_with<T, P, K, B, S, N, const C: usize>(
     sensor: &Sensor,
-    expected_src: usize,
     slots: P,
     normalize: &N,
     dst: &mut [T],
@@ -644,11 +643,11 @@ where
     S: Fn(&mut [T; C], &K, [u16; 3]),
     N: Fn(u32, u32) -> u16,
 {
-    // The one remaining scratch buffer: the `width·height` green plane.
-    let mut green = vec![0u16; expected_src];
+    // No `width·height` scratch: the traversal's only work is its row cache
+    // and the four-row green ring (`SPEC-111`, `DEC-094` item 1).
     let (dst_groups, _remainder) = dst.as_chunks_mut::<C>();
 
-    develop_color_fused(sensor, &mut green, normalize, || {
+    develop_color_fused(sensor, normalize, || {
         let coefficients = build()?;
         let mut slots = slots;
         Ok(move |pixel: usize, r: u16, g: u16, b: u16| {
@@ -761,8 +760,9 @@ impl PixelSlot for WholePlane {
 /// unclamped values see [`srgb_linear_plane_f32_into`].
 ///
 /// `src` is the unpacked raw mosaic (`width·height`); both buffers are
-/// caller-owned (`DEC-016`), and the internal scratch is the `width·height`
-/// green plane (plus, when red and blue are resampled, a ring of `2H + 2`
+/// caller-owned (`DEC-016`), and the internal scratch is a few rows: the row
+/// cache and the four-row green ring (`SPEC-111`, `DEC-094`; plus, when red
+/// and blue are resampled, a ring of `2H + 2`
 /// camera-RGB rows, `H` the step's halo: three rows on the held Leica files).
 /// For a plane too large to hold at once, develop it in row strips with
 /// [`srgb_linear_plane_rows_into`].
@@ -1070,8 +1070,9 @@ pub fn mono_mix_row(sensor: &Sensor, weights: &[Rational; 3]) -> Result<[i32; 3]
 /// the plain fold at every pixel, bit for bit.
 ///
 /// `src` is the unpacked raw mosaic (`width·height`); both buffers are
-/// caller-owned (`DEC-016`), and the one internal scratch is the `width·height`
-/// green plane. For row strips use [`mono_mix_plane_rows_into`].
+/// caller-owned (`DEC-016`), and the internal scratch is a few rows: the row
+/// cache and the four-row green ring (`SPEC-111`, `DEC-094`). For row strips
+/// use [`mono_mix_plane_rows_into`].
 ///
 /// # Errors
 ///
@@ -1325,7 +1326,7 @@ pub(crate) enum MixTarget {
 /// The developed mix's strip pass (`DEC-084` item 5): the mixed value of every
 /// pixel of `target`'s rows, written to `out` through `target`'s slot, in strips
 /// of `MIX_STRIP_ROWS` rows, each strip through the band traversal on the
-/// caller's `work` (`T_H` samples, [`crate::demosaic::mix_strip_work_len`]).
+/// caller's `work` (`T` samples, [`crate::demosaic::mix_strip_work_len`]).
 /// Strips are output-invariant (the band's halo), so each value is the whole
 /// plane's [`mono_mix_plane_into`] value at that pixel.
 ///
@@ -1602,7 +1603,7 @@ where
     S: Fn(&mut [T; C], &K, [u16; 3]),
 {
     check_sensor_geometry_required_processing(sensor)?;
-    let expected_src = check_plane_buffers(sensor, src.len(), None, dst.len(), samples)?;
+    check_plane_buffers(sensor, src.len(), None, dst.len(), samples)?;
     let levels = resolve_colour_levels(sensor)?;
     let gains = resolve_colour_gain_maps(sensor)?;
     let fix = resolve_colour_bad_pixels(sensor)?;
@@ -1610,28 +1611,12 @@ where
     // the colour calibration. Without a CA step the body is the one it was.
     let Some(shift) = resolve_chromatic_shift(sensor)? else {
         return with_normalizer!(sensor, src, levels, gains, fix, |normalize| {
-            develop_color_with(
-                sensor,
-                expected_src,
-                WholePlane,
-                &normalize,
-                dst,
-                build,
-                store,
-            )
+            develop_color_with(sensor, WholePlane, &normalize, dst, build, store)
         });
     };
     let coefficients = build()?;
     with_normalizer!(sensor, src, levels, gains, fix, |normalize| {
-        srgb_linear_plane_shifted(
-            sensor,
-            expected_src,
-            &normalize,
-            &shift,
-            &coefficients,
-            dst,
-            &store,
-        )
+        srgb_linear_plane_shifted(sensor, &normalize, &shift, &coefficients, dst, &store)
     })
 }
 
@@ -1641,7 +1626,6 @@ where
 /// is flushed after the traversal. Every check has passed before this runs.
 fn srgb_linear_plane_shifted<T, K, S, N, const C: usize>(
     sensor: &Sensor,
-    expected_src: usize,
     normalize: &N,
     shift: &ChromaticShift,
     coefficients: &K,
@@ -1652,7 +1636,6 @@ where
     S: Fn(&mut [T; C], &K, [u16; 3]),
     N: Fn(u32, u32) -> u16,
 {
-    let mut green = vec![0u16; expected_src];
     let (groups, _remainder) = dst.as_chunks_mut::<C>();
     let height = usize::try_from(sensor.height).unwrap_or(0);
     let mut ring = vec![0u16; ca_ring_len(shift.halo(), sensor.width)];
@@ -1666,7 +1649,7 @@ where
     {
         let delay = &mut delay;
         let out = &mut out;
-        develop_color_fused(sensor, &mut green, normalize, move || {
+        develop_color_fused(sensor, normalize, move || {
             Ok(move |pixel: usize, r: u16, g: u16, b: u16| delay.push(pixel, [r, g, b], out))
         })?;
     }
@@ -2266,11 +2249,9 @@ where
     let mut work = vec![0u16; band_ring_work_len(to_usize(sensor.width))];
     let normalize = stream.normalize;
     match stream.shift {
-        None => {
-            develop_rows_banded_ring_in(sensor, (s0, s1), normalize, &mut work, |p, r, g, b| {
-                sink.put(p, [r, g, b]);
-            })?
-        }
+        None => develop_rows_banded_in(sensor, (s0, s1), normalize, &mut work, |p, r, g, b| {
+            sink.put(p, [r, g, b]);
+        })?,
         Some(shift) => {
             let halo = shift.halo();
             let developed = (
@@ -2280,7 +2261,7 @@ where
             let mut ca_ring = vec![0u16; ca_ring_len(halo, sensor.width)];
             let mut delay = CaDelay::new(shift, sensor.width, s0..s1, &mut ca_ring, None);
             let mut put = |pixel: usize, rgb: [u16; 3]| sink.put(pixel, rgb);
-            develop_rows_banded_ring_in(sensor, developed, normalize, &mut work, |p, r, g, b| {
+            develop_rows_banded_in(sensor, developed, normalize, &mut work, |p, r, g, b| {
                 delay.push(p, [r, g, b], &mut put);
             })?;
             delay.flush(&mut put);
@@ -2843,15 +2824,14 @@ where
 /// ([`Error::InvalidRowRange`]), then `dst` is `rows·width` times the samples
 /// per pixel ([`Error::RgbBufferWrongLength`] for an RGB plane,
 /// [`Error::MonoBufferWrongLength`] for the `SPEC-092` mono mix; `rows` the
-/// band's or the plane's height). Returns the plane pixel count (the
-/// green-plane size).
+/// band's or the plane's height).
 fn check_plane_buffers(
     sensor: &Sensor,
     src_len: usize,
     rows: Option<&core::ops::Range<u32>>,
     dst_len: usize,
     samples: PlaneSamples,
-) -> Result<usize, Error> {
+) -> Result<(), Error> {
     let pixels = pixel_count(sensor)?;
     let expected_src = usize::try_from(pixels).unwrap_or(usize::MAX);
     if src_len != expected_src {
@@ -2882,7 +2862,7 @@ fn check_plane_buffers(
     if usize::try_from(dst_expected).ok() != Some(dst_len) {
         return Err(samples.wrong_length(dst_expected, dst_len));
     }
-    Ok(expected_src)
+    Ok(())
 }
 
 /// [`develop_color_into`] with opt-in **output-row-band** parallelism
@@ -3176,13 +3156,13 @@ where
 /// order: `src` is `width·height` ([`Error::ColorSourceWrongLength`]), then the
 /// geometry resolves (`resolve_geometry`'s typed `InvalidActiveArea` /
 /// `InvalidDefaultCrop` / `UnsupportedOrientation`), then `dst` is
-/// `output_dimensions·3` ([`Error::RgbBufferWrongLength`]). Returns the plane
-/// pixel count (the green-plane size) and the sink's crop/orient map.
+/// `output_dimensions·3` ([`Error::RgbBufferWrongLength`]). Returns the sink's
+/// crop/orient map.
 fn check_color_buffers(
     sensor: &Sensor,
     src_len: usize,
     dst_len: usize,
-) -> Result<(usize, CropScatter), Error> {
+) -> Result<CropScatter, Error> {
     let pixels = pixel_count(sensor)?;
     let expected_src = usize::try_from(pixels).unwrap_or(usize::MAX);
     if src_len != expected_src {
@@ -3206,7 +3186,7 @@ fn check_color_buffers(
             actual: dst_len,
         });
     }
-    Ok((expected_src, output))
+    Ok(output)
 }
 
 /// The colour path's crop + orient scatter (`SPEC-050`, `DEC-043`): maps each
