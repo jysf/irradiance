@@ -110,6 +110,12 @@ monochrome image at the mono develop's geometry.
    (halo `H`), `T` becomes `T_H = w·(min(h, S + 2H + 7) + 8)` and the CA ring adds
    `R = 3·(2H + 2)·w`: `T_H + R` without a warp, `A + max(A, T_H + R)` with one. Without
    the CA step the numbers are unchanged. Takes effect when SPEC-100 ships.
+   *Amended by `DEC-094` (the SPEC-111 ship, 2026-11-30):* the strips keep their green in a
+   four-row ring, so the strip work is `T = w·(min(h, 4) + 8)`, independent of `S` and `H`.
+   `scratch_len` is `T + R` without an applied warp and `A + max(A, T + R)` with one, never
+   larger than before and strictly smaller when `h ≥ 5` and no warp applies (the M11:
+   5,025,472 samples to 114,432). The strips (`S = 512`), the CA ring and the one-allocation
+   rule are unchanged.
 7. **Refusal order** (nothing written to `dst` or scratch before the passes):
    `InvalidWarpAlpha`, `InvalidMixWeights`, required processing on
    `DevelopPath::MonoMix`, `SourcePlaneWrongLength`, the geometry, the colour levels

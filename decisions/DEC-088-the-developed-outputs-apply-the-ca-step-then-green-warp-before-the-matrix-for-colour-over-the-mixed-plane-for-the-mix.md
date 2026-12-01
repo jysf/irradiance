@@ -126,6 +126,10 @@ independent of `warp_alpha`.
    `A + max(A, T_H + R)` with one. With `H = 0` (`R` is then not reserved) both are
    `DEC-084` item 6's numbers, so every file without a per-plane difference sizes as today.
    On the held files `A ≥ T_H + R`, so the scratch stays `2A`.
+   *Amended by `DEC-094` (the SPEC-111 ship, 2026-11-30):* the strip work is now
+   `T = w·(min(h, 4) + 8)`, independent of `S` and `H` (the strips keep their green in a
+   four-row ring); `scratch_len` is `T + R` without an applied warp and `A + max(A, T + R)`
+   with one. With a warp the held files still size at `2A`.
 
 5. **Refusals and order.**
    - **Colour develop**, only with a mandatory first warp: after the CFA check and before

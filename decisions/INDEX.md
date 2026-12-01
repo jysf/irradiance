@@ -100,7 +100,7 @@ Regenerate after adding or superseding one; `just decisions-index --check` fails
 | [DEC-091](DEC-091-stage-041-measures-an-os-peak-per-child-process-best-of-five-and-gates-only-on-digests.md) | STAGE-041 measures an OS peak per child process and the best of five runs, and gates only on digests | 0.85 | accepted | PROJ-006 | — |
 | [DEC-092](DEC-092-the-warped-colour-develop-threads-in-two-banded-phases-over-one-shared-read-only-camera-buffer.md) | the warped colour develop threads in two banded phases over one shared, read-only camera buffer | 0.85 | accepted | PROJ-006 | — |
 | [DEC-093](DEC-093-the-warped-colour-develop-streams-each-band-of-crop-rows-through-its-own-camera-row-ring-and-a-four-row-green-ring.md) | the warped colour develop streams each band of crop rows through its own camera-row ring and a four-row green ring | 0.75 | accepted | PROJ-006 | — |
-| [DEC-094](DEC-094-every-colour-caller-keeps-its-finalised-green-in-the-four-row-ring.md) | every colour caller keeps its finalised green in the four-row ring | 0.85 | proposed | PROJ-006 | — |
+| [DEC-094](DEC-094-every-colour-caller-keeps-its-finalised-green-in-the-four-row-ring.md) | every colour caller keeps its finalised green in the four-row ring | 0.85 | accepted | PROJ-006 | — |
 
 ## Superseded
 

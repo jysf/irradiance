@@ -21,7 +21,7 @@ repo:
 created_at: 2026-11-30
 supersedes: null
 superseded_by: null
-status: proposed                   # accepted at the SPEC-111 ship; jysf accepts by merging the ship PR
+status: accepted                   # at the SPEC-111 ship, 2026-11-30 (verify HANDOFF-224 approved it); jysf accepts by merging the ship PR
 deciders: [claude, jysf]
 
 affected_scope:
@@ -149,9 +149,39 @@ decision keeps the kernel's indexing and changes only where the storage is chose
 - Revisit if a kernel change makes red/blue read green further than one row away (the ring
   would then need more slots, and the ring-versus-plane tests fail first).
 
+## Accepted at the SPEC-111 ship (2026-11-30)
+
+Design PR 406, build PR 407 (merged as `4c8ac64`), verify PR 408 (approved, merged as
+`465032e`).
+
+- **Option C, the shrinking `scratch_len`, is the maintainer's choice** (the design PR's open
+  question called it "option A"). The developed mix's `scratch_len` is now `T + R` without an
+  applied warp and `A + max(A, T + R)` with one, `T = w·(min(h, 4) + 8)`: on the M11, from
+  5,025,472 samples to 114,432. That is acceptable because the developed mix is unreleased
+  (`SPEC-093` is in `[Unreleased]`; no published version has `mono_mix`), and `CHANGELOG.md`
+  `[Unreleased]` carries a "Changed" entry telling a consumer to size the scratch with
+  `scratch_len` and not keep an old number.
+- **The ring's row cap is tied to the mix's scratch by a test.** The build's mutant 2 (the
+  ring's rows uncapped, `GREEN_RING_ROWS` for every height) was red only on a row-count
+  assertion, because the scratch formula reads the constant, not `GreenRing::rows`. The
+  verify added `verify_the_mix_on_planes_under_four_rows`, which runs the developed mix on
+  planes of 1 to 6 rows on exactly `scratch_len` samples; under that mutant the mix refuses.
+  It also added `ring_equals_the_plane_on_narrow_planes_and_every_band` (widths and heights
+  1 to 9, every phase and odd origin, every band on garbage-filled work against the plane
+  oracle).
+- **Measured at the verify** (`reports/perf/spec-111-verify.toml`, `just perf-bench`, exit 0
+  against the baseline): every pre-registered peak met, about 121 MB lower on each 60 MP
+  sensor-geometry plane and unwarped colour develop (Q3 `mix_plane` 458 to 337 MB, M11
+  `colour_u16` 710 to 589 MB), every other row within 1.003× of SPEC-110's. Time on five
+  alternating rounds of `main` and the branch: the 14 rows at 0.983× to 1.021× against a
+  1.04× ceiling; the M11 `mix_plane` 1.021× reproduces (a real cost of about 2 %). A
+  main-versus-branch sweep of 1,094 lines a side: every output line identical, 16
+  `SCRATCHLEN` lines smaller.
+
 ## Amends
 
-To be recorded at the SPEC-111 ship as amendment lines in the earlier records:
+Recorded at the SPEC-111 ship (2026-11-30), as amendment lines in the earlier records
+(written there in italics):
 
 - `DEC-093`: "Every other colour caller keeps the green plane and its code" no longer holds;
   every caller uses the ring (this decision).
