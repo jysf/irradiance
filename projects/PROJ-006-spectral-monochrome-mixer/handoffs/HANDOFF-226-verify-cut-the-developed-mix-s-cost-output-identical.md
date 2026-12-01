@@ -55,7 +55,7 @@ handback:
   estimated_usd: 15.38              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
   duration_minutes: 110
   branch: verify/spec-112-developed-mix-cost
-  pr: null
+  pr: 413
   completed_at: 2026-12-01               # YYYY-MM-DD
   notes: "Verify in a side session started by the PROJ-006 orchestrator. A FLOOR measured before the handback commit over transcript 79a81a61-2fa6-421e-8b52-fed8550f0b02.jsonl (102 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 208 + cache-creation 258,067 (all 1-hour) + cache-read 22,255,192 + output 66,664, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Duration is the transcript first-to-last timestamp at measurement. The commit, PR and CI wait come after."                      # if unusual; double-quote it — an unquoted " #" starts a YAML comment
   synced_at: 2026-12-01
