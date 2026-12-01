@@ -148,7 +148,7 @@ Format: `- [status] STAGE-ID — one-line summary`
 - [x] STAGE-031 (shipped on 2026-11-27) — Colour to mono: SPEC-091 the white-balanced linear RGB step + working-space DEC (DEC-079), SPEC-092 the mixer at sensor geometry + the fade near clip (DEC-083), SPEC-093 the developed mix on `develop_with_into` (DEC-084)
 - [x] STAGE-034 (shipped on 2026-11-29) — Leica colour bodies reach the colour path: every onyx target body (Q2, Q3, SL3, M10, M11) reaches every colour and mixer entry, developed outputs included; SPEC-097 the M10 and M11 lossless-JPEG precision (DEC-085), SPEC-098 bad pixels on the CFA (DEC-086), SPEC-099 red and blue to green's geometry at sensor geometry (DEC-087), SPEC-100 the developed outputs (DEC-088)
 - [ ] (not yet framed) — Filter presets: five named weight sets ledgered as approximations, Q3 and M11 colour fixtures, judged on a colour Leica file
-- [ ] STAGE-041 (active; framed in PR 385; SPEC-107, the benchmark harness, shipped 2026-11-29 with DEC-091 and the committed baseline; SPEC-108 shipped 2026-11-29 with DEC-092, threading the warped colour develop in two banded phases, the Q3 at 8 threads from 4.3 s to about 0.61 s at the same peak; SPEC-109 shipped 2026-11-29 with DEC-093, a camera-row ring and a four-row green ring per band, the Q3 `u16` peak from 1,062 MB to 592 MB single-threaded and 660 MB at 8 threads at about 0.62 s, every output unchanged; SPEC-110 shipped 2026-11-30 with an amendment to DEC-087 item 4, the sensor-geometry CA step doing the same operations in the same order with less repeated work, the Q3 `srgb_plane_u16` and `mix_plane` from about 2.35 to 2.40 s to about 1.85 s single-threaded (0.76x to 0.80x on the Q2, Q3 and SL3), every output unchanged; SPEC-111 shipped 2026-11-30 with DEC-094, every other colour caller on the four-row green ring, about 121 MB off every 60 MP sensor-geometry plane and unwarped colour develop (Q3 `mix_plane` 458 to 337 MB, M11 `colour_u16` 710 to 589 MB) at the same time, every output unchanged, and the developed mix's `scratch_len` smaller without a warp; SPEC-112 shipped 2026-12-01 with DEC-095, the developed mix's warp hoisted and written straight into its frame in one band, the Q3 `developed_mix` from about 2.85 s to 2.20 s (0.78x; 0.64x of the baseline) and 577 to 457 MB, the mono develop's warped rows at about 0.65x, every output unchanged; next, five candidates: the colour warp's hoist and the harness flag, the mono develop's fused warp if the maintainer agrees, and the threaded developed mix and sensor-geometry entries if onyx asks) — Performance and memory: a benchmark harness for time and peak memory per entry, then output-identical optimisations of the colour, warp and mixer paths
+- [ ] STAGE-041 (active; framed in PR 385; SPEC-107, the benchmark harness, shipped 2026-11-29 with DEC-091 and the committed baseline; SPEC-108 shipped 2026-11-29 with DEC-092, threading the warped colour develop in two banded phases, the Q3 at 8 threads from 4.3 s to about 0.61 s at the same peak; SPEC-109 shipped 2026-11-29 with DEC-093, a camera-row ring and a four-row green ring per band, the Q3 `u16` peak from 1,062 MB to 592 MB single-threaded and 660 MB at 8 threads at about 0.62 s, every output unchanged; SPEC-110 shipped 2026-11-30 with an amendment to DEC-087 item 4, the sensor-geometry CA step doing the same operations in the same order with less repeated work, the Q3 `srgb_plane_u16` and `mix_plane` from about 2.35 to 2.40 s to about 1.85 s single-threaded (0.76x to 0.80x on the Q2, Q3 and SL3), every output unchanged; SPEC-111 shipped 2026-11-30 with DEC-094, every other colour caller on the four-row green ring, about 121 MB off every 60 MP sensor-geometry plane and unwarped colour develop (Q3 `mix_plane` 458 to 337 MB, M11 `colour_u16` 710 to 589 MB) at the same time, every output unchanged, and the developed mix's `scratch_len` smaller without a warp; SPEC-112 shipped 2026-12-01 with DEC-095, the developed mix's warp hoisted and written straight into its frame in one band, the Q3 `developed_mix` from about 2.85 s to 2.20 s (0.78x; 0.64x of the baseline) and 577 to 457 MB, the mono develop's warped rows at about 0.65x, every output unchanged; next, four candidates after onyx's DEC-129: the threaded developed and mono develop (asked for, not urgent), the colour warp's hoist and the harness flag, and the mono develop's fused warp if the maintainer agrees (onyx has no objection); the threaded sensor-geometry entries are dropped) — Performance and memory: a benchmark harness for time and peak memory per entry, then output-identical optimisations of the colour, warp and mixer paths
 - [ ] (not yet framed) — The release: publish the mixer to crates.io, additions only, semver clean
 
 **Count:** 2 shipped / 0 active / 3 pending
@@ -243,14 +243,15 @@ identical sets stay bit-identical to today. This amends onyx's rule 1. (2) Yes t
 accessor: the consumer's warp (green's set) and all `N` sets with their plane colours.
 Monochrome files keep `parse_warp_rectilinear`. SPEC-099's outline carries the detail.
 
-**For the maintainer's next message to onyx (FYI from SPEC-099, shipped 2026-11-28;
-SPEC-099/FU-10):** beyond green's image (`ρ > f_g(1)`, reached only at `warp_alpha < 1`)
+**Sent to onyx 2026-12-01, answered in onyx's DEC-129 below (FYI from SPEC-099, shipped
+2026-11-28; SPEC-099/FU-10):** beyond green's image (`ρ > f_g(1)`, reached only at `warp_alpha < 1`)
 the CA ratio is held at its rim value rather than extrapolated from the DNG polynomial,
 which is undefined there (DEC-087 item 3). On the held files the difference is under
 0.2 px at the sensor corner. No answer is needed; onyx may say if it prefers
 extrapolation.
 
-**For the maintainer's next message to onyx (FYI from SPEC-100, shipped 2026-11-28):**
+**Sent to onyx 2026-12-01, answered in onyx's DEC-129 below (FYI from SPEC-100, shipped
+2026-11-28, and the STAGE-041 specs after it):**
 - Every onyx target body (Q2, Q3, SL3, M10, M11) now reaches every colour and mixer
   entry: the sensor-geometry planes, the developed colour output and the developed mix.
 - The developed colour output warps the camera triple before the matrix (DNG's stage
@@ -281,6 +282,36 @@ extrapolation.
   (33,568 or 38,144 samples); the M11 is unchanged. Size the scratch from `scratch_len`
   each time. There is still no threaded developed mix; it is a candidate if onyx asks
   (about 0.35 s on the Q3 at eight threads, estimated).
+
+## onyx's reply to the STAGE-041 update (2026-12-01, onyx's DEC-129)
+
+The update above went to onyx on 2026-12-01 with three questions. onyx confirmed that the
+split warp and the accessor are what its DEC-114 asked for, and that output staying
+identical through STAGE-041 carries its recipes and parity checks over unchanged.
+
+- **Rim hold:** keep holding; do not extrapolate. The DNG polynomial is undefined past the
+  rim and can fold over. Under 0.2 px at the corner is fine, and the hold does not touch
+  onyx's GPU shader, since the CA step lives in irradiance's planes and the viewport
+  applies only green's set. No change; SPEC-099/FU-10 is closed.
+- **Developed colour output without options:** fine. onyx's colour reference view reads
+  the sensor-geometry `u16` plane, and as-shot colour export is kept only if it is free.
+  No options-taking colour entry is wanted.
+1. **Threaded developed mix: yes, not urgent.** It should be generic over `DevelopOptions`,
+   so `develop_with_into_threaded` covers the mono develop too (`mono_mix: None`); the export
+   path is the same for both. Conditions:
+   - the caller passes the thread count; no global pool;
+   - output bit-identical for every thread count;
+   - the scratch length comes from a `scratch_len` that takes the thread count.
+
+   onyx would use it from its Darkroom export onwards, where batch export multiplies the
+   2.2 s. This becomes a STAGE-041 spec.
+2. **Threaded sensor-geometry entries: not needed.** Tiling the `_rows_` forms itself covers
+   the viewport. The contract onyx relies on is that every strip is bit-identical to the
+   whole plane (DEC-087 item 4); keep it. The candidate is dropped.
+3. **Mono develop scratch change: no objection.** onyx sizes scratch from `scratch_len` on
+   every call and never stores a size, so the fused-warp candidate may shrink the released
+   mono develop's `scratch_len` (a CHANGELOG "Changed" entry). It remains the maintainer's
+   call.
 
 ## Dependencies
 
