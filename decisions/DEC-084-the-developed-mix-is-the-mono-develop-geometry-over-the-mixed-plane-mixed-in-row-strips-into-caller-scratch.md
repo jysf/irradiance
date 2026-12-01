@@ -98,6 +98,12 @@ monochrome image at the mono develop's geometry.
      is written into an `ActiveArea`-sized buffer `A1`. Then the mono develop's own
      passes run unchanged: `apply_warp_into` from `A1` into `A2`, and
      `crop_and_orient_from_active_into` from `A2` into `dst`.
+   *Amended by `DEC-095` (the SPEC-112 ship, 2026-12-01):* the mixer runs as **one band**,
+   not strips of 512 rows (`MIX_STRIP_ROWS` is gone). With a non-identity warp the band
+   still writes `A1`, then one pass evaluates the warp (its geometry hoisted per call and
+   per row) at each crop pixel and writes it straight to that pixel's oriented slot in
+   `dst`: no `A2` and no `crop_and_orient_from_active_into` on this path. The mono develop
+   keeps its own passes.
 6. **Scratch.** With `w` the plane width, `h` its height, `A` the active area's sample
    count and `S = 512`, the strip working memory is `T = w·(min(h, S + 7) + 8)`
    samples (the band's green rows with its halo and even alignment, plus the
@@ -116,6 +122,11 @@ monochrome image at the mono develop's geometry.
    larger than before and strictly smaller when `h ≥ 5` and no warp applies (the M11:
    5,025,472 samples to 114,432). The strips (`S = 512`), the CA ring and the one-allocation
    rule are unchanged.
+   *Amended by `DEC-095` (the SPEC-112 ship, 2026-12-01):* with `C = 4·aw` (the CA step's
+   column table, 0 without the CA step), `scratch_len` is `T + R + C` without an applied
+   warp and `A + T + R + C` with one, laid out `| A1 | T | R | C |`. The held warped files
+   size at about `A`, not `2A` (Q3 120,992,768 samples to 60,877,824); without a warp the
+   number grows by `C` when the CA step runs. The one-allocation rule is unchanged.
 7. **Refusal order** (nothing written to `dst` or scratch before the passes):
    `InvalidWarpAlpha`, `InvalidMixWeights`, required processing on
    `DevelopPath::MonoMix`, `SourcePlaneWrongLength`, the geometry, the colour levels

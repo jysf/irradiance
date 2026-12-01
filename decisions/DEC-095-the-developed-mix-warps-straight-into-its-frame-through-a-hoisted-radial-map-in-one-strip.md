@@ -21,7 +21,7 @@ repo:
 created_at: 2026-11-30
 supersedes: null
 superseded_by: null
-status: proposed                   # SPEC-112 design; accepted at its ship (jysf accepts by merging the ship PR)
+status: accepted                   # at the SPEC-112 ship, 2026-12-01 (verify HANDOFF-226 approved it); jysf accepts by merging the ship PR
 deciders: [claude, jysf]
 
 affected_scope:
@@ -156,3 +156,51 @@ and 458 MB (577 MB today), and the mono `develop` at 594 to 617 ms (938 ms today
   patterns in `u16` words, which a reader of the layout must know (the layout stays
   private, `DEC-060` §3).
 - **Neutral:** the unwarped M11 and the mono develop's unwarped rows do not move.
+
+## Accepted at the SPEC-112 ship (2026-12-01)
+
+Design PR 411, build PR 412 (merged as `402f5ed`), verify PR 413 (approved, merged as
+`2921226`).
+
+- **The new `scratch_len` is the maintainer's choice.** With the mix it is `T + R + C`
+  without an applied warp and `A + T + R + C` with one. It shrinks with a warp (Q3 and SL3
+  120,992,768 samples to 60,877,824, Q2 94,527,488 to 47,600,576, Pixel 7 Pro 22,701,936 to
+  11,397,552) and grows by `C = 4·aw` at `warp_alpha` 0 on the three Leicas with a CA step
+  (Q2 by 33,568, Q3 and SL3 by 38,144); the M11 (no warp, no CA step) is unchanged at
+  114,432. That is acceptable because the developed mix is unreleased, and `CHANGELOG.md`
+  `[Unreleased]` carries a "Changed" entry. The verify pins the held Leicas' numbers as
+  literals (`verify_the_developed_mix_scratch_literals_on_the_held_leicas`).
+- **Item 4's decode form matters for time, not output.** The build found that decoding the
+  four words through a byte array (`to_le_bytes` and `from_le_bytes`) cost the Q3 band
+  about 130 ms more than dividing per pixel; an exact four-word slice and shifts gave the
+  prototype's speed. The verify's mutant v14 (the mix lends no table and divides per pixel)
+  is output-equivalent, so only a timing run guards that the table is used.
+- **Two test gaps the verify closed.** The framed warp's step guards and identity case
+  (mutants v9, v10) survived the build's tests, whose one area and crops were too large;
+  `verify_framed_warp_on_tiny_areas_every_crop_and_extreme_warps` kills both. A CA band
+  halo one row short at the top (v15) survived because the build's starts all hit the
+  parity that the band's even rounding hides;
+  `verify_the_ca_band_develops_h_rows_each_side_at_every_parity` kills it. No defect in the
+  shipped code.
+- **Measured at the verify** (`reports/perf/spec-112-verify.toml`, `just perf-bench`, exit 0
+  against the baseline): `developed_mix` peaks Q2 0.800x (374 MB), Q3 0.792x (457 MB), SL3
+  0.787x (445 MB), Pixel 7 Pro 0.788x (84 MB) of the baseline, the M11 1.000x of SPEC-111's,
+  every other row within 1.0022x. Time on five alternating rounds of `main` and the branch
+  (median of per-child bests): `developed_mix` Q3 0.777x, Q2 0.782x, SL3 0.783x, Pixel
+  0.803x, M11 0.982x; the mono `develop` 0.647x to 0.658x on the warped Leicas, Pixel
+  0.829x; the untouched `mix_plane` 0.977x and 1.002x. A main-versus-branch sweep of 2,836
+  lines a side: every digest and refusal identical, 172 `SCRATCHLEN` lines changed, each by
+  the formula.
+
+## Amends
+
+Recorded at the SPEC-112 ship (2026-12-01), as amendment lines in the earlier records
+(written there in italics):
+
+- `DEC-084` item 5: the mix runs as one band, not 512-row strips, and with a warp it
+  writes straight into `dst` (no `A2`, no gather). Item 6: the new `scratch_len`.
+- `DEC-088` item 3 ("Where"): one band with `H` rows each side, not each strip. Item 4: the
+  new `scratch_len`.
+- `DEC-094` item 4: the strips it kept at `S = 512` are gone, and `C` joins the scratch.
+- `DEC-087` item 4 (`SPEC-110`'s amendment): the developed mix now lends `CaDelay` a column
+  table, held in its scratch; the warped colour band still lends none.

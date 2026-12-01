@@ -1676,7 +1676,7 @@ signals:
     status: watch
     disposition_at: stage-close
     first_flagged: 2026-11-12
-    last_touched: 2026-11-29
+    last_touched: 2026-12-01
     raised_by: claude
     notes: |
       Capture, do NOT promote: N=1. Falsifier, cheap at design: for each numeric guard,
@@ -1707,6 +1707,13 @@ signals:
       output is a bound other code trusts. Falsifier at design: for each closed-form root,
       bound or discriminant, name the cancellation case and its fixture in the ACs, and use
       the stable root form by default. One more same-outcome instance meets the bar.
+      ══ SPEC-112 SHIP, 2026-12-01: applied, not an instance; stays N=2. ══ The verify
+      (HANDOFF-226, V-3) gave the hoisted warp geometry extreme-magnitude fixtures (kr up to
+      f64::MAX, 1e300, 1e-300, MIN_POSITIVE, subnormal, zero and negative; centres to
+      +-1e300) and required it to equal source_coord bit for bit, NaN where it is NaN. All
+      passed; no numeric guard changed in this spec. The gaps the verify did find were
+      fixture-geometry ones (size-1 crops, an identity warp, a halo's parity), recorded under
+      a-designed-mutant-must-be-able-to-fail-on-its-fixture.
 
   - id: analytic-oracle-premise-must-survive-rounding
     type: lesson
@@ -1963,7 +1970,7 @@ signals:
     status: codified
     disposition_at: stage-close
     first_flagged: 2026-11-20
-    last_touched: 2026-11-28
+    last_touched: 2026-12-01
     raised_by: claude
     notes: |
       ══ SPEC-098 SHIP, 2026-11-28: recurrence after codification, five mutants (SPEC-098/FU-1 to FU-4). ══
@@ -2018,6 +2025,23 @@ signals:
       SPEC-091's (k) and SPEC-092's two per-point misses, that is three recurrences since
       codification, so the Distinguishing fixture paragraph now says: check per point, and
       compare a mutant's effect or a red-proof's perturbation with the output's quantum.
+      ══ SPEC-112 SHIP, 2026-12-01: a fourth recurrence since codification, two shapes. ══
+      The verify's own hand mutants (HANDOFF-226) found three that the build's tests could
+      not fail, each on a fixture where the right and wrong code agree. (a) The framed
+      warp's step guards swapped (v9) and an identity warp skipping the gather (v10): AC3
+      used one 23 x 17 ActiveArea, crops at least 9 wide and tall and only non-identity
+      warps, so no 1-wide crop and no identity warp ever ran on that path. (b) The CA band's
+      top halo one row short (v15): every AC4 start gave an odd start - H or clamped at 0, and
+      the band's top is rounded down to even, so one row less changed nothing; only a sweep
+      of starts at both parities sees it. Closed test-only by
+      verify_framed_warp_on_tiny_areas_every_crop_and_extreme_warps and
+      verify_the_ca_band_develops_h_rows_each_side_at_every_parity; no defect in the shipped
+      code. The template's Distinguishing fixture paragraph would have caught both had it
+      been applied to the guards and the halo, which the design listed as code but not as
+      clauses with a fixture each. Falsifier at design: every guard on a size or step gets a
+      fixture at size 1 and at the identity case, and every quantity that passes through an
+      even (or other) rounding gets fixtures at each residue. Watch the wording at the
+      STAGE-041 close.
   - id: red-first-covers-only-the-integration-suite
     type: lesson
     summary: "A build applies test-before-implementation to the spec's integration suite (stubbed public surface, every test failing at run time) and writes the unit, allocation and determinism tests after the code, so their red rests on mutants alone."
@@ -2164,7 +2188,7 @@ signals:
     status: watch
     disposition_at: stage-close
     first_flagged: 2026-11-28
-    last_touched: 2026-11-30
+    last_touched: 2026-12-01
     raised_by: claude
     notes: |
       Recorded at the SPEC-098 ship. Not yet a calibration fix: the earlier PROJ-006 specs
@@ -2234,6 +2258,17 @@ signals:
       the background and cost few messages; the verify's 13 hand mutants and a 1,094-line
       sweep fitted its guess. Per-cycle guesses that name the perf rounds and mutants worked.
       Not an undershoot; stays at N=2.
+      ══ SPEC-112 SHIP, 2026-12-01: a mild undershoot, about 1.2 times. ══
+      Estimate 84M as a four-cycle sum (design 25M, build 32M, verify 22M, ship 5M), built the
+      SPEC-111 way; actual 102.5M (69.52 USD) (re-summed from the four transcripts),
+      1.22 times. The design landed (24.3M against 25M). The build (42.5M against 32M) and
+      the verify (29.2M against 22M) each ran about a third over: the build lost a round of
+      timing to a byte-array decode of the CA column words that was slower than the
+      per-pixel division it replaced, plus a Linux-only hypot difference that needed a new
+      plane-grid test; the verify ran 22 hand mutants (against 13 for SPEC-111), a wider
+      2,836-line sweep and two fuzz targets for ten minutes each. Like SPEC-108 (1.20x), not
+      the several-fold kind, so stays at N=2. For an M spec with four changes, price the
+      build and verify at about 40M and 30M.
   - id: single-perf-sweep-cannot-judge-a-thin-time-ceiling
     type: process-debt
     summary: "A pre-registered time ceiling with a margin under about 2 % cannot be judged from one just perf-bench sweep on this laptop: about one child process in five runs 25 to 35 % slow for its whole life and does not reproduce, and runs outside that mode still spread by a few percent. A single sweep under the ceiling can be luck; acceptance should rest on repeated runs of the target rows, or the harness should flag a slow-mode child."
@@ -2242,7 +2277,7 @@ signals:
     status: watch
     disposition_at: stage-close
     first_flagged: 2026-11-30
-    last_touched: 2026-11-30
+    last_touched: 2026-12-01
     raised_by: claude
     notes: |
       Recorded at the SPEC-110 ship. Two cheap fixes, either enough: (1) a spec whose
@@ -2266,6 +2301,17 @@ signals:
       background at about 30 minutes wall a cycle and few tokens. Not a second same-outcome
       instance (no ceiling was judged from one sweep), so stays at N=1; at stage close the
       disposition can lean to codifying fix (1) in the spec template's perf AC.
+      ══ SPEC-112 SHIP, 2026-12-01: fix (1) applied again, and it worked again. ══
+      SPEC-112 pre-registered its time ceilings (developed_mix 0.82x on the Leicas, 0.86x on
+      the Pixel, 1.01x on the M11; the mono develop 0.72x and 0.90x; mix_plane 1.04x) on five
+      alternating rounds, with one full sweep kept only as a 1.10x sanity bound. Design,
+      build and verify rounds agreed to within about 0.01 on every row (Q3 developed_mix
+      0.768, 0.772, 0.777; Pixel 0.811, 0.802, 0.803), every improved row's two ranges were
+      disjoint, and the untouched mix_plane sat at 0.977x to 1.005x. The verify's single
+      sweep put the M11 mono develop, untouched and 88 ms, at 1.047x, while its rounds put it
+      at 0.988x: the noise this signal describes, again told apart by the rounds. Two specs
+      now judge time this way without a mis-call; still N=1 for the failure itself, and the
+      STAGE-041 close can codify fix (1) in the spec template's perf AC.
   - id: parallel-pr-changelog-entries-land-under-the-promoted-version
     type: process-debt
     summary: "A PR that adds CHANGELOG entries under [Unreleased] and merges after a release prep (which renamed [Unreleased] to the version and opened a fresh one) merges cleanly, but its entries land under the released version's heading, and anything else merged before the tag would be in the release."
