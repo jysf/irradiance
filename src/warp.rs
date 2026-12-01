@@ -1073,23 +1073,28 @@ impl ChromaticShift {
     /// [`ChromaticShift::write_column_words`] wrote (exact, by
     /// `f64::from_bits`) and `fx − cx` by the same statement: the same values,
     /// without the division. A column outside `words` is computed.
+    ///
+    /// The four words are read as one exact-length slice and combined by
+    /// shifts, which the compiler folds into one load; assembling them through
+    /// a byte array instead cost the Q3's band about 130 ms more than computing
+    /// the column (`SPEC-112` build).
     #[inline(always)]
     pub(crate) fn column_from_words(&self, words: &[u16], ax: u32) -> CaColumn {
-        let cell = usize::try_from(ax)
-            .ok()
-            .and_then(|i| i.checked_mul(CA_COLUMN_WORDS))
-            .and_then(|i| words.get(i..)?.first_chunk::<CA_COLUMN_WORDS>());
+        let i = usize::try_from(ax)
+            .unwrap_or(usize::MAX)
+            .wrapping_mul(CA_COLUMN_WORDS);
+        let cell = words
+            .get(i..i.wrapping_add(CA_COLUMN_WORDS))
+            .and_then(|q| <&[u16; CA_COLUMN_WORDS]>::try_from(q).ok());
         let Some(&[w0, w1, w2, w3]) = cell else {
             return self.column(ax);
         };
-        let [b0, b1] = w0.to_le_bytes();
-        let [b2, b3] = w1.to_le_bytes();
-        let [b4, b5] = w2.to_le_bytes();
-        let [b6, b7] = w3.to_le_bytes();
+        // Low word first; each shift is by a constant below 64.
+        let bits = u64::from(w0) | u64::from(w1) << 16 | u64::from(w2) << 32 | u64::from(w3) << 48;
         let fx = f64::from(ax);
         CaColumn {
             fxc: fx - self.cx,
-            dxx: f64::from_bits(u64::from_le_bytes([b0, b1, b2, b3, b4, b5, b6, b7])),
+            dxx: f64::from_bits(bits),
         }
     }
 
