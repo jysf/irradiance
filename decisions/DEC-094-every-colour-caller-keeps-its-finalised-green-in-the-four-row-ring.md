@@ -69,6 +69,11 @@ colour develop. No caller holds a `w·h` green plane or a band's green rows any 
    `develop_with_scratch_into` still allocates nothing and `develop_with_into` still makes
    exactly one allocation of `scratch_len` samples. On every input the new `scratch_len` is
    at most today's.
+   *Amended by `DEC-095` (the SPEC-112 ship, 2026-12-01):* the strips (`S = 512`) are gone;
+   the mix runs one band. `scratch_len` gains `C = 4·aw` (the CA column table) and loses the
+   `max`: `T + R + C` without an applied warp, `A + T + R + C` with one. So it is no longer
+   at most this item's number on every input: it grows by `C` at `warp_alpha` 0 when the CA
+   step runs.
 5. **The plane form stays only as a test oracle.** `GreenPlane` and the plane-indexed band
    form become `#[cfg(test)]`, kept so the tests can compare every traversal against the
    plane, as `SPEC-109`'s `green_ring_traversal_equals_the_plane` does. Production code has

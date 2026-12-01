@@ -114,6 +114,10 @@ independent of `warp_alpha`.
      ring of `DEC-087` item 4 over them, and mixes only its own rows from the corrected
      triple. That is exactly `mono_mix_plane_rows_into`'s value for every pixel, so strips
      still tile the plane.
+     *Amended by `DEC-095` (the SPEC-112 ship, 2026-12-01):* there is one band, not one per
+     strip: it develops its rows plus `H` rows on each side (clamped), runs one CA delay
+     ring, and reads the CA step's column geometry from a table in the mix's scratch
+     (`C = 4·aw` samples) instead of dividing per pixel. The values are the same.
    - **No allocation.** The ring lives in the caller's scratch, and the CA step's tables
      live in fixed-size arrays (no heap), so `develop_with_scratch_into` still allocates
      nothing and `develop_with_into` makes exactly one allocation (`DEC-060` §2). The
@@ -130,6 +134,9 @@ independent of `warp_alpha`.
    `T = w·(min(h, 4) + 8)`, independent of `S` and `H` (the strips keep their green in a
    four-row ring); `scratch_len` is `T + R` without an applied warp and `A + max(A, T + R)`
    with one. With a warp the held files still size at `2A`.
+   *Amended by `DEC-095` (the SPEC-112 ship, 2026-12-01):* `scratch_len` is `T + R + C`
+   without an applied warp and `A + T + R + C` with one (`C = 4·aw` when the CA step runs,
+   else 0). With a warp the held files size at about `A`, no longer `2A`.
 
 5. **Refusals and order.**
    - **Colour develop**, only with a mandatory first warp: after the CFA check and before

@@ -1,8 +1,8 @@
 # SPEC-112 verify sweep: the AUTHORITATIVE measurement of the shipped code.
 # One full run at the defaults from the verify head b8ec15b (the build head
 # c686780 plus the verify's tests and two public doc lines; output code
-# unchanged), 2026-12-01, 496 s sweep wall, load 3.4 to 3.8, none of the
-# verify's other jobs running. Command:
+# unchanged), merged to main by PR 413 as 2921226, 2026-12-01, 496 s sweep
+# wall, load 3.4 to 3.8, none of the verify's other jobs running. Command:
 #   IRRADIANCE_CORPUS_DIR=~/PSeven/experiments/crustimg_redo_plus/images \
 #   just perf-bench --out reports/perf/spec-112-verify.toml
 # It compared against reports/perf/stage-041-baseline.toml and exited 0.
@@ -10,6 +10,8 @@
 # (374 MB), Q3 0.792x (457 MB), SL3 0.787x (445 MB), Pixel 7 Pro 0.788x
 # (84 MB); M11 1.000x of spec-111-verify.toml; every other row within 1.0022x
 # of spec-111-verify.toml. Q3 developed_mix best time 0.643x the baseline.
+# The build's reports/perf/spec-112.toml (build commit 425c016) was removed at
+# the ship; it stays in history at 402f5ed (PR 412's merge).
 # Time is NOT judged from this sweep (signal
 # single-perf-sweep-cannot-judge-a-thin-time-ceiling): the five alternating
 # rounds in HANDOFF-226 judge AC11.

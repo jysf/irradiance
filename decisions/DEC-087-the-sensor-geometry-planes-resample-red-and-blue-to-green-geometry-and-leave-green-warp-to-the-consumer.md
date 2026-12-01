@@ -117,6 +117,11 @@ tags:
      (`srgb_linear_plane_shifted` and the rows form) allocate and lend it; the developed
      mix and the warped colour band lend none and compute the same expressions per pixel,
      so their allocations, `scratch_len` and ring sizes are unchanged.
+     *Amended by `DEC-095` (the SPEC-112 ship, 2026-12-01):* the developed mix now lends a
+     table too. It writes `dx·dx` per `ActiveArea` column, by the same statements, into
+     `C = 4·aw` samples of its scratch (each `f64` as four `u16` words) and `fx − cx` stays
+     per pixel, so the values are unchanged and nothing is allocated. The warped colour band
+     still lends none.
    - **σ shared by red and blue.** Per pixel `σ = dx·dx + dy·dy` (the column term on the
      left), `u`, `j` and `frac` are computed once; then red and blue, in that order, each
      take `k = t0 + (t1 − t0)·frac`, `sx = cx + k·fxc`, `sy = cy + k·fyc`, the taps, the
