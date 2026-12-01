@@ -6465,6 +6465,77 @@ mod tests {
         }
     }
 
+    /// SPEC-112 verify, AC4 with the CA step at every parity: the band develops
+    /// exactly `start − H .. end + H`. AC4's starts all make `start − H` odd or
+    /// saturate at 0, where the band's even rounding hides a halo one row
+    /// short; here `start` runs over 17 consecutive rows past `H` (both
+    /// parities) and `end` over both parities before the bottom, and each
+    /// band's per-row normaliser calls equal one traversal of exactly that
+    /// extent.
+    #[test]
+    fn verify_the_ca_band_develops_h_rows_each_side_at_every_parity() {
+        use core::cell::Cell;
+        let mut sensor = ca_sensor(ca_warp_list(&[CA_RED, CA_GREEN, CA_BLUE]));
+        sensor.width = 8;
+        sensor.height = 400;
+        let (w, h) = (8usize, 400usize);
+        let shift = resolve_chromatic_shift(&sensor).unwrap().unwrap();
+        let halo = shift.halo();
+        assert!(halo > 4 && halo + 40 < h / 2, "H = {halo}");
+        let geometry = resolve_geometry(&sensor).unwrap();
+        let row = mono_mix_row(
+            &sensor,
+            &[
+                Rational { num: 1, den: 3 },
+                Rational { num: 1, den: 3 },
+                Rational { num: 1, den: 3 },
+            ],
+        )
+        .unwrap();
+        let work_len = crate::demosaic::mix_strip_work_len(8, 400).unwrap() as usize;
+        let calls: Vec<Cell<usize>> = (0..h).map(|_| Cell::new(0)).collect();
+        let normalize = |x: u32, y: u32| {
+            let c = &calls[y as usize];
+            c.set(c.get() + 1);
+            u16::try_from((x * 7919 + y * 31 + 1234) % 50000 + 3000).unwrap()
+        };
+        let take = || calls.iter().map(|c| c.replace(0)).collect::<Vec<usize>>();
+        let mut checked = 0;
+        for start in halo + 1..=halo + 17 {
+            for end in [h - halo - 9, h - halo - 8, h - halo - 1, h] {
+                let mut out = vec![0u16; w * h];
+                let mut work = vec![0xA5A5u16; work_len];
+                let mut ring = vec![0xA5A5u16; ca_ring_len(halo, sensor.width)];
+                let mut columns = vec![0xA5A5u16; 4 * w];
+                let ca = MixCa {
+                    shift: &shift,
+                    ring: &mut ring,
+                    columns: &mut columns,
+                };
+                let slots = ActiveWindow::new(sensor.width, &geometry);
+                mix_strips_shifted(
+                    &sensor,
+                    &normalize,
+                    &row,
+                    (start, end),
+                    slots,
+                    &mut out,
+                    &mut work,
+                    ca,
+                )
+                .unwrap();
+                let got = take();
+                let developed = (start - halo, core::cmp::min(end + halo, h));
+                let mut work = vec![0u16; work_len];
+                develop_rows_banded_in(&sensor, developed, &normalize, &mut work, |_, _, _, _| {})
+                    .unwrap();
+                assert_eq!(got, take(), "CA {start}..{end}");
+                checked += 1;
+            }
+        }
+        assert_eq!(checked, 17 * 4);
+    }
+
     /// SPEC-112 AC5: the table the developed mix writes into its scratch
     /// decodes to `ChromaticShift::column`, by `to_bits`, for `ActiveArea`
     /// widths 1, 2, 13 and 9,536 and `cx` at 0, 0.5, 0.37 and 1; its words are
@@ -6552,6 +6623,169 @@ mod tests {
                 assert_eq!(dst[y * 22 + x], plane[(y + 2) * 30 + x + 5], "({x}, {y})");
             }
         }
+    }
+
+    // ── SPEC-112 verify: the column table's range and the mix on tiny areas ──
+
+    /// SPEC-112 verify: the column table is exact for `ActiveArea` widths at
+    /// and past `u16::MAX` (each column's `f64` is four words, so the width has
+    /// no `u16` limit), at every column near the ends and on a stride through
+    /// the middle; a table one word short computes its last column; and the
+    /// decode reads the words it is given (a poisoned cell decodes to the
+    /// poison, so the table is not silently recomputed).
+    #[test]
+    fn verify_the_column_table_past_u16_widths_and_reads_its_words() {
+        for aw in [65_534u32, 65_535, 65_536, 65_537, 70_001] {
+            let set = |kr| crate::opcode::WarpRect {
+                kr,
+                kt: [0.0, 0.0],
+                cx: 0.37,
+                cy: 0.5,
+                planes: 1,
+            };
+            let shift =
+                ChromaticShift::new(&set(CA_GREEN), Some(&set(CA_RED)), None, (3, 1, aw, 9))
+                    .unwrap()
+                    .unwrap();
+            let n = 4 * aw as usize;
+            let mut words = vec![0xA5A5u16; n];
+            shift.write_column_words(&mut words);
+            let probe = (0..64u32)
+                .chain(aw - 64..aw)
+                .chain((0..aw).step_by(997))
+                .chain([65_534, 65_535, 65_536].into_iter().filter(|&ax| ax < aw));
+            for ax in probe {
+                let want = shift.column(ax);
+                let got = shift.column_from_words(&words, ax);
+                assert_eq!(got.dxx.to_bits(), want.dxx.to_bits(), "aw {aw} ax {ax}");
+                assert_eq!(got.fxc.to_bits(), want.fxc.to_bits(), "aw {aw} ax {ax}");
+            }
+            // One word short: the last column falls back to the computation.
+            let short = &words[..n - 1];
+            let last = shift.column_from_words(short, aw - 1);
+            assert_eq!(last.dxx.to_bits(), shift.column(aw - 1).dxx.to_bits());
+            // A poisoned cell decodes to the poison: the words are read.
+            let poison = 42.0f64.to_bits();
+            let ax = aw - 2;
+            let i = 4 * ax as usize;
+            for (k, word) in words[i..i + 4].iter_mut().enumerate() {
+                *word = ((poison >> (16 * k)) & 0xFFFF) as u16;
+            }
+            assert_eq!(shift.column_from_words(&words, ax).dxx, 42.0, "aw {aw}");
+        }
+    }
+
+    /// SPEC-112 verify: the developed mix with the CA step (no warp, the whole
+    /// `ActiveArea`, garbage scratch) on a plane wider than `u16::MAX` equals
+    /// the whole-plane `mono_mix_plane_into` at every `ActiveArea` pixel, with
+    /// the `ActiveArea` offset on both axes, so the table is written and read
+    /// past column 65,535 by `ActiveArea` column.
+    #[test]
+    fn verify_the_mix_reads_columns_past_u16_widths() {
+        use crate::develop::{
+            develop_with_scratch_into, output_dimensions_with, scratch_len, DevelopOptions, Framing,
+        };
+        let mut sensor = ca_sensor(ca_warp_list(&[CA_RED, CA_GREEN, CA_BLUE]));
+        let (pw, ph) = (65_542u32, 10u32);
+        sensor.width = pw;
+        sensor.height = ph;
+        sensor.active_area = active(1, 3, 9, 65_541);
+        let (aw, ah) = (65_538usize, 8usize);
+        let src: Vec<u16> = (0..pw * ph)
+            .map(|i| u16::try_from((i.wrapping_mul(7919) + 1234) % 50000 + 3000).unwrap())
+            .collect();
+        let weights = [
+            Rational { num: 1, den: 3 },
+            Rational { num: 1, den: 2 },
+            Rational { num: 1, den: 6 },
+        ];
+        let mut plane = vec![0u16; (pw * ph) as usize];
+        mono_mix_plane_into(&sensor, &src, &weights, &mut plane).unwrap();
+        let options = DevelopOptions {
+            framing: Framing::FullActiveArea,
+            apply_orientation: false,
+            warp_alpha: 0.0,
+            mono_mix: Some(weights),
+            ..DevelopOptions::default()
+        };
+        let (ow, oh) = output_dimensions_with(&sensor, &options).unwrap();
+        assert_eq!((ow as usize, oh as usize), (aw, ah));
+        let len = scratch_len(&sensor, &options).unwrap();
+        let mut dst = vec![0u16; aw * ah];
+        let mut scratch = vec![0xA5A5u16; len];
+        develop_with_scratch_into(&sensor, &src, &mut dst, &mut scratch, &options).unwrap();
+        let pw = pw as usize;
+        for y in 0..ah {
+            for x in 0..aw {
+                assert_eq!(dst[y * aw + x], plane[(y + 1) * pw + x + 3], "({x}, {y})");
+            }
+        }
+    }
+
+    /// SPEC-112 verify: the developed mix with the CA step on tiny and odd
+    /// `ActiveArea`s (1 to 5 columns and rows, odd origins, inside a 24 × 20
+    /// plane), without a warp, equals the whole-plane `mono_mix_plane_into` at
+    /// every `ActiveArea` pixel, on both entries (garbage scratch); every size
+    /// but 1 × 1 (where `m = 0`) runs the CA step.
+    #[test]
+    fn verify_the_mix_on_tiny_active_areas() {
+        use crate::develop::{
+            develop_with_into, develop_with_scratch_into, output_dimensions_with, scratch_len,
+            DevelopOptions, Framing,
+        };
+        let weights = [
+            Rational { num: 1, den: 4 },
+            Rational { num: 5, den: 8 },
+            Rational { num: 1, den: 8 },
+        ];
+        let src: Vec<u16> = (0..24u32 * 20)
+            .map(|i| u16::try_from((i * 7919 + 1234) % 50000 + 3000).unwrap())
+            .collect();
+        let mut ran = 0;
+        for (top, left) in [(0u32, 0u32), (3, 5), (2, 1)] {
+            for aw in 1u32..=5 {
+                for ah in 1u32..=5 {
+                    let mut sensor = ca_sensor(ca_warp_list(&[CA_RED, CA_GREEN, CA_BLUE]));
+                    sensor.active_area = active(top, left, top + ah, left + aw);
+                    sensor.default_crop_origin = None;
+                    sensor.default_crop_size = None;
+                    let options = DevelopOptions {
+                        framing: Framing::FullActiveArea,
+                        apply_orientation: false,
+                        warp_alpha: 0.0,
+                        mono_mix: Some(weights),
+                        ..DevelopOptions::default()
+                    };
+                    let case = format!("active {aw}x{ah} at ({left}, {top})");
+                    let (ow, oh) = output_dimensions_with(&sensor, &options).unwrap();
+                    assert_eq!((ow, oh), (aw, ah), "{case}");
+                    let n = (ow * oh) as usize;
+                    let mut whole = vec![0x5A5Au16; n];
+                    develop_with_into(&sensor, &src, &mut whole, &options).unwrap();
+                    let len = scratch_len(&sensor, &options).unwrap();
+                    let mut dst = vec![0x5A5Au16; n];
+                    let mut scratch = vec![0xA5A5u16; len];
+                    develop_with_scratch_into(&sensor, &src, &mut dst, &mut scratch, &options)
+                        .unwrap();
+                    assert_eq!(dst, whole, "{case}");
+                    let mut plane = vec![0u16; 24 * 20];
+                    mono_mix_plane_into(&sensor, &src, &weights, &mut plane).unwrap();
+                    for y in 0..oh as usize {
+                        for x in 0..ow as usize {
+                            assert_eq!(
+                                dst[y * ow as usize + x],
+                                plane[(y + top as usize) * 24 + x + left as usize],
+                                "{case} ({x}, {y})"
+                            );
+                        }
+                    }
+                    if resolve_chromatic_shift(&sensor).unwrap().is_some() {
+                        ran += 1;
+                    }
+                }
+            }
+        }
+        assert_eq!(ran, 3 * 24, "tiny areas that ran the CA step");
     }
 
     // ─────────────────────────────────────────────────────────────────────

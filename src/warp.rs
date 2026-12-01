@@ -1645,6 +1645,72 @@ mod tests {
         ));
     }
 
+    /// SPEC-112 verify (`closed-form-numeric-needs-extreme-magnitude-fixtures`):
+    /// AC1 with finite coefficients of extreme magnitude, where the scale `f`
+    /// and the source coordinates overflow to infinity or become NaN, tiny
+    /// ones that collapse every source onto the centre, and negative scales.
+    /// The hoisted source is `source_coord`'s (NaN where it is NaN, the same
+    /// bits otherwise), the hoisted sample is `bilinear_sample`'s, and
+    /// `apply_warp_into` equals the per-pixel oracle, on AC1's planes.
+    #[test]
+    fn verify_extreme_magnitude_warps_match_the_per_pixel_oracle() {
+        let sets = [
+            [1e300, 1e300, -1e300, 1e300],
+            [f64::MAX, f64::MIN, 0.0, f64::MAX],
+            [f64::MAX, f64::MAX, 0.0, 0.0],
+            [1e6, -1e8, 1e10, -1e12],
+            [1e-300, 0.0, 0.0, 0.0],
+            [f64::MIN_POSITIVE, f64::MIN_POSITIVE, 0.0, 0.0],
+            [-3.0, 0.0, 0.0, 0.0],
+            [0.0, 0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0, 1e-320],
+        ];
+        let centres = [(0.5, 0.5), (0.37, 0.61), (2.5, -1.0), (1e300, -1e300)];
+        let mut nan = 0usize;
+        for kr in sets {
+            for (cx, cy) in centres {
+                let warp = WarpRect {
+                    kr,
+                    kt: [0.0, 0.0],
+                    cx,
+                    cy,
+                    planes: 1,
+                };
+                for (w, h) in RADIAL_PLANES {
+                    let src = radial_src(w, h);
+                    let map = RadialMap::new(&warp, w, h);
+                    for y in 0..h {
+                        let row = map.row(y);
+                        for x in 0..w {
+                            let (sx, sy) = map.source(row, x);
+                            let (ox, oy) = source_coord(&warp, w, h, x, y).unwrap();
+                            let same = |a: f64, b: f64| {
+                                (a.is_nan() && b.is_nan()) || a.to_bits() == b.to_bits()
+                            };
+                            assert!(
+                                same(sx, ox) && same(sy, oy),
+                                "{warp:?} {w}x{h} ({x}, {y}): ({sx}, {sy}) vs ({ox}, {oy})"
+                            );
+                            nan += usize::from(ox.is_nan() || oy.is_nan());
+                            assert_eq!(
+                                map.sample(&src, row, x),
+                                bilinear_sample(&src, w, h, ox, oy),
+                                "{warp:?} {w}x{h} ({x}, {y})"
+                            );
+                        }
+                    }
+                    let n = (w * h) as usize;
+                    let mut got = vec![0xA5A5u16; n];
+                    let mut want = vec![0x5A5Au16; n];
+                    apply_warp_into(&warp, w, h, &src, &mut got).unwrap();
+                    per_pixel_warp(&warp, w, h, &src, &mut want).unwrap();
+                    assert_eq!(got, want, "{warp:?} {w}x{h}");
+                }
+            }
+        }
+        assert!(nan > 0, "no fixture reached a NaN source");
+    }
+
     #[test]
     fn warp_output_is_bit_identical_across_two_runs() {
         let warp = WarpRect {
