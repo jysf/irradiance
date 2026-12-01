@@ -1539,23 +1539,69 @@ mod tests {
         }
     }
 
-    /// SPEC-112 AC1, mutant 1: the fixtures separate `hypot` from
-    /// `(mx·mx + my·my).sqrt()` at some plane, so a hoisted `m` that dropped
-    /// `hypot` would fail the two tests above.
+    /// AC1's plane grid: every `w × h` up to 48 × 48 at AC1's optical centres.
+    /// Whether `hypot` and `(mx·mx + my·my).sqrt()` round `m` alike depends on
+    /// the plane and on the platform's `hypot` (macOS and glibc differ on the
+    /// 13 × 9 plane), so mutant 1 needs many planes to be seen on both.
+    fn radial_grid() -> impl Iterator<Item = (u32, u32, f64, f64)> {
+        let centres = [
+            (0.5, 0.5),
+            (0.0, 0.0),
+            (1.0, 1.0),
+            (0.37, 0.37),
+            (0.37, 0.61),
+            (2.5, -1.0),
+        ];
+        (1u32..=48).flat_map(move |w| {
+            (1u32..=48).flat_map(move |h| centres.into_iter().map(move |(cx, cy)| (w, h, cx, cy)))
+        })
+    }
+
+    /// SPEC-112 AC1 over the plane grid: the hoisted source is
+    /// `source_coord`'s, by `to_bits`, at the first, middle and last pixel of
+    /// every plane, for the strong barrel.
+    #[test]
+    fn hoisted_source_is_source_coord_over_a_plane_grid() {
+        for (w, h, cx, cy) in radial_grid() {
+            let warp = WarpRect {
+                kr: [1.0, -0.35, 0.12, -0.04],
+                kt: [0.0, 0.0],
+                cx,
+                cy,
+                planes: 1,
+            };
+            let map = RadialMap::new(&warp, w, h);
+            for (x, y) in [(0, 0), (w / 2, h / 2), (w - 1, h - 1)] {
+                let (sx, sy) = map.source(map.row(y), x);
+                let (ox, oy) = source_coord(&warp, w, h, x, y).unwrap();
+                assert_eq!(
+                    (sx.to_bits(), sy.to_bits()),
+                    (ox.to_bits(), oy.to_bits()),
+                    "{w}x{h} centre ({cx}, {cy}) at ({x}, {y})"
+                );
+            }
+        }
+    }
+
+    /// SPEC-112 AC1, mutant 1: on this platform some plane of the grid rounds
+    /// `m = hypot(mx, my)` differently from `(mx·mx + my·my).sqrt()`, so a
+    /// hoisted `m` that dropped `hypot` would fail the grid test above (and,
+    /// where the plane is among `RADIAL_PLANES`, the two whole-plane tests).
     #[test]
     fn the_fixtures_separate_hypot_from_sqrt() {
-        let separated = radial_warps().iter().any(|warp| {
-            RADIAL_PLANES.iter().any(|&(w, h)| {
+        let separated = radial_grid()
+            .filter(|&(w, h, cx, cy)| {
                 let x1 = f64::from(w.saturating_sub(1));
                 let y1 = f64::from(h.saturating_sub(1));
-                let cx = 0.0 + warp.cx * (x1 - 0.0);
-                let cy = 0.0 + warp.cy * (y1 - 0.0);
+                let cx = 0.0 + cx * (x1 - 0.0);
+                let cy = 0.0 + cy * (y1 - 0.0);
                 let mx = (0.0 - cx).abs().max((x1 - cx).abs());
                 let my = (0.0 - cy).abs().max((y1 - cy).abs());
                 mx.hypot(my).to_bits() != (mx * mx + my * my).sqrt().to_bits()
             })
-        });
-        assert!(separated, "no fixture tells hypot from sqrt");
+            .count();
+        eprintln!("planes where hypot and sqrt differ: {separated}");
+        assert!(separated > 0, "no plane tells hypot from sqrt");
     }
 
     /// SPEC-112 AC2: the tangential refusal keeps today's place. An empty plane
