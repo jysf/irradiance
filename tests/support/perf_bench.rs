@@ -1,7 +1,10 @@
 //! The pure logic of `examples/perf-bench.rs` (`SPEC-107`, `DEC-091`): the
 //! `/usr/bin/time` parse, best and median, the FNV-1a-64 digest, the child
 //! line, the entry list per sensor kind, the results TOML writer and reader,
-//! the baseline comparison and the argument parser.
+//! the baseline comparison and the argument parser; and the rounds mode
+//! (`SPEC-113`): the round plan, the slow-child rule, the replacements, the
+//! row statistic, the versus row, the digest check across binaries and the
+//! rounds fields of the file.
 //!
 //! Test-support code, shared by `#[path]` with the example and with
 //! `tests/perf_bench.rs`, so every rule here is tested without a corpus or
@@ -302,7 +305,14 @@ fn quoted(text: &str) -> String {
 }
 
 /// Write the results file by hand: scalars and digests only, no pixel data.
+/// A default sweep's file; [`write_rounds_report`] adds the rounds fields.
 pub fn write_results(results: &Results) -> String {
+    write_with(results, None)
+}
+
+/// The writer of both forms. With `rounds` absent the text is exactly a
+/// default sweep's (`SPEC-113` AC1): every new key hangs off `rounds`.
+fn write_with(results: &Results, rounds: Option<&RoundsData>) -> String {
     let mut out = String::new();
     out.push_str("# perf-bench results (SPEC-107, DEC-091). Scalars and digests only.\n\n");
     out.push_str("[machine]\n");
@@ -318,6 +328,12 @@ pub fn write_results(results: &Results) -> String {
         let _ = writeln!(out, "available_parallelism = {p}");
     }
     let _ = writeln!(out, "time_tool = {}", quoted(&s.time_tool));
+    if let Some(d) = rounds {
+        let _ = writeln!(out, "rounds = {}", d.rounds);
+        if let Some(a) = &d.against {
+            let _ = writeln!(out, "against = {}", quoted(a));
+        }
+    }
     for r in &results.records {
         out.push_str("\n[[result]]\n");
         let _ = writeln!(out, "body = {}", quoted(&r.body));
@@ -340,8 +356,52 @@ pub fn write_results(results: &Results) -> String {
         if let Some(d) = r.digest {
             let _ = writeln!(out, "digest = {}", quoted(&hex(d)));
         }
+        if let Some(c) = rounds.and_then(|d| d.children_of(&r.body, &r.entry)) {
+            let _ = writeln!(out, "children = {}", c.child_best_ns.len());
+            let _ = writeln!(out, "child_best_ns = {}", int_array(&c.child_best_ns));
+            if !c.slow_children.is_empty() {
+                let _ = writeln!(out, "slow_children = {}", int_array(&c.slow_children));
+            }
+        }
+    }
+    for v in rounds.map(|d| d.versus.as_slice()).unwrap_or(&[]) {
+        out.push_str("\n[[versus]]\n");
+        let _ = writeln!(out, "body = {}", quoted(&v.body));
+        let _ = writeln!(out, "entry = {}", quoted(&v.entry));
+        let _ = writeln!(
+            out,
+            "self_child_best_ns = {}",
+            int_array(&v.self_child_best_ns)
+        );
+        let _ = writeln!(
+            out,
+            "against_child_best_ns = {}",
+            int_array(&v.against_child_best_ns)
+        );
+        let _ = writeln!(
+            out,
+            "self_slow_children = {}",
+            int_array(&v.self_slow_children)
+        );
+        let _ = writeln!(
+            out,
+            "against_slow_children = {}",
+            int_array(&v.against_slow_children)
+        );
+        let _ = writeln!(out, "self_median_ns = {}", v.self_median_ns);
+        let _ = writeln!(out, "against_median_ns = {}", v.against_median_ns);
+        // `{:?}` always keeps a `.` or an exponent, so TOML reads a float back
+        // (`1.0`, never `1`).
+        let _ = writeln!(out, "ratio = {:?}", v.ratio);
+        let _ = writeln!(out, "disjoint = {}", v.disjoint);
     }
     out
+}
+
+/// A TOML array of integers.
+fn int_array<T: std::fmt::Display>(values: &[T]) -> String {
+    let items: Vec<String> = values.iter().map(ToString::to_string).collect();
+    format!("[{}]", items.join(", "))
 }
 
 fn table<'a>(doc: &'a toml::Value, key: &str) -> Result<&'a toml::value::Table, String> {
@@ -557,16 +617,470 @@ pub fn partner_mismatches(run: &[Record]) -> Vec<Mismatch> {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+// Rounds (`SPEC-113`, `DEC-091` items 7 to 9)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// Which executable a child ran: this one, or the `--against` one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Binary {
+    This,
+    Against,
+}
+
+impl Binary {
+    /// The name in the report and the stderr lines.
+    pub fn name(self) -> &'static str {
+        match self {
+            Binary::This => "self",
+            Binary::Against => "against",
+        }
+    }
+}
+
+/// One step of a sweep, in spawn order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    /// The body's `load` child (this binary), once, before its first row.
+    Load { body: usize },
+    /// One child of one row. `round` counts from 1; `row` is the index over
+    /// every applicable row of the sweep, body by body.
+    Child {
+        round: u32,
+        row: usize,
+        binary: Binary,
+    },
+}
+
+/// The spawn order (`DEC-091` item 7). `rows_per_body[b]` is the number of
+/// applicable rows of body `b`. Rounds are outermost; within a round each row
+/// runs one child of each binary back to back, the `--against` binary first
+/// in odd rounds and second in even ones. Each body's load child runs once,
+/// in round 1, before its first row (and even when it has no row), so one
+/// round without `--against` is a default sweep's order exactly.
+pub fn round_plan(rows_per_body: &[usize], rounds: u32, against: bool) -> Vec<Step> {
+    let mut steps = Vec::new();
+    for round in 1..=rounds {
+        let order: &[Binary] = match (against, round % 2 == 1) {
+            (false, _) => &[Binary::This],
+            (true, true) => &[Binary::Against, Binary::This],
+            (true, false) => &[Binary::This, Binary::Against],
+        };
+        let mut row = 0;
+        for (body, &n) in rows_per_body.iter().enumerate() {
+            if round == 1 {
+                steps.push(Step::Load { body });
+            }
+            for _ in 0..n {
+                for &binary in order {
+                    steps.push(Step::Child { round, row, binary });
+                }
+                row += 1;
+            }
+        }
+    }
+    steps
+}
+
+/// The indices of the slow children among one binary's children of one row
+/// (`DEC-091` item 8): `best · 100 > fastest · 120` in `u128`, where
+/// `fastest` is the smallest best of the list. Strictly greater, integers
+/// only, never against the median or the other binary.
+pub fn slow_children(bests: &[u64]) -> Vec<usize> {
+    let Some(&fastest) = bests.iter().min() else {
+        return Vec::new();
+    };
+    let limit = u128::from(fastest) * 120;
+    bests
+        .iter()
+        .enumerate()
+        .filter(|&(_, &b)| u128::from(b) * 100 > limit)
+        .map(|(i, _)| i)
+        .collect()
+}
+
+/// At most this many replacement children per binary and row.
+pub const MAX_REPLACEMENTS: usize = 2;
+
+/// The slow children that get a replacement, in the order they were found:
+/// the first [`MAX_REPLACEMENTS`].
+pub fn replacements(slow: &[usize]) -> &[usize] {
+    &slow[..slow.len().min(MAX_REPLACEMENTS)]
+}
+
+/// One binary's statistic for one row: the median of its non-slow children's
+/// bests (index `len / 2` of the sorted list, `DEC-091` item 2) and their
+/// range, with the slow indices it left out.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RowStat {
+    pub median_ns: u64,
+    pub min_ns: u64,
+    pub max_ns: u64,
+    pub slow: Vec<usize>,
+}
+
+/// `None` for a row with no child. The fastest child is never slow, so the
+/// non-slow list is never empty.
+pub fn row_stat(bests: &[u64]) -> Option<RowStat> {
+    let slow = slow_children(bests);
+    let mut kept: Vec<u64> = bests
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| !slow.contains(i))
+        .map(|(_, &b)| b)
+        .collect();
+    kept.sort_unstable();
+    Some(RowStat {
+        median_ns: *kept.get(kept.len() / 2)?,
+        min_ns: *kept.first()?,
+        max_ns: *kept.last()?,
+        slow,
+    })
+}
+
+/// True when the two ranges `(min, max)` do not overlap: one's maximum is
+/// below the other's minimum. Touching ranges are not disjoint.
+pub fn disjoint(a: (u64, u64), b: (u64, u64)) -> bool {
+    a.1 < b.0 || b.1 < a.0
+}
+
+/// One row with `--against`: every child's best of each binary in spawn
+/// order (replacements last), the slow indices, the two medians, their ratio
+/// `self / against` and whether the non-slow ranges are disjoint.
+#[derive(Debug, Clone, PartialEq)]
+pub struct VersusRow {
+    pub body: String,
+    pub entry: String,
+    pub self_child_best_ns: Vec<u64>,
+    pub against_child_best_ns: Vec<u64>,
+    pub self_slow_children: Vec<usize>,
+    pub against_slow_children: Vec<usize>,
+    pub self_median_ns: u64,
+    pub against_median_ns: u64,
+    pub ratio: f64,
+    pub disjoint: bool,
+}
+
+/// The versus row, or `None` when either binary has no child for the row.
+pub fn versus_row(
+    body: &str,
+    entry: &str,
+    self_bests: &[u64],
+    against_bests: &[u64],
+) -> Option<VersusRow> {
+    let s = row_stat(self_bests)?;
+    let a = row_stat(against_bests)?;
+    Some(VersusRow {
+        body: body.to_owned(),
+        entry: entry.to_owned(),
+        self_child_best_ns: self_bests.to_vec(),
+        against_child_best_ns: against_bests.to_vec(),
+        ratio: s.median_ns as f64 / a.median_ns as f64,
+        disjoint: disjoint((s.min_ns, s.max_ns), (a.min_ns, a.max_ns)),
+        self_slow_children: s.slow,
+        against_slow_children: a.slow,
+        self_median_ns: s.median_ns,
+        against_median_ns: a.median_ns,
+    })
+}
+
+/// Where a child ran: its binary, and its round (from 1), or its replacement
+/// number (from 1) when it re-ran a slow child after the last round.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ChildTag {
+    pub binary: Binary,
+    pub round: u32,
+    pub replacement: bool,
+}
+
+impl ChildTag {
+    /// `self round 3`, `against replacement 1`.
+    pub fn label(&self) -> String {
+        let when = if self.replacement {
+            "replacement"
+        } else {
+            "round"
+        };
+        format!("{} {when} {}", self.binary.name(), self.round)
+    }
+}
+
+/// A child's digest differs from its row's reference (`DEC-091` item 9).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChildMismatch {
+    pub body: String,
+    pub entry: String,
+    pub child: ChildTag,
+    pub expected: u64,
+    pub got: u64,
+}
+
+impl ChildMismatch {
+    pub fn line(&self) -> String {
+        format!(
+            "perf-bench: DIGEST MISMATCH {} {} expected {} got {} ({})",
+            self.body,
+            self.entry,
+            hex(self.expected),
+            hex(self.got),
+            self.child.label()
+        )
+    }
+}
+
+/// Every child of one row, of both binaries and replacements included, whose
+/// digest differs from the reference: the first child of this binary (the
+/// one under test, whose digest the partner and baseline checks see), or the
+/// first child when this binary has none.
+pub fn child_digest_mismatches(
+    body: &str,
+    entry: &str,
+    children: &[(ChildTag, u64)],
+) -> Vec<ChildMismatch> {
+    let reference = children
+        .iter()
+        .find(|(t, _)| t.binary == Binary::This)
+        .or(children.first());
+    let Some(&(_, expected)) = reference else {
+        return Vec::new();
+    };
+    children
+        .iter()
+        .filter(|&&(_, d)| d != expected)
+        .map(|&(child, got)| ChildMismatch {
+            body: body.to_owned(),
+            entry: entry.to_owned(),
+            child,
+            expected,
+            got,
+        })
+        .collect()
+}
+
+/// One child's figures, as the parent merges them into a [`Record`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChildFigures {
+    pub line: ChildLine,
+    pub peak: OsPeak,
+}
+
+/// A row's record from this binary's children (spawn order, replacements
+/// last): `best_ns` the smallest best of them all, `median_ns` that child's
+/// median, the peaks the largest over the children, and the digest, output
+/// and scratch sizes of the first child. With one child this is exactly a
+/// default sweep's record. `None` with no child.
+pub fn merge_children(
+    body: &str,
+    entry: &str,
+    load_peak_rss_bytes: Option<u64>,
+    children: &[ChildFigures],
+) -> Option<Record> {
+    let first = children.first()?;
+    let fastest = children.iter().min_by_key(|c| c.line.best_ns)?;
+    let largest = |f: fn(&OsPeak) -> Option<u64>| children.iter().filter_map(|c| f(&c.peak)).max();
+    Some(Record {
+        body: body.to_owned(),
+        entry: entry.to_owned(),
+        applicable: true,
+        best_ns: Some(fastest.line.best_ns),
+        median_ns: Some(fastest.line.median_ns),
+        peak_rss_bytes: largest(|p| p.rss),
+        peak_footprint_bytes: largest(|p| p.footprint),
+        load_peak_rss_bytes,
+        dst_bytes: Some(first.line.dst_bytes),
+        scratch_bytes: Some(first.line.scratch_bytes),
+        digest: Some(first.line.digest),
+    })
+}
+
+/// A `[[result]]` row's rounds fields: every child's best in spawn order and
+/// the slow indices (`children` is the list's length).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RowChildren {
+    pub body: String,
+    pub entry: String,
+    pub child_best_ns: Vec<u64>,
+    pub slow_children: Vec<usize>,
+}
+
+/// What a rounds run adds to the file: `[settings]` `rounds` and `against`,
+/// the rows' children, and the `[[versus]]` tables.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RoundsData {
+    pub rounds: u32,
+    pub against: Option<String>,
+    pub children: Vec<RowChildren>,
+    pub versus: Vec<VersusRow>,
+}
+
+impl RoundsData {
+    fn children_of(&self, body: &str, entry: &str) -> Option<&RowChildren> {
+        self.children
+            .iter()
+            .find(|c| c.body == body && c.entry == entry)
+    }
+}
+
+/// A results file with what rounds add; `rounds` is `None` for a default
+/// sweep's file (every committed report before `SPEC-113`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Report {
+    pub results: Results,
+    pub rounds: Option<RoundsData>,
+}
+
+/// Write a report: a default sweep's text when `rounds` is `None`.
+pub fn write_report(report: &Report) -> String {
+    write_with(&report.results, report.rounds.as_ref())
+}
+
+fn u64_list(t: &toml::value::Table, key: &str, what: &str) -> Result<Option<Vec<u64>>, String> {
+    let Some(v) = t.get(key) else {
+        return Ok(None);
+    };
+    let items = v
+        .as_array()
+        .ok_or_else(|| format!("{what}: `{key}` is not an array"))?;
+    items
+        .iter()
+        .map(|i| {
+            i.as_integer()
+                .and_then(|n| u64::try_from(n).ok())
+                .ok_or_else(|| format!("{what}: `{key}` holds a value that is not a u64"))
+        })
+        .collect::<Result<Vec<u64>, String>>()
+        .map(Some)
+}
+
+fn index_list(t: &toml::value::Table, key: &str, what: &str) -> Result<Vec<usize>, String> {
+    u64_list(t, key, what)?
+        .unwrap_or_default()
+        .into_iter()
+        .map(|n| usize::try_from(n).map_err(|_| format!("{what}: `{key}` index too large")))
+        .collect()
+}
+
+/// Read a report: [`parse_results`] for the default fields, plus the rounds
+/// keys and the `[[versus]]` tables when `[settings]` has `rounds`.
+pub fn parse_report(text: &str) -> Result<Report, String> {
+    let results = parse_results(text)?;
+    let doc: toml::Value = text.parse().map_err(|e| format!("not valid TOML: {e}"))?;
+    let st = table(&doc, "settings")?;
+    let Some(rounds) = st.get("rounds") else {
+        return Ok(Report {
+            results,
+            rounds: None,
+        });
+    };
+    let rounds = rounds
+        .as_integer()
+        .and_then(|n| u32::try_from(n).ok())
+        .ok_or("settings `rounds` is not a u32")?;
+    let against = match st.get("against") {
+        None => None,
+        Some(v) => Some(
+            v.as_str()
+                .ok_or("settings `against` is not a string")?
+                .to_owned(),
+        ),
+    };
+    let array = |key: &str| -> Result<&[toml::Value], String> {
+        match doc.get(key) {
+            None => Ok(&[]),
+            Some(toml::Value::Array(a)) => Ok(&a[..]),
+            Some(_) => Err(format!("`{key}` is not an array of tables")),
+        }
+    };
+    let mut children = Vec::new();
+    for (i, row) in array("result")?.iter().enumerate() {
+        let what = format!("result {i}");
+        let t = row
+            .as_table()
+            .ok_or_else(|| format!("{what} is not a table"))?;
+        let Some(bests) = u64_list(t, "child_best_ns", &what)? else {
+            continue;
+        };
+        let count = opt_u64(t, "children", i)?;
+        if count != Some(bests.len() as u64) {
+            return Err(format!(
+                "{what}: `children` is not the length of `child_best_ns`"
+            ));
+        }
+        children.push(RowChildren {
+            body: str_field(t, "body", i)?.to_owned(),
+            entry: str_field(t, "entry", i)?.to_owned(),
+            child_best_ns: bests,
+            slow_children: index_list(t, "slow_children", &what)?,
+        });
+    }
+    let mut versus = Vec::new();
+    for (i, row) in array("versus")?.iter().enumerate() {
+        let what = format!("versus {i}");
+        let t = row
+            .as_table()
+            .ok_or_else(|| format!("{what} is not a table"))?;
+        let list = |key: &str| -> Result<Vec<u64>, String> {
+            u64_list(t, key, &what)?.ok_or_else(|| format!("{what}: no `{key}`"))
+        };
+        let number = |key: &str| -> Result<u64, String> {
+            opt_u64(t, key, i)?.ok_or_else(|| format!("{what}: no `{key}`"))
+        };
+        versus.push(VersusRow {
+            body: str_field(t, "body", i)?.to_owned(),
+            entry: str_field(t, "entry", i)?.to_owned(),
+            self_child_best_ns: list("self_child_best_ns")?,
+            against_child_best_ns: list("against_child_best_ns")?,
+            self_slow_children: index_list(t, "self_slow_children", &what)?,
+            against_slow_children: index_list(t, "against_slow_children", &what)?,
+            self_median_ns: number("self_median_ns")?,
+            against_median_ns: number("against_median_ns")?,
+            ratio: t
+                .get("ratio")
+                .and_then(toml::Value::as_float)
+                .ok_or_else(|| format!("{what}: no float `ratio`"))?,
+            disjoint: t
+                .get("disjoint")
+                .and_then(toml::Value::as_bool)
+                .ok_or_else(|| format!("{what}: no boolean `disjoint`"))?,
+        });
+    }
+    Ok(Report {
+        results,
+        rounds: Some(RoundsData {
+            rounds,
+            against,
+            children,
+            versus,
+        }),
+    })
+}
+
+/// The `--against` path must be an existing file, checked before any child
+/// runs; `Err` is a usage error (exit 2).
+pub fn check_against(path: &std::path::Path) -> Result<(), String> {
+    if path.is_file() {
+        Ok(())
+    } else {
+        Err(format!(
+            "--against {} is not an existing file",
+            path.display()
+        ))
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // Arguments
 // ─────────────────────────────────────────────────────────────────────────────
 
 pub const USAGE: &str = "usage: perf-bench [--runs N] [--threads T] [--out PATH] \
-[--baseline PATH | --no-baseline] [--body S] [--entry S] [--help]";
+[--baseline PATH | --no-baseline] [--body S] [--entry S] [--rounds N] [--against PATH] [--help]";
 
 pub const DEFAULT_RUNS: u32 = 5;
 pub const DEFAULT_THREADS: u32 = 8;
 pub const DEFAULT_OUT: &str = "target/perf-bench/latest.toml";
 pub const DEFAULT_BASELINE: &str = "reports/perf/stage-041-baseline.toml";
+/// `--rounds` without `--against`, and with it.
+pub const DEFAULT_ROUNDS: u32 = 1;
+pub const DEFAULT_ROUNDS_AGAINST: u32 = 5;
 
 /// Which baseline to compare against.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -585,6 +1099,19 @@ pub struct Options {
     pub baseline: BaselineChoice,
     pub body: Option<String>,
     pub entry: Option<String>,
+    /// Children per applicable row per binary (`DEC-091` item 7).
+    pub rounds: u32,
+    /// Another `perf-bench` executable whose children alternate with this
+    /// one's.
+    pub against: Option<PathBuf>,
+}
+
+impl Options {
+    /// More than one round or `--against`: the report gains the rounds
+    /// fields. Otherwise the sweep is a default one, byte for byte.
+    pub fn rounds_mode(&self) -> bool {
+        self.rounds > 1 || self.against.is_some()
+    }
 }
 
 impl Default for Options {
@@ -596,6 +1123,8 @@ impl Default for Options {
             baseline: BaselineChoice::Default,
             body: None,
             entry: None,
+            rounds: DEFAULT_ROUNDS,
+            against: None,
         }
     }
 }
@@ -639,6 +1168,7 @@ pub fn parse_args(args: &[String]) -> Result<Command, String> {
         }));
     }
     let mut o = Options::default();
+    let mut rounds = None;
     let mut it = args.iter();
     while let Some(flag) = it.next() {
         match flag.as_str() {
@@ -656,8 +1186,18 @@ pub fn parse_args(args: &[String]) -> Result<Command, String> {
             "--no-baseline" => o.baseline = BaselineChoice::Off,
             "--body" => o.body = Some(it.next().ok_or("--body needs a value")?.clone()),
             "--entry" => o.entry = Some(it.next().ok_or("--entry needs a value")?.clone()),
+            "--rounds" => rounds = Some(at_least_one(flag, it.next())?),
+            "--against" => {
+                o.against = Some(PathBuf::from(it.next().ok_or("--against needs a path")?));
+            }
             other => return Err(format!("unknown argument `{other}`")),
         }
     }
+    // An explicit `--rounds` wins; else 5 with `--against`, 1 without.
+    o.rounds = rounds.unwrap_or(if o.against.is_some() {
+        DEFAULT_ROUNDS_AGAINST
+    } else {
+        DEFAULT_ROUNDS
+    });
     Ok(Command::Run(o))
 }

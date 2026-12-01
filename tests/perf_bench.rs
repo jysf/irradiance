@@ -457,3 +457,549 @@ digest=00000000000000ab dst_bytes=3 scratch_bytes=0";
     let foreign = good.replace("perf-bench-child", "perf-bench");
     assert!(parse_child_line(&foreign).is_err());
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SPEC-113: rounds, `--against`, slow children (`DEC-091` items 7 to 9)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// Today's `write_results` text for `results(...)` over a full record, one
+/// without a footprint and an `n/a` one, taken from `origin/main` 2cf471c's
+/// writer (SPEC-113 build, 2026-12-01).
+const TODAYS_TOML: &str = r#"# perf-bench results (SPEC-107, DEC-091). Scalars and digests only.
+
+[machine]
+cpu = "Apple M4 Pro \"quoted\""
+model = "Mac16,8"
+
+[settings]
+runs = 5
+warm_up = 1
+threads = 8
+available_parallelism = 14
+time_tool = "/usr/bin/time -l"
+
+[[result]]
+body = "LEICA-Q3-PB/leica_q3_01.dng"
+entry = "colour_u16"
+applicable = true
+best_ns = 4512000123
+median_ns = 4600000000
+peak_rss_bytes = 1060208640
+peak_footprint_bytes = 1059800120
+load_peak_rss_bytes = 213057536
+dst_bytes = 362978304
+scratch_bytes = 0
+digest = "3a822d1812f19464"
+
+[[result]]
+body = "LEICA-Q2/L1000750.DNG"
+entry = "colour_u16"
+applicable = true
+best_ns = 4512000123
+median_ns = 4600000000
+peak_rss_bytes = 1060208640
+load_peak_rss_bytes = 213057536
+dst_bytes = 362978304
+scratch_bytes = 0
+digest = "15fde0a3aad3b45e"
+
+[[result]]
+body = "LEICA-Q2-MONO/L1021223.DNG"
+entry = "colour_u16"
+applicable = false
+"#;
+
+fn todays_results() -> Results {
+    let with = record(
+        "LEICA-Q3-PB/leica_q3_01.dng",
+        "colour_u16",
+        Some(1_059_800_120),
+        0x3a82_2d18_12f1_9464,
+    );
+    let without = record(
+        "LEICA-Q2/L1000750.DNG",
+        "colour_u16",
+        None,
+        0x15fd_e0a3_aad3_b45e,
+    );
+    let na = Record {
+        body: "LEICA-Q2-MONO/L1021223.DNG".to_owned(),
+        entry: "colour_u16".to_owned(),
+        ..Record::default()
+    };
+    results(vec![with, without, na])
+}
+
+#[test]
+fn a_default_sweep_writes_todays_toml() {
+    let r = todays_results();
+    assert_eq!(write_results(&r), TODAYS_TOML);
+    // A report without rounds data is the same text: no new key.
+    let report = Report {
+        results: r,
+        rounds: None,
+    };
+    assert_eq!(write_report(&report), TODAYS_TOML);
+    assert_eq!(parse_report(TODAYS_TOML), Ok(report));
+    // One child per row merges to exactly the record a default sweep wrote.
+    let c = ChildFigures {
+        line: ChildLine {
+            entry: "colour_u16".to_owned(),
+            best_ns: 4_512_000_123,
+            median_ns: 4_600_000_000,
+            digest: 0x3a82_2d18_12f1_9464,
+            dst_bytes: 362_978_304,
+            scratch_bytes: 0,
+        },
+        peak: OsPeak {
+            rss: Some(1_060_208_640),
+            footprint: Some(1_059_800_120),
+        },
+    };
+    assert_eq!(
+        merge_children(
+            "LEICA-Q3-PB/leica_q3_01.dng",
+            "colour_u16",
+            Some(213_057_536),
+            &[c]
+        ),
+        Some(todays_results().records[0].clone())
+    );
+    // A default `Options` is not rounds mode.
+    assert!(!Options::default().rounds_mode());
+}
+
+#[test]
+fn every_committed_report_still_parses() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("reports/perf");
+    let mut seen = 0;
+    for e in std::fs::read_dir(&dir).expect("reports/perf") {
+        let path = e.expect("dir entry").path();
+        if path.extension().and_then(|x| x.to_str()) != Some("toml") {
+            continue;
+        }
+        let text = std::fs::read_to_string(&path).expect("readable");
+        let old = parse_results(&text).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        let new = parse_report(&text).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        assert!(!old.records.is_empty(), "{}", path.display());
+        assert_eq!(new.results, old, "{}", path.display());
+        assert_eq!(new.rounds, None, "{}", path.display());
+        seen += 1;
+    }
+    assert!(seen >= 6, "the six committed reports, found {seen}");
+}
+
+/// `Child` shorthand: round, row, `'a'` against or `'s'` self.
+fn ch(round: u32, row: usize, b: char) -> Step {
+    Step::Child {
+        round,
+        row,
+        binary: if b == 'a' {
+            Binary::Against
+        } else {
+            Binary::This
+        },
+    }
+}
+
+fn load(body: usize) -> Step {
+    Step::Load { body }
+}
+
+#[test]
+fn the_round_plan_alternates_the_first_binary() {
+    // Three rows over three bodies (2, 0 and 1 rows): the empty body still
+    // gets its load child, as a default sweep does.
+    let bodies = [2, 0, 1];
+    let mut alone = vec![
+        load(0),
+        ch(1, 0, 's'),
+        ch(1, 1, 's'),
+        load(1),
+        load(2),
+        ch(1, 2, 's'),
+    ];
+    for r in 2..=4 {
+        alone.extend([ch(r, 0, 's'), ch(r, 1, 's'), ch(r, 2, 's')]);
+    }
+    assert_eq!(round_plan(&bodies, 4, false), alone);
+
+    let against = vec![
+        load(0),
+        ch(1, 0, 'a'),
+        ch(1, 0, 's'),
+        ch(1, 1, 'a'),
+        ch(1, 1, 's'),
+        load(1),
+        load(2),
+        ch(1, 2, 'a'),
+        ch(1, 2, 's'),
+        ch(2, 0, 's'),
+        ch(2, 0, 'a'),
+        ch(2, 1, 's'),
+        ch(2, 1, 'a'),
+        ch(2, 2, 's'),
+        ch(2, 2, 'a'),
+        ch(3, 0, 'a'),
+        ch(3, 0, 's'),
+        ch(3, 1, 'a'),
+        ch(3, 1, 's'),
+        ch(3, 2, 'a'),
+        ch(3, 2, 's'),
+        ch(4, 0, 's'),
+        ch(4, 0, 'a'),
+        ch(4, 1, 's'),
+        ch(4, 1, 'a'),
+        ch(4, 2, 's'),
+        ch(4, 2, 'a'),
+    ];
+    assert_eq!(round_plan(&bodies, 4, true), against);
+
+    // One round alone is a default sweep's order: each load, then its rows.
+    assert_eq!(
+        round_plan(&bodies, 1, false),
+        vec![
+            load(0),
+            ch(1, 0, 's'),
+            ch(1, 1, 's'),
+            load(1),
+            load(2),
+            ch(1, 2, 's')
+        ]
+    );
+}
+
+#[test]
+fn a_child_over_1_20x_the_fastest_is_slow() {
+    let none: Vec<usize> = Vec::new();
+    let cases: [(&[u64], Vec<usize>); 11] = [
+        // The largest ratio in the 1,064 children of the by-hand rounds.
+        (&[1000, 1127], none.clone()),
+        // The boundary is not slow; one past it is.
+        (&[1000, 1200], none.clone()),
+        (&[1000, 1201], vec![1]),
+        // SPEC-110's verify's slow mode, 1.25x to 1.35x.
+        (&[1300, 1000, 1010, 1250, 1020], vec![0, 3]),
+        (&[1000, 1000], none.clone()),
+        // 1.16x: slow only at a 1.15x threshold.
+        (&[1000, 1160], none.clone()),
+        // No overflow at the top of u64.
+        (&[u64::MAX, u64::MAX - 1], none.clone()),
+        // 2^55 and a best just over 1.2x of it: f64 rounds the product up
+        // past the second value and says no; the integer rule says yes.
+        (&[36_028_797_018_963_968, 43_234_556_422_756_762], vec![1]),
+        // Against the fastest 1,210 is 1.21x; against the median 1,110 it
+        // would be 1.09x.
+        (&[1000, 1100, 1110, 1120, 1210], vec![4]),
+        // One child, and none: no slow child.
+        (&[5000], none.clone()),
+        (&[], none.clone()),
+    ];
+    for (bests, want) in cases {
+        assert_eq!(slow_children(bests), want, "{bests:?}");
+    }
+    // The f64 form really does disagree on the large fixture (the reason it
+    // is there).
+    let (f, b) = (36_028_797_018_963_968_u64, 43_234_556_422_756_762_u64);
+    assert!(b as f64 <= f as f64 * 1.2);
+}
+
+#[test]
+fn slow_children_get_at_most_two_replacements() {
+    for (slow, want) in [
+        (&[][..], 0),
+        (&[3][..], 1),
+        (&[0, 3][..], 2),
+        (&[0, 2, 4][..], 2),
+    ] {
+        assert_eq!(replacements(slow).len(), want, "{slow:?}");
+    }
+    // In the order found: the first two.
+    assert_eq!(replacements(&[0, 2, 4]), &[0, 2]);
+
+    // A replacement that is itself slow: the rule over all the children
+    // keeps both the original and the replacement out.
+    let mut bests = vec![1000, 1300];
+    assert_eq!(replacements(&slow_children(&bests)), &[1]);
+    bests.push(1250);
+    assert_eq!(slow_children(&bests), vec![1, 2]);
+    assert_eq!(row_stat(&bests).map(|s| s.median_ns), Some(1000));
+
+    // A fast replacement can make an earlier child slow: the rule is applied
+    // again over every child.
+    let bests = [1250, 1100, 1300, 1000];
+    assert_eq!(slow_children(&bests), vec![0, 2]);
+}
+
+#[test]
+fn the_statistic_is_the_median_of_the_non_slow_children() {
+    // Five children, one slow: the median of four is index 2 of the sorted
+    // four.
+    let s = row_stat(&[1000, 1300, 1030, 1010, 1020]).expect("children");
+    assert_eq!(
+        s,
+        RowStat {
+            median_ns: 1020,
+            min_ns: 1000,
+            max_ns: 1030,
+            slow: vec![1],
+        }
+    );
+    // Three slow: index 1 of the two non-slow is 1,040; over all five it
+    // would be 1,400.
+    let s = row_stat(&[1000, 1040, 1400, 1420, 1440]).expect("children");
+    assert_eq!(s.median_ns, 1040);
+    assert_eq!((s.min_ns, s.max_ns), (1000, 1040));
+    assert_eq!(s.slow, vec![2, 3, 4]);
+    // An even count with none slow: index len / 2.
+    assert_eq!(
+        row_stat(&[1004, 1001, 1003, 1002]).map(|s| s.median_ns),
+        Some(1003)
+    );
+    assert_eq!(row_stat(&[]), None);
+}
+
+#[test]
+fn versus_ratio_ranges_and_disjoint() {
+    // Overlapping ranges.
+    let v = versus_row("B", "e", &[1000, 1100, 1050], &[1080, 1000, 1200]).expect("rows");
+    assert_eq!((v.self_median_ns, v.against_median_ns), (1050, 1080));
+    assert!((v.ratio - 1050.0 / 1080.0).abs() < 1e-12);
+    assert!(!v.disjoint);
+    // Disjoint each way.
+    let v = versus_row("B", "e", &[800, 810, 820], &[1000, 1010, 1020]).expect("rows");
+    assert!(v.disjoint);
+    assert!((v.ratio - 0.8019_8019_8019_802).abs() < 1e-12);
+    let v = versus_row("B", "e", &[1000, 1010, 1020], &[800, 810, 820]).expect("rows");
+    assert!(v.disjoint);
+    // Touching (one's maximum equals the other's minimum): not disjoint.
+    assert!(!disjoint((800, 1000), (1000, 1100)));
+    assert!(!disjoint((1000, 1100), (800, 1000)));
+    assert!(disjoint((800, 999), (1000, 1100)));
+    // The slow child is out of the range: against [1000, 1010, 1500] has
+    // range 1000-1010, so self 1020-1030 is disjoint.
+    let v = versus_row("B", "e", &[1020, 1030], &[1000, 1010, 1500]).expect("rows");
+    assert_eq!(v.against_slow_children, vec![2]);
+    assert!(v.disjoint);
+    assert_eq!(v.against_child_best_ns, vec![1000, 1010, 1500]);
+    // No children on a side: no row.
+    assert_eq!(versus_row("B", "e", &[1], &[]), None);
+}
+
+fn tag(binary: Binary, round: u32, replacement: bool) -> ChildTag {
+    ChildTag {
+        binary,
+        round,
+        replacement,
+    }
+}
+
+#[test]
+fn a_differing_child_digest_is_a_named_mismatch() {
+    let (a, b) = (0xaaaa, 0xbbbb);
+    // One `against` child of four differs.
+    let children = [
+        (tag(Binary::Against, 1, false), a),
+        (tag(Binary::This, 1, false), a),
+        (tag(Binary::This, 2, false), a),
+        (tag(Binary::Against, 2, false), b),
+    ];
+    let m = child_digest_mismatches("LEICA-Q2/L1000750.DNG", "develop", &children);
+    assert_eq!(
+        m,
+        vec![ChildMismatch {
+            body: "LEICA-Q2/L1000750.DNG".to_owned(),
+            entry: "develop".to_owned(),
+            child: tag(Binary::Against, 2, false),
+            expected: a,
+            got: b,
+        }]
+    );
+    assert_eq!(
+        m[0].line(),
+        "perf-bench: DIGEST MISMATCH LEICA-Q2/L1000750.DNG develop expected \
+000000000000aaaa got 000000000000bbbb (against round 2)"
+    );
+    // Every `against` child agrees with the others of its binary and not
+    // with this binary: each is named (a check within one binary finds none).
+    let children = [
+        (tag(Binary::Against, 1, false), b),
+        (tag(Binary::This, 1, false), a),
+        (tag(Binary::This, 2, false), a),
+        (tag(Binary::Against, 2, false), b),
+    ];
+    let m = child_digest_mismatches("B", "e", &children);
+    let named: Vec<String> = m.iter().map(|x| x.child.label()).collect();
+    assert_eq!(named, ["against round 1", "against round 2"]);
+    assert!(m.iter().all(|x| x.expected == a && x.got == b));
+    // A replacement is checked too.
+    let children = [
+        (tag(Binary::This, 1, false), a),
+        (tag(Binary::This, 1, true), b),
+    ];
+    let m = child_digest_mismatches("B", "e", &children);
+    assert_eq!(m.len(), 1);
+    assert!(
+        m[0].line().ends_with("(self replacement 1)"),
+        "{}",
+        m[0].line()
+    );
+    // All equal: nothing.
+    let children = [
+        (tag(Binary::Against, 1, false), a),
+        (tag(Binary::This, 1, false), a),
+    ];
+    assert!(child_digest_mismatches("B", "e", &children).is_empty());
+}
+
+#[test]
+fn rounds_fields_and_versus_tables_round_trip() {
+    // The record's builder: best the smallest over the children, its median,
+    // the peaks the LARGEST (here not the fastest child's), the first's
+    // digest and sizes.
+    let child = |best, median, rss, footprint| ChildFigures {
+        line: ChildLine {
+            entry: "colour_u16".to_owned(),
+            best_ns: best,
+            median_ns: median,
+            digest: 0x3a82_2d18_12f1_9464,
+            dst_bytes: 362_978_304,
+            scratch_bytes: 0,
+        },
+        peak: OsPeak {
+            rss: Some(rss),
+            footprint,
+        },
+    };
+    let merged = merge_children(
+        "LEICA-Q3-PB/leica_q3_01.dng",
+        "colour_u16",
+        Some(213_057_536),
+        &[
+            child(4_100, 4_200, 1_060_000_000, Some(1_059_000_000)),
+            child(4_000, 4_050, 1_050_000_000, None),
+            child(5_000, 5_100, 1_061_000_000, Some(1_058_000_000)),
+        ],
+    )
+    .expect("children");
+    assert_eq!(merged.best_ns, Some(4_000));
+    assert_eq!(merged.median_ns, Some(4_050));
+    assert_eq!(merged.peak_rss_bytes, Some(1_061_000_000));
+    assert_eq!(merged.peak_footprint_bytes, Some(1_059_000_000));
+    assert_eq!(merged.load_peak_rss_bytes, Some(213_057_536));
+    assert_eq!(merged.digest, Some(0x3a82_2d18_12f1_9464));
+    assert_eq!(merge_children("B", "e", None, &[]), None);
+
+    let mut r = todays_results();
+    r.records[0] = merged;
+    let report = Report {
+        results: r,
+        rounds: Some(RoundsData {
+            rounds: 5,
+            against: Some("../main-wt/target/release/examples/perf-bench".to_owned()),
+            children: vec![
+                RowChildren {
+                    body: "LEICA-Q3-PB/leica_q3_01.dng".to_owned(),
+                    entry: "colour_u16".to_owned(),
+                    child_best_ns: vec![4_100, 4_000, 5_000],
+                    slow_children: vec![2],
+                },
+                RowChildren {
+                    body: "LEICA-Q2/L1000750.DNG".to_owned(),
+                    entry: "colour_u16".to_owned(),
+                    child_best_ns: vec![4_512_000_123],
+                    slow_children: vec![],
+                },
+            ],
+            versus: vec![
+                versus_row(
+                    "LEICA-Q3-PB/leica_q3_01.dng",
+                    "colour_u16",
+                    &[4_100, 4_000, 5_000],
+                    &[4_000, 4_100, 4_050],
+                )
+                .expect("rows"),
+                // A ratio of exactly 1 must come back a float.
+                versus_row(
+                    "LEICA-Q2/L1000750.DNG",
+                    "colour_u16",
+                    &[4_512_000_123],
+                    &[4_512_000_123],
+                )
+                .expect("rows"),
+            ],
+        }),
+    };
+    let text = write_report(&report);
+    assert_eq!(parse_report(&text), Ok(report.clone()));
+    // Today's reader reads the same `[[result]]` records and ignores the rest.
+    assert_eq!(parse_results(&text), Ok(report.results.clone()));
+
+    let doc: toml::Value = text.parse().expect("valid TOML");
+    assert_eq!(doc["settings"]["rounds"].as_integer(), Some(5));
+    let rows = doc["result"].as_array().expect("[[result]]");
+    assert_eq!(rows[0]["children"].as_integer(), Some(3));
+    assert!(rows[0].get("slow_children").is_some());
+    // No slow child: the key is omitted.
+    assert!(rows[1].get("slow_children").is_none());
+    assert_eq!(rows[1]["children"].as_integer(), Some(1));
+    // The n/a row gains nothing.
+    assert_eq!(rows[2].as_table().map(|t| t.len()), Some(3));
+    let versus = doc["versus"].as_array().expect("[[versus]]");
+    assert_eq!(versus.len(), 2);
+    assert_eq!(versus[1]["ratio"].as_float(), Some(1.0));
+    assert_eq!(
+        versus[0]["self_slow_children"].as_array().map(Vec::len),
+        Some(1)
+    );
+}
+
+#[test]
+fn rounds_and_against_arguments() {
+    for bad in [
+        &["--rounds", "0"][..],
+        &["--rounds", "x"],
+        &["--rounds"],
+        &["--against"],
+        &["--rounds", "-1"],
+    ] {
+        assert!(
+            parse_args(&args(bad)).is_err(),
+            "{bad:?} must be a usage error"
+        );
+    }
+    let run = |list: &[&str]| match parse_args(&args(list)) {
+        Ok(Command::Run(o)) => o,
+        other => panic!("{list:?} is a run, got {other:?}"),
+    };
+    let o = run(&[]);
+    assert_eq!((o.rounds, o.against.clone()), (1, None));
+    assert!(!o.rounds_mode());
+    let o = run(&["--against", "../main/perf-bench"]);
+    assert_eq!(o.rounds, 5);
+    assert_eq!(
+        o.against,
+        Some(std::path::PathBuf::from("../main/perf-bench"))
+    );
+    assert!(o.rounds_mode());
+    // An explicit `--rounds` wins, before or after `--against`.
+    assert_eq!(run(&["--against", "p", "--rounds", "3"]).rounds, 3);
+    assert_eq!(run(&["--rounds", "3", "--against", "p"]).rounds, 3);
+    assert_eq!(run(&["--against", "p", "--rounds", "1"]).rounds, 1);
+    let o = run(&["--rounds", "2"]);
+    assert_eq!((o.rounds, o.against.clone()), (2, None));
+    assert!(o.rounds_mode());
+    assert!(USAGE.contains("--rounds N") && USAGE.contains("--against PATH"));
+
+    // The example's check, before any child runs: an existing file only.
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    assert_eq!(check_against(&root.join("Cargo.toml")), Ok(()));
+    let missing = check_against(&root.join("no-such-perf-bench"));
+    assert!(
+        missing
+            .as_ref()
+            .is_err_and(|e| e.contains("no-such-perf-bench")),
+        "{missing:?}"
+    );
+    assert!(check_against(root).is_err(), "a directory is not a binary");
+}

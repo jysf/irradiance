@@ -16,6 +16,16 @@
 //! 1 after the sweep. Time and memory never fail a run. A body the manifest
 //! resolves as absent prints a SKIP line; a run with no body present exits 0.
 //!
+//! Rounds (`SPEC-113`, `DEC-091` items 7 to 9): `--rounds N` runs N children
+//! per row, and `--against PATH` alternates them with another `perf-bench`
+//! executable (say `main`'s), which gets the same `--child` arguments. A
+//! child whose best is over 1.20x its row's fastest (same binary) prints a
+//! `SLOW-CHILD` line, is left out of the row's median and gets one
+//! replacement after the last round (at most two per binary and row). Every
+//! child of a row, of both binaries, must give the same digest, or the run
+//! exits 1. The table gains a rounds section and the file the rounds fields;
+//! without either flag the sweep, its children and its file are as before.
+//!
 //! The logic is in `tests/support/perf_bench.rs`, tested by
 //! `tests/perf_bench.rs`; this file is the wiring.
 
@@ -41,10 +51,13 @@ use irradiance::develop::{
 use irradiance::ifd::{Container, Rational, Sensor};
 use irradiance::plane::unpack_into;
 use perf_bench::{
-    baseline_mismatches, best_and_median, entries_for, first_run_mismatch, fnv1a_f32, fnv1a_u16,
-    format_child_line, hex, parse_args, parse_child_line, parse_results, parse_time_output,
-    partner_mismatches, write_results, BaselineChoice, ChildArgs, ChildLine, Machine, Options,
-    OsPeak, Record, Results, Settings, Versus, CHILD_PREFIX, DEFAULT_BASELINE, USAGE,
+    baseline_mismatches, best_and_median, check_against, child_digest_mismatches, disjoint,
+    entries_for, first_run_mismatch, fnv1a_f32, fnv1a_u16, format_child_line, hex, merge_children,
+    parse_args, parse_child_line, parse_results, parse_time_output, partner_mismatches,
+    replacements, round_plan, row_stat, slow_children, versus_row, write_report, BaselineChoice,
+    Binary, ChildArgs, ChildFigures, ChildLine, ChildTag, Machine, Options, OsPeak, Record, Report,
+    Results, RoundsData, RowChildren, RowStat, Settings, Step, Versus, CHILD_PREFIX,
+    DEFAULT_BASELINE, USAGE,
 };
 
 /// The held bodies, by manifest path. Adding one is one line.
@@ -442,7 +455,85 @@ fn load_baseline(o: &Options) -> Result<Option<(PathBuf, Vec<Record>)>, String> 
     Ok(Some((path, results.records)))
 }
 
+fn ms(ns: u64) -> String {
+    format!("{:.1}", ns as f64 / 1e6)
+}
+
+fn indices(list: &[usize]) -> String {
+    let items: Vec<String> = list.iter().map(ToString::to_string).collect();
+    items.join(" ")
+}
+
+/// The rounds section: per row and binary the median of the non-slow
+/// children's bests, their range and the slow children; with `--against`
+/// the ratio `self / against` and whether the ranges are disjoint.
+fn print_rounds(
+    o: &Options,
+    rows: &[(usize, usize)],
+    swept: &[&str],
+    records: &[Record],
+    children: &[Vec<(ChildTag, ChildFigures)>],
+) {
+    let stat = |row: usize, binary: Binary| {
+        let bests: Vec<u64> = children[row]
+            .iter()
+            .filter(|(t, _)| t.binary == binary)
+            .map(|(_, c)| c.line.best_ns)
+            .collect();
+        row_stat(&bests).map(|s| (s, bests.len()))
+    };
+    let range = |s: &RowStat| format!("{}-{}", ms(s.min_ns), ms(s.max_ns));
+    println!();
+    println!(
+        "rounds: {}, the median of each binary's non-slow children's bests",
+        o.rounds
+    );
+    println!();
+    if let Some(a) = &o.against {
+        println!("against: {}", a.display());
+        println!();
+        println!("| body | entry | self median ms | against median ms | ratio | self range ms | against range ms | disjoint | self slow | against slow |");
+        println!("|---|---|---|---|---|---|---|---|---|---|");
+    } else {
+        println!("| body | entry | median ms | range ms | children | slow |");
+        println!("|---|---|---|---|---|---|");
+    }
+    for (row, &(b, rec)) in rows.iter().enumerate() {
+        let (body, entry) = (swept[b], &records[rec].entry);
+        match (
+            o.against.is_some(),
+            stat(row, Binary::This),
+            stat(row, Binary::Against),
+        ) {
+            (true, Some((s, _)), Some((a, _))) => println!(
+                "| {body} | {entry} | {} | {} | {:.3} | {} | {} | {} | {} | {} |",
+                ms(s.median_ns),
+                ms(a.median_ns),
+                s.median_ns as f64 / a.median_ns as f64,
+                range(&s),
+                range(&a),
+                disjoint((s.min_ns, s.max_ns), (a.min_ns, a.max_ns)),
+                indices(&s.slow),
+                indices(&a.slow)
+            ),
+            (false, Some((s, n)), _) => println!(
+                "| {body} | {entry} | {} | {} | {n} | {} |",
+                ms(s.median_ns),
+                range(&s),
+                indices(&s.slow)
+            ),
+            _ => println!("| {body} | {entry} | no children | | | | | | | |"),
+        }
+    }
+}
+
 fn parent(o: &Options) -> ExitCode {
+    // Before any child runs (`SPEC-113` AC8).
+    if let Some(Err(e)) = o.against.as_deref().map(check_against) {
+        eprintln!("perf-bench: {e}");
+        eprintln!("{USAGE}");
+        return ExitCode::from(2);
+    }
     let baseline = match load_baseline(o) {
         Ok(b) => b,
         Err(e) => {
@@ -492,6 +583,11 @@ fn parent(o: &Options) -> ExitCode {
     let mut records = Vec::new();
     let mut failures: Vec<String> = Vec::new();
 
+    // The rows: every (body, entry) as a record, `n/a` ones included, and the
+    // applicable ones as `(body index, record index)` in table order.
+    let mut swept: Vec<&str> = Vec::new();
+    let mut rows: Vec<(usize, usize)> = Vec::new();
+    let mut rows_per_body: Vec<usize> = Vec::new();
     for (body, path) in &present {
         // Whether the body has a colour filter array decides which entries
         // apply. The parent's own memory is never measured.
@@ -507,50 +603,178 @@ fn parent(o: &Options) -> ExitCode {
                 continue;
             }
         };
-        let load = spawn_child(&exe, tool, body, "load", o);
-        if let Err(e) = &load.line {
-            failures.push(e.clone());
-        }
-        let load_peak = load.peak.rss;
-        eprintln!(
-            "perf-bench: {body} load peak {}",
-            opt(load_peak, |b| format!("{} MB", mb(b)))
-        );
+        let b = swept.len();
+        swept.push(body);
+        let mut n = 0;
         for (entry, applicable) in entries_for(cfa) {
             if o.entry.as_deref().is_some_and(|s| !entry.contains(s)) {
                 continue;
             }
-            let mut r = Record {
+            if applicable {
+                rows.push((b, records.len()));
+                n += 1;
+            }
+            records.push(Record {
                 body: (*body).to_owned(),
                 entry: entry.to_owned(),
                 applicable,
                 ..Record::default()
-            };
-            if applicable {
-                let run = spawn_child(&exe, tool, body, entry, o);
-                match run.line {
-                    Ok(l) => {
-                        r.best_ns = Some(l.best_ns);
-                        r.median_ns = Some(l.median_ns);
-                        r.digest = Some(l.digest);
-                        r.dst_bytes = Some(l.dst_bytes);
-                        r.scratch_bytes = Some(l.scratch_bytes);
-                        r.peak_rss_bytes = run.peak.rss;
-                        r.peak_footprint_bytes = run.peak.footprint;
-                        r.load_peak_rss_bytes = load_peak;
-                        eprintln!(
-                            "perf-bench: {body} {entry} best {:.1} ms peak {}",
-                            l.best_ns as f64 / 1e6,
-                            opt(run.peak.rss, |b| format!("{} MB", mb(b)))
-                        );
-                    }
-                    Err(e) => {
-                        eprintln!("{e}");
-                        failures.push(e);
+            });
+        }
+        rows_per_body.push(n);
+    }
+
+    // The children, in the plan's order (`DEC-091` item 7). One round
+    // without `--against` is a default sweep: the load child, then one child
+    // per row, body by body.
+    let rounds_mode = o.rounds_mode();
+    let mut load_peaks: Vec<Option<u64>> = vec![None; swept.len()];
+    let mut children: Vec<Vec<(ChildTag, ChildFigures)>> = vec![Vec::new(); rows.len()];
+    let run_one = |row: usize, tag: ChildTag, failures: &mut Vec<String>| {
+        let (b, rec) = rows[row];
+        let (body, entry) = (swept[b], records[rec].entry.as_str());
+        let program = match (tag.binary, &o.against) {
+            (Binary::Against, Some(p)) => p.as_path(),
+            _ => exe.as_path(),
+        };
+        let run = spawn_child(program, tool, body, entry, o);
+        match run.line {
+            Ok(l) => {
+                let suffix = if rounds_mode {
+                    format!(" ({})", tag.label())
+                } else {
+                    String::new()
+                };
+                eprintln!(
+                    "perf-bench: {body} {entry} best {:.1} ms peak {}{suffix}",
+                    l.best_ns as f64 / 1e6,
+                    opt(run.peak.rss, |b| format!("{} MB", mb(b)))
+                );
+                Some(ChildFigures {
+                    line: l,
+                    peak: run.peak,
+                })
+            }
+            Err(e) => {
+                eprintln!("{e}");
+                failures.push(e);
+                None
+            }
+        }
+    };
+    for step in round_plan(&rows_per_body, o.rounds, o.against.is_some()) {
+        match step {
+            Step::Load { body: b } => {
+                let body = swept[b];
+                let load = spawn_child(&exe, tool, body, "load", o);
+                if let Err(e) = &load.line {
+                    failures.push(e.clone());
+                }
+                load_peaks[b] = load.peak.rss;
+                eprintln!(
+                    "perf-bench: {body} load peak {}",
+                    opt(load_peaks[b], |b| format!("{} MB", mb(b)))
+                );
+            }
+            Step::Child { round, row, binary } => {
+                let tag = ChildTag {
+                    binary,
+                    round,
+                    replacement: false,
+                };
+                if let Some(c) = run_one(row, tag, &mut failures) {
+                    children[row].push((tag, c));
+                }
+            }
+        }
+    }
+
+    // Slow children (`DEC-091` item 8): after the last round, one replacement
+    // per slow child, at most two per binary and row, in the order found.
+    // The rule is applied again over all of a row's children below.
+    let bests_of = |list: &[(ChildTag, ChildFigures)], binary: Binary| -> Vec<u64> {
+        list.iter()
+            .filter(|(t, _)| t.binary == binary)
+            .map(|(_, c)| c.line.best_ns)
+            .collect()
+    };
+    let binaries: &[Binary] = if o.against.is_some() {
+        &[Binary::This, Binary::Against]
+    } else {
+        &[Binary::This]
+    };
+    if rounds_mode {
+        for (row, list) in children.iter_mut().enumerate() {
+            for &binary in binaries {
+                let slow = slow_children(&bests_of(list, binary));
+                for (k, _) in replacements(&slow).iter().enumerate() {
+                    let tag = ChildTag {
+                        binary,
+                        round: k as u32 + 1,
+                        replacement: true,
+                    };
+                    if let Some(c) = run_one(row, tag, &mut failures) {
+                        list.push((tag, c));
                     }
                 }
             }
-            records.push(r);
+        }
+    }
+
+    // Per row: the digest gate across every child of both binaries
+    // (`DEC-091` item 9), the SLOW-CHILD lines, the record and the rounds
+    // fields.
+    let mut child_mismatches = Vec::new();
+    let mut row_children = Vec::new();
+    let mut versus = Vec::new();
+    for (row, &(b, rec)) in rows.iter().enumerate() {
+        let list = &children[row];
+        let (body, entry) = (swept[b], records[rec].entry.clone());
+        let digests: Vec<(ChildTag, u64)> = list.iter().map(|(t, c)| (*t, c.line.digest)).collect();
+        child_mismatches.extend(child_digest_mismatches(body, &entry, &digests));
+        let mine: Vec<ChildFigures> = list
+            .iter()
+            .filter(|(t, _)| t.binary == Binary::This)
+            .map(|(_, c)| c.clone())
+            .collect();
+        if let Some(r) = merge_children(body, &entry, load_peaks[b], &mine) {
+            records[rec] = r;
+        }
+        if !rounds_mode {
+            continue;
+        }
+        for &binary in binaries {
+            let tags: Vec<ChildTag> = list
+                .iter()
+                .filter(|(t, _)| t.binary == binary)
+                .map(|(t, _)| *t)
+                .collect();
+            let bests = bests_of(list, binary);
+            let fastest = bests.iter().copied().min().unwrap_or(0);
+            for i in slow_children(&bests) {
+                eprintln!(
+                    "perf-bench: SLOW-CHILD {body} {entry} {} {:.3}x the fastest ({:.1} ms against {:.1} ms)",
+                    tags[i].label(),
+                    bests[i] as f64 / fastest as f64,
+                    bests[i] as f64 / 1e6,
+                    fastest as f64 / 1e6
+                );
+            }
+        }
+        let self_bests = bests_of(list, Binary::This);
+        if !self_bests.is_empty() {
+            row_children.push(RowChildren {
+                body: body.to_owned(),
+                entry: entry.clone(),
+                slow_children: slow_children(&self_bests),
+                child_best_ns: self_bests.clone(),
+            });
+        }
+        if o.against.is_some() {
+            let against_bests = bests_of(list, Binary::Against);
+            if let Some(v) = versus_row(body, &entry, &self_bests, &against_bests) {
+                versus.push(v);
+            }
         }
     }
 
@@ -626,6 +850,9 @@ fn parent(o: &Options) -> ExitCode {
             versus
         );
     }
+    if rounds_mode {
+        print_rounds(o, &rows, &swept, &records, &children);
+    }
     println!();
     println!(
         "sweep wall time: {:.1} s",
@@ -647,6 +874,15 @@ fn parent(o: &Options) -> ExitCode {
         },
         records,
     };
+    let report = Report {
+        results,
+        rounds: rounds_mode.then(|| RoundsData {
+            rounds: o.rounds,
+            against: o.against.as_ref().map(|p| p.display().to_string()),
+            children: row_children,
+            versus,
+        }),
+    };
     let out = if o.out.is_absolute() {
         o.out.clone()
     } else {
@@ -657,7 +893,7 @@ fn parent(o: &Options) -> ExitCode {
     if let Some(dir) = out.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
-    match std::fs::write(&out, write_results(&results)) {
+    match std::fs::write(&out, write_report(&report)) {
         Ok(()) => println!("results: {}", out.display()),
         Err(e) => failures.push(format!("perf-bench: ERROR writing {}: {e}", out.display())),
     }
@@ -665,10 +901,13 @@ fn parent(o: &Options) -> ExitCode {
     for m in &mismatches {
         eprintln!("{}", m.line());
     }
+    for m in &child_mismatches {
+        eprintln!("{}", m.line());
+    }
     for f in &failures {
         eprintln!("{f}");
     }
-    if mismatches.is_empty() && failures.is_empty() {
+    if mismatches.is_empty() && child_mismatches.is_empty() && failures.is_empty() {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE
