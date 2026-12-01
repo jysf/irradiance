@@ -2225,6 +2225,15 @@ signals:
       exact index forms, and re-ran the full sweep. A spec whose acceptance is a thin time
       ceiling should price repeated perf runs in build and verify (see
       single-perf-sweep-cannot-judge-a-thin-time-ceiling). Not the several-fold kind; stays at N=2.
+      ══ SPEC-111 SHIP, 2026-11-30: within about a tenth, the remedy holding. ══
+      Estimate 70M as a four-cycle sum (design 22M, build 24M, verify 19M, ship 5M), raised
+      after SPEC-109 and SPEC-110 and pricing five alternating perf rounds in each of build and
+      verify; actual 74.1M (51.50 USD) (re-summed from the four transcripts),
+      1.06 times. Each cycle landed near its guess: design 23.4M against 22M, build 26.6M
+      against 24M, verify 19.8M against 19M, ship 4.2M as a floor against 5M. The rounds ran in
+      the background and cost few messages; the verify's 13 hand mutants and a 1,094-line
+      sweep fitted its guess. Per-cycle guesses that name the perf rounds and mutants worked.
+      Not an undershoot; stays at N=2.
   - id: single-perf-sweep-cannot-judge-a-thin-time-ceiling
     type: process-debt
     summary: "A pre-registered time ceiling with a margin under about 2 % cannot be judged from one just perf-bench sweep on this laptop: about one child process in five runs 25 to 35 % slow for its whole life and does not reproduce, and runs outside that mode still spread by a few percent. A single sweep under the ceiling can be luck; acceptance should rest on repeated runs of the target rows, or the harness should flag a slow-mode child."
@@ -2244,6 +2253,19 @@ signals:
       neighbours', or its five runs are tightly clustered 25 % above a re-run) and re-runs
       it. Candidate line (2) is on STAGE-041's backlog. Not a code defect: the output gate
       (digests) is unaffected by timing noise.
+      ══ SPEC-111 SHIP, 2026-11-30: fix (1) applied, and it worked. ══
+      SPEC-111 pre-registered its 1.04x time ceiling on five alternating rounds of main and
+      the branch (median of each binary's per-child best of 5, the first binary alternating),
+      with one full sweep kept only as a 1.10x sanity bound. The rounds judged cleanly: the
+      build's put the 14 rows at 0.983x to 1.028x, the verify's at 0.983x to 1.021x. They
+      also told a real cost from noise: the M11 mix_plane came out 1.013x (design), 1.028x
+      (build) and 1.021x (verify), and in the verify's rounds the ranges did not overlap (main
+      990 to 1,010 ms, branch 1,017 to 1,035), so about 2 % is real, not luck. Meanwhile the
+      build's single sweep showed Q3 colour_f32_threaded at 1.066x, a warped row whose code
+      did not change, which is the noise this signal describes. The rounds ran in the
+      background at about 30 minutes wall a cycle and few tokens. Not a second same-outcome
+      instance (no ceiling was judged from one sweep), so stays at N=1; at stage close the
+      disposition can lean to codifying fix (1) in the spec template's perf AC.
   - id: parallel-pr-changelog-entries-land-under-the-promoted-version
     type: process-debt
     summary: "A PR that adds CHANGELOG entries under [Unreleased] and merges after a release prep (which renamed [Unreleased] to the version and opened a fresh one) merges cleanly, but its entries land under the released version's heading, and anything else merged before the tag would be in the release."

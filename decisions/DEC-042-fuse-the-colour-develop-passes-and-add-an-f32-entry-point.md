@@ -69,6 +69,10 @@ is now a type parameter: the `w*h` plane above, still used by every other caller
 same code, or a four-row ring indexed by `row & 3`, which the warped colour develop uses.
 Red/blue for row `y` reads green rows `y − 1` to `y + 1` only, and row `y + 1` is
 finalised before row `y` is emitted, so the ring holds every value the plane would.
+*Amended by `DEC-094` (the SPEC-111 ship, 2026-11-30):* the four-row ring is now the green
+storage for **every** caller (whole plane, bands, `_rows_` forms, threaded forms, the
+developed mix's strips), so no caller holds the `w*h` plane above; the whole-plane traversal
+allocates `(RING + 4)·w` samples. The plane form is kept only as a `#[cfg(test)]` oracle.
 
 **The f32 entry point.** Add `pub fn develop_color_f32_into(sensor: &Sensor, src:
 &[u16], dst: &mut [f32]) -> Result<(), Error>` running the same fused pipeline,

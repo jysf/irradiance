@@ -148,7 +148,7 @@ Format: `- [status] STAGE-ID — one-line summary`
 - [x] STAGE-031 (shipped on 2026-11-27) — Colour to mono: SPEC-091 the white-balanced linear RGB step + working-space DEC (DEC-079), SPEC-092 the mixer at sensor geometry + the fade near clip (DEC-083), SPEC-093 the developed mix on `develop_with_into` (DEC-084)
 - [x] STAGE-034 (shipped on 2026-11-29) — Leica colour bodies reach the colour path: every onyx target body (Q2, Q3, SL3, M10, M11) reaches every colour and mixer entry, developed outputs included; SPEC-097 the M10 and M11 lossless-JPEG precision (DEC-085), SPEC-098 bad pixels on the CFA (DEC-086), SPEC-099 red and blue to green's geometry at sensor geometry (DEC-087), SPEC-100 the developed outputs (DEC-088)
 - [ ] (not yet framed) — Filter presets: five named weight sets ledgered as approximations, Q3 and M11 colour fixtures, judged on a colour Leica file
-- [ ] STAGE-041 (active; framed in PR 385; SPEC-107, the benchmark harness, shipped 2026-11-29 with DEC-091 and the committed baseline; SPEC-108 shipped 2026-11-29 with DEC-092, threading the warped colour develop in two banded phases, the Q3 at 8 threads from 4.3 s to about 0.61 s at the same peak; SPEC-109 shipped 2026-11-29 with DEC-093, a camera-row ring and a four-row green ring per band, the Q3 `u16` peak from 1,062 MB to 592 MB single-threaded and 660 MB at 8 threads at about 0.62 s, every output unchanged; SPEC-110 shipped 2026-11-30 with an amendment to DEC-087 item 4, the sensor-geometry CA step doing the same operations in the same order with less repeated work, the Q3 `srgb_plane_u16` and `mix_plane` from about 2.35 to 2.40 s to about 1.85 s single-threaded (0.76x to 0.80x on the Q2, Q3 and SL3), every output unchanged; next, the green ring for the other colour callers, then the developed mix) — Performance and memory: a benchmark harness for time and peak memory per entry, then output-identical optimisations of the colour, warp and mixer paths
+- [ ] STAGE-041 (active; framed in PR 385; SPEC-107, the benchmark harness, shipped 2026-11-29 with DEC-091 and the committed baseline; SPEC-108 shipped 2026-11-29 with DEC-092, threading the warped colour develop in two banded phases, the Q3 at 8 threads from 4.3 s to about 0.61 s at the same peak; SPEC-109 shipped 2026-11-29 with DEC-093, a camera-row ring and a four-row green ring per band, the Q3 `u16` peak from 1,062 MB to 592 MB single-threaded and 660 MB at 8 threads at about 0.62 s, every output unchanged; SPEC-110 shipped 2026-11-30 with an amendment to DEC-087 item 4, the sensor-geometry CA step doing the same operations in the same order with less repeated work, the Q3 `srgb_plane_u16` and `mix_plane` from about 2.35 to 2.40 s to about 1.85 s single-threaded (0.76x to 0.80x on the Q2, Q3 and SL3), every output unchanged; SPEC-111 shipped 2026-11-30 with DEC-094, every other colour caller on the four-row green ring, about 121 MB off every 60 MP sensor-geometry plane and unwarped colour develop (Q3 `mix_plane` 458 to 337 MB, M11 `colour_u16` 710 to 589 MB) at the same time, every output unchanged, and the developed mix's `scratch_len` smaller without a warp; next, the developed mix) — Performance and memory: a benchmark harness for time and peak memory per entry, then output-identical optimisations of the colour, warp and mixer paths
 - [ ] (not yet framed) — The release: publish the mixer to crates.io, additions only, semver clean
 
 **Count:** 2 shipped / 0 active / 3 pending
@@ -264,6 +264,13 @@ extrapolation.
   `_rows_` forms across onyx's own threads gives about 0.13x to 0.15x of the single-thread
   time (Q3 `srgb_linear_plane_into` 2.40 s to 0.32 s at 8 threads), and the output is
   identical to the whole plane's (DEC-087 item 4).
+- (SPEC-111, shipped 2026-11-30) The sensor-geometry planes, their `_rows_` forms and the
+  unwarped colour develop no longer hold a full-size green plane: on the 60 MP bodies each
+  peaks about 121 MB lower (Q3 `mix_plane` 458 to 337 MB, M11 `colour_u16` 710 to 589 MB),
+  every output byte unchanged. The developed mix's `scratch_len` is smaller on a file
+  without an applied warp (M11 5,025,472 samples to 114,432; DEC-094). Always size the
+  scratch from `scratch_len` rather than keep a stored number: an old, larger buffer is
+  refused with `DevelopScratchWrongLength`.
 
 ## Dependencies
 

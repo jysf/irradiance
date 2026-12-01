@@ -138,6 +138,9 @@ value.
 **What does not change.** The errors and their order. `DEVELOP_VERSION` `"8"`.
 `DEC-092`'s CA halo `H = ⌈B⌉ + 1` and its band edges. Every other colour caller keeps the
 green plane and its code. The scratch forms allocate nothing.
+*Amended by `DEC-094` (the SPEC-111 ship, 2026-11-30):* "every other colour caller keeps the
+green plane and its code" no longer holds. Every caller of the fused kernel keeps its green
+in this four-row ring (`min(h, 4)` rows); the plane form is a `#[cfg(test)]` oracle only.
 
 ## Context
 
