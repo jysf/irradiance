@@ -55,10 +55,10 @@ handback:
   estimated_usd: 15.95              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
   duration_minutes: 85
   branch: feat/spec-111-green-ring
-  pr: null
+  pr: 407
   completed_at: 2026-11-30               # YYYY-MM-DD
   notes: "FLOOR measured live before the PR over transcript c3eac9a9-bf0d-423e-b2eb-9a6de79d2bd8.jsonl (110 unique message.ids, all claude-opus-5-5, no subagents): input 220 + cache-creation 234,984 (all 1-hour) + cache-read 23,059,509 + output 82,597, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The PR and CI watch are not counted; the ship re-sums."                      # if unusual; double-quote it — an unquoted " #" starts a YAML comment
-  synced_at: null                  # stamped by `just handback-sync` — do not edit
+  synced_at: 2026-11-30
 ---
 
 # HANDOFF-223: Move every other colour caller onto the four-row green ring
@@ -222,7 +222,7 @@ this — it transcribes it. The reflection questions are part of completion.*
 
 ### Execution notes
 
-- **Branch / PR:** `feat/spec-111-green-ring`, PR __PR__ (https://github.com/jysf/irradiance/pull/__PR__)
+- **Branch / PR:** `feat/spec-111-green-ring`, PR 407 (https://github.com/jysf/irradiance/pull/407)
 - **Completed at:** 2026-11-30
 - **All acceptance criteria met?** Yes, AC1 to AC10, with two deviations in how AC7 and mutant 1 are realised and two numeric pins the spec did not list (below).
 

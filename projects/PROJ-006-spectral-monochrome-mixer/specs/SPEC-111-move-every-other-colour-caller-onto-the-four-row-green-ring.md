@@ -6,7 +6,7 @@
 task:
   id: SPEC-111
   type: story                      # epic | story | task | bug | chore
-  cycle: build  # frame | design | build | verify | ship
+  cycle: verify  # frame | design | build | verify | ship
   blocked: false
   priority: medium                 # critical | high | medium | low
   complexity: S                    # XS | S | M | L | XL | XXL — the EXPECTED size, set at design
@@ -78,10 +78,20 @@ cost:
       duration_minutes: 51
       recorded_at: 2026-11-30
       notes: "Design in a side session started by the PROJ-006 orchestrator: reading, two scratch-worktree prototypes of the ring (no repo source edited), a full perf-bench of the first, five alternating main-versus-prototype rounds of 14 rows and three of the second, the main-versus-prototype corpus sweep (651 lines a side), DEC-094, this design, HANDOFF-223 and the build prompt. A FLOOR measured just before the commit over transcript 171b8423-aa78-4f46-82ea-0f062b80176b.jsonl (88 unique message.ids, all claude-opus-5-5, no subagents): input 178 + cache-creation 280,221 (all 1-hour) + cache-read 19,727,276 + output 79,264, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The PR and CI watch that follow are not counted; the ship re-sums the whole transcript. Counted here, so the STAGE-041 orchestration cost must not count this transcript again."
+    - cycle: build
+      handoff: HANDOFF-223
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 23377310
+      estimated_usd: 15.95
+      duration_minutes: 85
+      recorded_at: 2026-11-30
+      notes: "FLOOR measured live before the PR over transcript c3eac9a9-bf0d-423e-b2eb-9a6de79d2bd8.jsonl (110 unique message.ids, all claude-opus-5-5, no subagents): input 220 + cache-creation 234,984 (all 1-hour) + cache-read 23,059,509 + output 82,597, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The PR and CI watch are not counted; the ship re-sums."
   totals:
-    tokens_total: 0
-    estimated_usd: 0
-    session_count: 0
+    tokens_total: 43464249
+    estimated_usd: 30.60
+    session_count: 2
 ---
 
 # SPEC-111: Move every other colour caller onto the four-row green ring
