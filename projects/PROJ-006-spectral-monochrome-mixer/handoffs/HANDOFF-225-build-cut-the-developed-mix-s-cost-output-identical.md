@@ -18,7 +18,7 @@ handoff:
   from_role: architect
   to_role: implementer             # implementer | verifier
   created_at: 2026-11-30
-  status: pending                  # pending | accepted | completed | rejected
+  status: completed                # pending | accepted | completed | rejected
 
 task:
   spec_id: SPEC-112
@@ -46,19 +46,19 @@ repo:
 # write why in `notes` — then set `cost.metering_source: none` in
 # .repo-context.yaml so the gate stops asking. Do not invent a number.
 handback:
-  status: null                     # completed | blocked | rejected
-  agent: null                      # the model that ACTUALLY ran (message.model) —
+  status: completed                # completed | blocked | rejected
+  agent: claude-opus-5-5                      # the model that ACTUALLY ran (message.model) —
                                    #   to_agent above is a prediction from tier_map
   verdict: null                    # verify handoffs: approved | punch-list | rejected
-  basis: null                      # transcript | agent-result | slash-cost | api-usage | estimate
-  tokens_total: null               # REAL combined count — what cost-audit reads
-  estimated_usd: null              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
-  duration_minutes: null
-  branch: null
+  basis: transcript                # transcript | agent-result | slash-cost | api-usage | estimate
+  tokens_total: 31277927           # REAL combined count — what cost-audit reads
+  estimated_usd: 21.04             # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
+  duration_minutes: 108
+  branch: feat/spec-112-developed-mix-cost
   pr: null
-  completed_at: null               # YYYY-MM-DD
-  notes: null                      # if unusual; double-quote it — an unquoted " #" starts a YAML comment
-  synced_at: null                  # stamped by `just handback-sync` — do not edit
+  completed_at: 2026-12-01         # YYYY-MM-DD
+  notes: "A FLOOR measured over transcript ba9347e0-322d-4749-bdde-95293513e165.jsonl just before the handback commit (123 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 248 + cache-creation 286,065 (all 1-hour) + cache-read 30,882,022 + output 109,592, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Duration is first-to-last transcript timestamp. The PR, CI watch and report that follow are not counted."   # if unusual; double-quote it — an unquoted " #" starts a YAML comment
+  synced_at: 2026-12-01
 ---
 
 # HANDOFF-225: Cut the developed mix's cost, output-identical
@@ -229,38 +229,68 @@ this — it transcribes it. The reflection questions are part of completion.*
 
 ### Execution notes
 
-- **Branch / PR:** [link]
-- **Completed at:** YYYY-MM-DD
-- **All acceptance criteria met?** yes/no (if no, explain)
-- **For `verify`:** the verdict — ✅ APPROVED (at commit SHA) / ⚠ PUNCH LIST / ❌ REJECTED
+- **Branch / PR:** `feat/spec-112-developed-mix-cost` (PR linked in the PR body; opened after this handback)
+- **Completed at:** 2026-12-01
+- **All acceptance criteria met?** Yes. AC4's test asserts the band's normaliser calls per raw row equal one band traversal's, not `w ×` rows (see Deviations).
+
+**What changed.** `src/warp.rs`: `RadialMap` (`new` / `row` / `source` / `sample`) and `radial_plan` (finite check, identity, empty plane, then the `kt` refusal); `apply_warp_into` runs on it; `bilinear_sample` and `ChromaticShift::resample` are now test-only oracles; the CA column table (`CA_COLUMN_WORDS`, `write_column_words`, `column_from_words`, `resample_column`). `src/develop.rs`: `warp_framed_into` (the warp at each crop pixel straight into its oriented `dst` slot through the `CropScatter`-style affine walk), `mix_strip_and_ring` / `mix_needed_scratch` / `strips_and_ring` with `C`, the docs. `src/color.rs`: one band in `mix_strips_with` and `mix_strips_shifted`, `MixCa`, `CaDelay`'s `CaColumns` (`Computed` / `Table` / `Words`) through a `CaColumnSource` generic. `src/demosaic.rs`: `MIX_STRIP_ROWS` gone; `BAND_HALO` is `pub(crate)` for AC4's test.
+
+**Recorded on `main` first** (scratch worktree of `cdb8192`): `just test` with the corpus, 1,108 passed / 0 failed. AC4's count on `main`: 51,700 normaliser calls without the CA step and 63,200 with it (H = 63) on the 8 × 1,100 plane, against 8,800 for one pass over the band, so it fails on `main` as designed. AC1/AC3/AC5 cannot compile on `main`; AC6's literals fail on `main`'s formula; AC2 passes on `main` (it pins the order).
+
+**AC7 / bit identity.** Every pin passes unchanged: `just test` with the corpus, 1,117 passed / 0 failed / 1 ignored (`main` 1,108; nine new tests), including SPEC-093's and SPEC-100's developed-mix pins and their `warp_alpha` and Framing variants, the mono develop's and every colour, plane and threaded pin. `DEVELOP_VERSION` "8", `MONO_MIX_VERSION` "1".
+
+**AC8, corpus sweep** (the design's binary, main `cdb8192` against `0d9106f`, which has the same output code as the head; 16 DNGs): 1,984 lines a side; every one of 1,004 digests and 324 refusal lines identical. 132 of 656 `SCRATCHLEN` lines differ, all mix lines: 120 shrink with an applied warp (Pixel 3a and 7 Pro 24 each, the three Q2 Monochroms 12 each, Q2 / Q3 / SL3 12 each) and 12 grow at `warp_alpha` 0 (Q2 / Q3 / SL3, 4 each, by `C`). Q3 120,992,768 to 60,877,824 and 343,296 to 381,440 at alpha 0; Q2 94,527,488 to 47,600,576 and 303,264 to 336,832; Pixel 7 Pro 22,701,936 to 11,397,552 (46,584 unchanged); M11 114,432 unchanged.
+
+**AC10, peaks** (`reports/perf/spec-112.toml`, full sweep from clean commit `425c016`, exit 0 against the baseline, 524 s): `developed_mix` / `_scratch` peak vs baseline Q2 0.800 / 0.800, Q3 0.792 / 0.792 (457.2 MB), SL3 0.787 / 0.787, Pixel 0.788 / 0.788 (all ≤ 0.84); M11 1.000 / 1.000 of `spec-111-verify` (≤ 1.02); worst other row 1.0026 (Pixel `unpack`) (≤ 1.02).
+
+**AC11, time.** Sanity on the single sweep: Q3 `developed_mix` 0.658x of baseline (≤ 0.70); worst row 1.083x of `spec-111-verify` (M11 `colour_f32_threaded`, untouched) (≤ 1.10). Five alternating rounds (main `cdb8192` and `425c016`, scratch worktrees with their own `target/`, median of per-child best, branch over main; load 3.5 to 5.5, none of my jobs running):
+- `developed_mix`: Q3 0.772 [main 2,849 to 2,927, branch 2,210 to 2,256, 10 children], Q2 0.775, SL3 0.780, Pixel 0.802, M11 0.978 (ceilings 0.82 / 0.82 / 0.82 / 0.86 / 1.01).
+- `developed_mix_scratch`: Q3 0.770, Q2 0.762, SL3 0.774, Pixel 0.804, M11 0.982.
+- Mono `develop`: Q3 0.658, Q2 0.651, SL3 0.661, Q2 Monochrom 0.652 (≤ 0.72), Pixel 0.830 (≤ 0.90).
+- `mix_plane`: Q3 0.974, M11 0.995 (≤ 1.04).
+Every improved row's two ranges are disjoint; 5 children per row per binary (10 for the Q3 mix rows, matched twice by substring).
+
+**A timing finding.** The first sweep (commit `3825b72`) had the Leica mix at 0.73x of baseline (Q3 2,489 ms). A pass profile showed the band at 2,133 ms, slower than computing the column per pixel (2,001) or lending a `Vec` (1,943): the words were decoded through a byte array, which kept the compiler from folding them into one load. Reading the exact four words and combining them by shifts (`425c016`) gives 1,837 ms, the prototype's. Output unchanged (AC5, the developed-mix and Leica tier-B pins rerun).
+
+**Mutants** (each a temporary patch in a scratch worktree, reverted by checkout; failing tests named):
+1. `hypot` to `sqrt`: `hoisted_source_is_source_coord_bit_for_bit` (the source bits differ; the sampled values happen to agree, so `apply_warp_into_equals_the_per_pixel_oracle` passes). `the_fixtures_separate_hypot_from_sqrt` pins that a fixture separates them, so no fixture replacement was needed.
+2. reciprocal `dy`: `hoisted_source_is_source_coord_bit_for_bit`.
+3. Horner `f`: `hoisted_source_is_source_coord_bit_for_bit`.
+4. x/y swapped for 5 to 8: `framed_warp_equals_the_warp_then_the_gather`, `ac1_parity_grid_composes_every_option`, `ac1_the_developed_mix_is_the_mono_develop_of_the_mixed_plane`, `ac4_ca_strips_tile_with_an_offset_frame_and_orientation_8`.
+5. no `crop_origin`: the same four.
+6. 512-row strips kept: `the_mix_develops_its_rows_in_one_band`.
+7. high word first: `the_mix_column_table_is_the_column`, `the_mix_reads_its_columns_by_active_column`, both `ac4_ca_strips_*`.
+8. plane column: `the_mix_reads_its_columns_by_active_column` (new left-offset fixture), `ac4_the_mix_is_the_mono_develop_of_the_ca_plane`; `ac4_ca_strips_tile_with_an_offset_frame_and_orientation_8` cannot separate it (left edge 0), as the spec expected.
+9. `A + max(A, T + R)`: `scratch_len_after_the_fused_warp`, `ac9_scratch_len_under_the_mix_is_the_strip_formula`, `ac5_scratch_len_is_the_formula`.
+10. `C` by plane width: `ac5_scratch_len_is_the_formula` (22-wide plane, 20-wide area), `ac8_the_sizing_entries_check_only_what_they_need`; `scratch_len_after_the_fused_warp` passes (its grid has no masked border).
+
+**AC12, gates:** `just test` with the corpus (above), `lint-ci`, `lint`, `fmt-check`, `doc-check`, `lint-no-allow`, `wasm-check`, `semver-check` green; `validate`, `cost-audit`, `decisions-audit` after the sync (PR body); `develop` and `demosaic` fuzz targets 600 s each (PR body).
 
 ### Cost self-report
 
-Mirror what you put in the `handback:` front-matter, and say where the number
-came from. **This is the number that lands in the spec** — the orchestrator
-transcribes it via `just handback-sync`, it does not estimate it.
-
-- **Tokens (total):** <real number, or null + why>
-- **Estimated USD:** <number, or null>
-- **Duration (minutes):** <estimate>
-- **Source of the number:** `/cost` | API `usage` | harness report | none available
+- **Tokens (total):** 31,277,927 (floor; see `notes`)
+- **Estimated USD:** 21.04
+- **Duration (minutes):** 108
+- **Source of the number:** harness transcript, per `docs/cost-tracking.md` "Measuring a cycle"
 
 ### Drift and new artifacts
 
-- **New decisions emitted:**
-  - `DEC-NNN` — <title> (if any)
+- **New decisions emitted:** none (`DEC-095` built as written).
 - **Deviations from spec:**
-  - [list]
-- **Follow-up work identified:**
-  - [any new specs that should be added to the stage's backlog]
+  - AC4's test: the band kernel calls the normaliser several times per raw sample (its neighbours), so "the count is `w ×` the band's rows" cannot hold on `main` or the branch. The test asserts the per-row call counts equal one `develop_rows_banded_in` pass over the band's rows and that exactly the band's extent is read. It fails on `main` (51,700 calls against 8,800).
+  - A missed move: `tests/developed_mix.rs` `HELD` pinned the warped Pixels' mix `scratch_len` at `2A` (3a 24,385,536; 7 Pro 22,701,936) and that it equals the mono develop's. Moved to `A + T` (12,241,152; 11,397,552) and `mono / 2 + T`.
+  - Added `the_mix_reads_its_columns_by_active_column` (left-offset `ActiveArea`, mutant 8) and `framed_warp_refuses_as_the_warp_does` and `the_fixtures_separate_hypot_from_sqrt`.
+  - `tests/support/developed_mix.rs` `developed` now fills the scratch with `0xA5A5` (was `0x5A5A`), as AC5 names.
+  - `bilinear_sample` and `ChromaticShift::resample` are `#[cfg(test)]` (no non-test caller left); `BAND_HALO` is `pub(crate)`.
+- **Follow-up work identified:** none new; the design's candidates stand (threaded developed mix if onyx asks; the mono develop's fused warp and gather; hoisting `warp_sample3`).
 
 ### Reflection (3 questions, short answers)
 
 1. **What was unclear in the spec or handoff that slowed you down?**
-   — <answer>
+   — AC4's count assumed one normaliser call per raw sample; it took a run to see the kernel reads neighbours. The moved-assertions list missed the tier-B `HELD` table.
 
 2. **Was there a constraint or decision that should have been listed but wasn't?**
-   — <answer>
+   — That the column table's decode form matters for codegen: a byte-array decode is exact but about 130 ms slower on the Q3 than the division it replaces. Worth a line in `DEC-095` item 4 at ship.
 
 3. **If you did this task again, what would you do differently?**
-   — <answer>
+   — Profile the passes against the prototype before the first full sweep, not after it; it would have saved one 9-minute sweep.
