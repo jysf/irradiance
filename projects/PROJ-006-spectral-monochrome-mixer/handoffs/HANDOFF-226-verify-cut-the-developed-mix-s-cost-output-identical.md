@@ -151,7 +151,7 @@ this — it transcribes it. The reflection questions are part of completion.*
 
 ### Execution notes
 
-- **Branch / PR:** `verify/spec-112-developed-mix-cost`, PR @@PR@@ against `feat/spec-112-developed-mix-cost` (PR 412)
+- **Branch / PR:** `verify/spec-112-developed-mix-cost`, PR 413 (https://github.com/jysf/irradiance/pull/413) against `feat/spec-112-developed-mix-cost` (PR 412)
 - **Completed at:** 2026-12-01
 - **All acceptance criteria met?** Yes, AC1 to AC12, re-checked independently at the build head c686780.
 - **For `verify`:** ✅ APPROVED (at b8ec15b; `src/` there differs from the build head only in tests and two public doc lines). No defect in the shipped code. Two test gaps found and closed (V-1, V-2), plus edge-case coverage (V-3) and a tier-B literal pin (V-4).
