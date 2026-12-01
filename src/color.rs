@@ -6554,6 +6554,169 @@ mod tests {
         }
     }
 
+    // ── SPEC-112 verify: the column table's range and the mix on tiny areas ──
+
+    /// SPEC-112 verify: the column table is exact for `ActiveArea` widths at
+    /// and past `u16::MAX` (each column's `f64` is four words, so the width has
+    /// no `u16` limit), at every column near the ends and on a stride through
+    /// the middle; a table one word short computes its last column; and the
+    /// decode reads the words it is given (a poisoned cell decodes to the
+    /// poison, so the table is not silently recomputed).
+    #[test]
+    fn verify_the_column_table_past_u16_widths_and_reads_its_words() {
+        for aw in [65_534u32, 65_535, 65_536, 65_537, 70_001] {
+            let set = |kr| crate::opcode::WarpRect {
+                kr,
+                kt: [0.0, 0.0],
+                cx: 0.37,
+                cy: 0.5,
+                planes: 1,
+            };
+            let shift =
+                ChromaticShift::new(&set(CA_GREEN), Some(&set(CA_RED)), None, (3, 1, aw, 9))
+                    .unwrap()
+                    .unwrap();
+            let n = 4 * aw as usize;
+            let mut words = vec![0xA5A5u16; n];
+            shift.write_column_words(&mut words);
+            let probe = (0..64u32)
+                .chain(aw - 64..aw)
+                .chain((0..aw).step_by(997))
+                .chain([65_534, 65_535, 65_536].into_iter().filter(|&ax| ax < aw));
+            for ax in probe {
+                let want = shift.column(ax);
+                let got = shift.column_from_words(&words, ax);
+                assert_eq!(got.dxx.to_bits(), want.dxx.to_bits(), "aw {aw} ax {ax}");
+                assert_eq!(got.fxc.to_bits(), want.fxc.to_bits(), "aw {aw} ax {ax}");
+            }
+            // One word short: the last column falls back to the computation.
+            let short = &words[..n - 1];
+            let last = shift.column_from_words(short, aw - 1);
+            assert_eq!(last.dxx.to_bits(), shift.column(aw - 1).dxx.to_bits());
+            // A poisoned cell decodes to the poison: the words are read.
+            let poison = 42.0f64.to_bits();
+            let ax = aw - 2;
+            let i = 4 * ax as usize;
+            for (k, word) in words[i..i + 4].iter_mut().enumerate() {
+                *word = ((poison >> (16 * k)) & 0xFFFF) as u16;
+            }
+            assert_eq!(shift.column_from_words(&words, ax).dxx, 42.0, "aw {aw}");
+        }
+    }
+
+    /// SPEC-112 verify: the developed mix with the CA step (no warp, the whole
+    /// `ActiveArea`, garbage scratch) on a plane wider than `u16::MAX` equals
+    /// the whole-plane `mono_mix_plane_into` at every `ActiveArea` pixel, with
+    /// the `ActiveArea` offset on both axes, so the table is written and read
+    /// past column 65,535 by `ActiveArea` column.
+    #[test]
+    fn verify_the_mix_reads_columns_past_u16_widths() {
+        use crate::develop::{
+            develop_with_scratch_into, output_dimensions_with, scratch_len, DevelopOptions, Framing,
+        };
+        let mut sensor = ca_sensor(ca_warp_list(&[CA_RED, CA_GREEN, CA_BLUE]));
+        let (pw, ph) = (65_542u32, 10u32);
+        sensor.width = pw;
+        sensor.height = ph;
+        sensor.active_area = active(1, 3, 9, 65_541);
+        let (aw, ah) = (65_538usize, 8usize);
+        let src: Vec<u16> = (0..pw * ph)
+            .map(|i| u16::try_from((i.wrapping_mul(7919) + 1234) % 50000 + 3000).unwrap())
+            .collect();
+        let weights = [
+            Rational { num: 1, den: 3 },
+            Rational { num: 1, den: 2 },
+            Rational { num: 1, den: 6 },
+        ];
+        let mut plane = vec![0u16; (pw * ph) as usize];
+        mono_mix_plane_into(&sensor, &src, &weights, &mut plane).unwrap();
+        let options = DevelopOptions {
+            framing: Framing::FullActiveArea,
+            apply_orientation: false,
+            warp_alpha: 0.0,
+            mono_mix: Some(weights),
+            ..DevelopOptions::default()
+        };
+        let (ow, oh) = output_dimensions_with(&sensor, &options).unwrap();
+        assert_eq!((ow as usize, oh as usize), (aw, ah));
+        let len = scratch_len(&sensor, &options).unwrap();
+        let mut dst = vec![0u16; aw * ah];
+        let mut scratch = vec![0xA5A5u16; len];
+        develop_with_scratch_into(&sensor, &src, &mut dst, &mut scratch, &options).unwrap();
+        let pw = pw as usize;
+        for y in 0..ah {
+            for x in 0..aw {
+                assert_eq!(dst[y * aw + x], plane[(y + 1) * pw + x + 3], "({x}, {y})");
+            }
+        }
+    }
+
+    /// SPEC-112 verify: the developed mix with the CA step on tiny and odd
+    /// `ActiveArea`s (1 to 5 columns and rows, odd origins, inside a 24 × 20
+    /// plane), without a warp, equals the whole-plane `mono_mix_plane_into` at
+    /// every `ActiveArea` pixel, on both entries (garbage scratch); every size
+    /// but 1 × 1 (where `m = 0`) runs the CA step.
+    #[test]
+    fn verify_the_mix_on_tiny_active_areas() {
+        use crate::develop::{
+            develop_with_into, develop_with_scratch_into, output_dimensions_with, scratch_len,
+            DevelopOptions, Framing,
+        };
+        let weights = [
+            Rational { num: 1, den: 4 },
+            Rational { num: 5, den: 8 },
+            Rational { num: 1, den: 8 },
+        ];
+        let src: Vec<u16> = (0..24u32 * 20)
+            .map(|i| u16::try_from((i * 7919 + 1234) % 50000 + 3000).unwrap())
+            .collect();
+        let mut ran = 0;
+        for (top, left) in [(0u32, 0u32), (3, 5), (2, 1)] {
+            for aw in 1u32..=5 {
+                for ah in 1u32..=5 {
+                    let mut sensor = ca_sensor(ca_warp_list(&[CA_RED, CA_GREEN, CA_BLUE]));
+                    sensor.active_area = active(top, left, top + ah, left + aw);
+                    sensor.default_crop_origin = None;
+                    sensor.default_crop_size = None;
+                    let options = DevelopOptions {
+                        framing: Framing::FullActiveArea,
+                        apply_orientation: false,
+                        warp_alpha: 0.0,
+                        mono_mix: Some(weights),
+                        ..DevelopOptions::default()
+                    };
+                    let case = format!("active {aw}x{ah} at ({left}, {top})");
+                    let (ow, oh) = output_dimensions_with(&sensor, &options).unwrap();
+                    assert_eq!((ow, oh), (aw, ah), "{case}");
+                    let n = (ow * oh) as usize;
+                    let mut whole = vec![0x5A5Au16; n];
+                    develop_with_into(&sensor, &src, &mut whole, &options).unwrap();
+                    let len = scratch_len(&sensor, &options).unwrap();
+                    let mut dst = vec![0x5A5Au16; n];
+                    let mut scratch = vec![0xA5A5u16; len];
+                    develop_with_scratch_into(&sensor, &src, &mut dst, &mut scratch, &options)
+                        .unwrap();
+                    assert_eq!(dst, whole, "{case}");
+                    let mut plane = vec![0u16; 24 * 20];
+                    mono_mix_plane_into(&sensor, &src, &weights, &mut plane).unwrap();
+                    for y in 0..oh as usize {
+                        for x in 0..ow as usize {
+                            assert_eq!(
+                                dst[y * ow as usize + x],
+                                plane[(y + top as usize) * 24 + x + left as usize],
+                                "{case} ({x}, {y})"
+                            );
+                        }
+                    }
+                    if resolve_chromatic_shift(&sensor).unwrap().is_some() {
+                        ran += 1;
+                    }
+                }
+            }
+        }
+        assert_eq!(ran, 3 * 24, "tiny areas that ran the CA step");
+    }
+
     // ─────────────────────────────────────────────────────────────────────
     // SPEC-109 (DEC-093): the warped colour develop's fixtures and their
     // digests computed on `main` (ed02a01) before the ring path replaced the

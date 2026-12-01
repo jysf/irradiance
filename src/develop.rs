@@ -3240,4 +3240,85 @@ mod tests {
         ));
         assert_eq!(dst, vec![7u16; 12], "nothing written on refusal");
     }
+
+    /// SPEC-112 verify: AC3 on tiny and odd `ActiveArea`s (1 to 4 by 1 to 4,
+    /// 1 × 7, 7 × 1, 5 × 2), every crop rectangle inside each (every origin
+    /// and size, so 1-wide and 1-tall crops and the rim rows and columns), all
+    /// eight orientations, and warps that include the identity, an optical
+    /// centre outside the plane, a negative scale and extreme magnitudes
+    /// (`closed-form-numeric-needs-extreme-magnitude-fixtures`: coefficients
+    /// whose source coordinates overflow to infinity or NaN). The one-pass
+    /// write equals the warp then the gather and writes every `dst` sample.
+    #[test]
+    fn verify_framed_warp_on_tiny_areas_every_crop_and_extreme_warps() {
+        const SENTINEL: u16 = 0xBEEF;
+        let w = |kr: [f64; 4], cx: f64, cy: f64| crate::opcode::WarpRect {
+            kr,
+            kt: [0.0, 0.0],
+            cx,
+            cy,
+            planes: 1,
+        };
+        let warps = [
+            w([1.0, 0.0, 0.0, 0.0], 0.5, 0.5),
+            w(
+                [0.999251106, -0.0613765129, -0.0939155414, 0.0558820092],
+                0.5,
+                0.5,
+            ),
+            w([1.0, -0.35, 0.12, -0.04], 0.37, 0.61),
+            w([0.97, 0.21, 0.08, 0.03], 2.5, -1.0),
+            w([-3.0, 0.0, 0.0, 0.0], 0.5, 0.5),
+            w([1e-300, 0.0, 0.0, 0.0], 0.37, 0.37),
+            w([1e6, -1e8, 1e10, -1e12], 0.5, 0.5),
+            w([1e300, 1e300, -1e300, 1e300], 0.37, 0.61),
+            w([1e300, 1e300, -1e300, 1e300], 2.5, -1.0),
+            w([f64::MAX, f64::MIN, 0.0, f64::MAX], 0.0, 1.0),
+        ];
+        let areas = (1u32..=4)
+            .flat_map(|aw| (1u32..=4).map(move |ah| (aw, ah)))
+            .chain([(1, 7), (7, 1), (5, 2)]);
+        let mut cases = 0usize;
+        for (aw, ah) in areas {
+            let active: Vec<u16> = (0..aw * ah)
+                .map(|i| u16::try_from((i * 7919 + 1234) % 60000 + 17).unwrap())
+                .collect();
+            for warp in &warps {
+                for ox in 0..aw {
+                    for cw in 1..=aw - ox {
+                        for oy in 0..ah {
+                            for ch in 1..=ah - oy {
+                                for orientation in 1..=8u32 {
+                                    let g = Geometry {
+                                        active_left: 1,
+                                        active_top: 2,
+                                        active_width: aw,
+                                        active_height: ah,
+                                        crop_origin_x: ox,
+                                        crop_origin_y: oy,
+                                        crop_width: cw,
+                                        crop_height: ch,
+                                        orientation,
+                                    };
+                                    let out = oriented_dimensions(orientation, cw, ch);
+                                    let n = (out.0 * out.1) as usize;
+                                    let mut got = vec![SENTINEL; n];
+                                    let mut want = vec![0u16; n];
+                                    warp_framed_into(warp, &g, out.0, out.1, &active, &mut got)
+                                        .unwrap();
+                                    warp_then_gather(warp, &g, out, &active, &mut want);
+                                    assert_eq!(
+                                        got, want,
+                                        "{aw}x{ah} crop ({ox}, {oy}) {cw}x{ch} o{orientation} {warp:?}"
+                                    );
+                                    cases += 1;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(cases > 10_000, "{cases} cases");
+    }
 }
