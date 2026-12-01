@@ -1459,7 +1459,7 @@ fn fused_green_at_site<N: Fn(u32, u32) -> u16>(
 }
 
 /// Pass-2 `(red, blue)` at one pixel for the fused path — the normalise-on-read
-/// twin of [`interpolate_red_blue`], reading the green plane and calling the
+/// twin of [`interpolate_red_blue`], reading the green store `G` and calling the
 /// shared [`colour_difference`] / [`diagonal_from_neighbours`] kernels on the
 /// same neighbours in the same order, so the result is bit-identical. The site's
 /// own primary at a red/blue site is its normalised sample.
@@ -1519,7 +1519,7 @@ fn fused_interpolate_red_blue<G: GreenRows, N: Fn(u32, u32) -> u16>(
 
 /// The opposite primary at a red/blue site for the fused path — the
 /// normalise-on-read twin of [`diagonal_directed`], reading the four diagonal
-/// normalised samples and their greens from the green plane and calling the
+/// normalised samples and their greens from the green store `G` and calling the
 /// shared [`diagonal_from_neighbours`] kernel, so the result is bit-identical.
 fn fused_diagonal_directed<G: GreenRows, N: Fn(u32, u32) -> u16>(
     normalize: &N,
@@ -2436,6 +2436,67 @@ mod tests {
             assert_eq!(plane.len(), 13 * h);
             assert!(ring == plane, "height {height}");
             assert!(whole_plane_sequence(&sensor, true) == whole_plane_sequence(&sensor, false));
+        }
+    }
+
+    /// SPEC-111 verify (`DEC-094` items 1 to 3): the ring equals the plane on
+    /// the narrow planes the AC1 and AC2 fixtures (widths 13 and 65) leave out,
+    /// where every pixel takes the reflecting border path: widths 1 to 6 and 9,
+    /// heights 1 to 9 (under, at and just over the ring's four rows), every
+    /// Bayer phase and every odd or even `ActiveArea` origin that fits. The
+    /// whole plane runs through [`develop_color_fused`]; every band `s0..s1`
+    /// (so every `_rows_` range and every thread band, first and last rows and
+    /// single rows included) runs on exactly [`band_work_len`] samples of work
+    /// pre-filled with garbage, so a green read that wrapped to a stale or
+    /// never-written slot would differ from the plane.
+    #[test]
+    fn ring_equals_the_plane_on_narrow_planes_and_every_band() {
+        let patterns = [[0, 1, 1, 2], [2, 1, 1, 0], [1, 0, 2, 1], [1, 2, 0, 1]];
+        let normalize = |x: u32, y: u32| -> u16 {
+            let v = x.wrapping_mul(7919) ^ y.wrapping_mul(104_729) ^ x.wrapping_mul(y);
+            u16::try_from(v % 60000).unwrap_or(0)
+        };
+        for pattern in patterns {
+            for width in [1u32, 2, 3, 4, 5, 6, 9] {
+                for height in 1u32..=9 {
+                    for origin in [(0, 0), (1, 0), (0, 1), (1, 1), (3, 5)] {
+                        if origin.0 >= width || origin.1 >= height {
+                            continue;
+                        }
+                        let sensor = ring_sensor(width, height, pattern, origin);
+                        let (w, h) = (width as usize, height as usize);
+                        let plane = whole_plane_sequence(&sensor, false);
+                        assert!(
+                            whole_plane_sequence(&sensor, true) == plane,
+                            "{pattern:?} {origin:?} {width} x {height} whole"
+                        );
+                        for s0 in 0..h {
+                            for s1 in s0 + 1..=h {
+                                let mut ring = Vec::new();
+                                let mut work =
+                                    vec![0xA5A5u16; band_work_len::<GreenRing>(w, h, (s0, s1))];
+                                develop_rows_banded_in(
+                                    &sensor,
+                                    (s0, s1),
+                                    &normalize,
+                                    &mut work,
+                                    |p, r, g, b| ring.push((p, r, g, b)),
+                                )
+                                .unwrap();
+                                let expected: Vec<_> = plane
+                                    .iter()
+                                    .copied()
+                                    .filter(|&(p, ..)| (s0 * w..s1 * w).contains(&p))
+                                    .collect();
+                                assert!(
+                                    ring == expected,
+                                    "{pattern:?} {origin:?} {width} x {height} rows {s0}..{s1}"
+                                );
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

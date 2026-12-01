@@ -218,6 +218,33 @@ fn ac3_strip_count_and_the_cap_of_t() {
     }
 }
 
+/// SPEC-111 verify (`DEC-094` items 3 and 4): on planes of one to six rows,
+/// under and over the green ring's four rows, the developed mix runs on
+/// exactly `scratch_len` samples and equals its oracle, and `scratch_len` is
+/// `8·(min(h, 4) + 8)`. The ring's row count (`min(h, 4)`) and the scratch
+/// formula must agree here: a ring that kept four rows on a shorter plane
+/// would need more than `scratch_len` gives and refuse.
+#[test]
+fn verify_the_mix_on_planes_under_four_rows() {
+    let o = options(Framing::FullActiveArea, true, 1.0);
+    for height in 1u32..=6 {
+        let (sensor, src) = narrow(height);
+        let mixed = developed(&sensor, &src, LUMINANCE, &o);
+        assert!(mixed.is_ok(), "height {height}: {mixed:?}");
+        assert_same!(
+            mixed,
+            oracle(&sensor, &src, &LUMINANCE, &o),
+            "height {height}"
+        );
+        let rows = usize::try_from(height.min(4)).unwrap();
+        assert_same!(
+            scratch_len(&sensor, &with_mix(&o, LUMINANCE)),
+            Ok::<usize, Error>(8 * (rows + 8)),
+            "height {height}: scratch_len with the mix"
+        );
+    }
+}
+
 #[test]
 fn ac5_black_levels_is_not_read_under_the_mix() {
     let (sensor, src) = odd();
