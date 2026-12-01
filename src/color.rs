@@ -6465,6 +6465,77 @@ mod tests {
         }
     }
 
+    /// SPEC-112 verify, AC4 with the CA step at every parity: the band develops
+    /// exactly `start − H .. end + H`. AC4's starts all make `start − H` odd or
+    /// saturate at 0, where the band's even rounding hides a halo one row
+    /// short; here `start` runs over 17 consecutive rows past `H` (both
+    /// parities) and `end` over both parities before the bottom, and each
+    /// band's per-row normaliser calls equal one traversal of exactly that
+    /// extent.
+    #[test]
+    fn verify_the_ca_band_develops_h_rows_each_side_at_every_parity() {
+        use core::cell::Cell;
+        let mut sensor = ca_sensor(ca_warp_list(&[CA_RED, CA_GREEN, CA_BLUE]));
+        sensor.width = 8;
+        sensor.height = 400;
+        let (w, h) = (8usize, 400usize);
+        let shift = resolve_chromatic_shift(&sensor).unwrap().unwrap();
+        let halo = shift.halo();
+        assert!(halo > 4 && halo + 40 < h / 2, "H = {halo}");
+        let geometry = resolve_geometry(&sensor).unwrap();
+        let row = mono_mix_row(
+            &sensor,
+            &[
+                Rational { num: 1, den: 3 },
+                Rational { num: 1, den: 3 },
+                Rational { num: 1, den: 3 },
+            ],
+        )
+        .unwrap();
+        let work_len = crate::demosaic::mix_strip_work_len(8, 400).unwrap() as usize;
+        let calls: Vec<Cell<usize>> = (0..h).map(|_| Cell::new(0)).collect();
+        let normalize = |x: u32, y: u32| {
+            let c = &calls[y as usize];
+            c.set(c.get() + 1);
+            u16::try_from((x * 7919 + y * 31 + 1234) % 50000 + 3000).unwrap()
+        };
+        let take = || calls.iter().map(|c| c.replace(0)).collect::<Vec<usize>>();
+        let mut checked = 0;
+        for start in halo + 1..=halo + 17 {
+            for end in [h - halo - 9, h - halo - 8, h - halo - 1, h] {
+                let mut out = vec![0u16; w * h];
+                let mut work = vec![0xA5A5u16; work_len];
+                let mut ring = vec![0xA5A5u16; ca_ring_len(halo, sensor.width)];
+                let mut columns = vec![0xA5A5u16; 4 * w];
+                let ca = MixCa {
+                    shift: &shift,
+                    ring: &mut ring,
+                    columns: &mut columns,
+                };
+                let slots = ActiveWindow::new(sensor.width, &geometry);
+                mix_strips_shifted(
+                    &sensor,
+                    &normalize,
+                    &row,
+                    (start, end),
+                    slots,
+                    &mut out,
+                    &mut work,
+                    ca,
+                )
+                .unwrap();
+                let got = take();
+                let developed = (start - halo, core::cmp::min(end + halo, h));
+                let mut work = vec![0u16; work_len];
+                develop_rows_banded_in(&sensor, developed, &normalize, &mut work, |_, _, _, _| {})
+                    .unwrap();
+                assert_eq!(got, take(), "CA {start}..{end}");
+                checked += 1;
+            }
+        }
+        assert_eq!(checked, 17 * 4);
+    }
+
     /// SPEC-112 AC5: the table the developed mix writes into its scratch
     /// decodes to `ChromaticShift::column`, by `to_bits`, for `ActiveArea`
     /// widths 1, 2, 13 and 9,536 and `cx` at 0, 0.5, 0.37 and 1; its words are
