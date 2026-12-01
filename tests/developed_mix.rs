@@ -1089,7 +1089,9 @@ struct Held {
     outcomes: [Outcome; 4],
     /// `scratch_len` with the mix: default options, then `warp_alpha` 0.
     /// Without an applied warp it is `T = w·(min(h, 4) + 8) = 12·w`
-    /// (`SPEC-111`, `DEC-094` item 4; `527·w` before it); with one, `2A`.
+    /// (`SPEC-111`, `DEC-094` item 4; `527·w` before it); with one, `A + T`
+    /// (`SPEC-112`, `DEC-095`; `2A` before it). No held file here runs the CA
+    /// step, so `R = C = 0`.
     scratch: [usize; 2],
 }
 
@@ -1116,7 +1118,8 @@ const HELD: [Held; 5] = [
             Refused,
             Digest(0x4139c125eb0480cc),
         ],
-        scratch: [24_385_536, 48_384],
+        // 2A = 24,385,536 before SPEC-112.
+        scratch: [12_241_152, 48_384],
     },
     Held {
         file: "GOOGLE-PIXEL-4A/PXL_20201121_100251397.dng",
@@ -1136,7 +1139,8 @@ const HELD: [Held; 5] = [
             Digest(0x6e7c387db9c1b748),
             Digest(0xa41a139d6b54ae07),
         ],
-        scratch: [22_701_936, 46_584],
+        // 2A = 22,701,936 before SPEC-112.
+        scratch: [11_397_552, 46_584],
     },
     Held {
         file: "NIKON-D300S/_DSC4615.DNG",
@@ -1225,12 +1229,14 @@ fn ac4_held_files_match_the_oracle_and_the_digests() {
                 held.file
             );
         }
-        // Pixel 3a and 7 Pro: the mono develop's own warp scratch for mono_of.
+        // Pixel 3a and 7 Pro: the mono develop's own warp scratch for mono_of
+        // is 2A; the mix's is A + T since SPEC-112 (it was the same 2A).
         if held.file.starts_with("GOOGLE-PIXEL-3A") || held.file.starts_with("GOOGLE-PIXEL-7") {
             let o = DevelopOptions::default();
+            let mono = scratch_len(&mono_of(&sensor), &o).unwrap();
             assert_same!(
                 scratch_len(&sensor, &with_mix(&o, LUMINANCE)),
-                scratch_len(&mono_of(&sensor), &o),
+                Ok::<usize, Error>(mono / 2 + strip_t(sensor.width, sensor.height) as usize),
                 "{}",
                 held.file
             );
