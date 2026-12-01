@@ -21,7 +21,7 @@ repo:
 created_at: 2026-11-30
 supersedes: null
 superseded_by: null
-status: accepted                   # at the SPEC-112 ship, 2026-12-01 (verify HANDOFF-226 approved it); jysf accepts by merging the ship PR
+status: accepted                   # the item 1 amendment for the colour warp proposed by SPEC-114's design (2026-12-01), accepted at its ship. The rest: at the SPEC-112 ship, 2026-12-01 (verify HANDOFF-226 approved it); jysf accepts by merging the ship PR
 deciders: [claude, jysf]
 
 affected_scope:
@@ -57,6 +57,17 @@ output value, so every output byte is unchanged.
    does a checked `u64` multiply), and `bilinear_blend`. The mono develop calls
    `apply_warp_into`, so its warped rows get faster too, with its scratch unchanged.
    `warp_sample3` (the colour warp) is not changed here.
+   *Amendment proposed by SPEC-114's design (2026-12-01), accepted at its ship:* the
+   warped colour develop joins item 1. `develop_color_warped` builds the plane's
+   `RadialMap` once per call, over the `ActiveArea` (`radial_plan(warp, aw, ah)`), before
+   any band runs; the ring gather evaluates `row(y)` and `source(row, x)` at each output
+   pixel's `ActiveArea` position and samples each of the three camera planes with the
+   bilinear kernel, in `warp_sample3`'s order, which becomes a test oracle. The same
+   operations on the same operands, so every byte is unchanged. The tangential refusal
+   stays where it is (`resolve_colour_warp`, before any work), so `radial_plan`'s own
+   refusal cannot fire there; an identity `W` still copies. The design measured the per-row
+   hoist, sharing the taps across planes and lending the CA column table to the warped
+   band: none gained anything over building the map once, so none is part of the rule.
 2. **The mix's warp writes straight into `dst`.** With a non-identity warp, the strip pass
    still mixes the `ActiveArea` into `A1`. Then one pass evaluates the warp at each pixel
    of the crop rectangle (`ActiveArea` coordinates `crop_origin + (x, y)`, over the whole

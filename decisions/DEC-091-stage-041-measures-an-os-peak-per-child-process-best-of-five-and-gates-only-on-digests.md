@@ -21,7 +21,7 @@ repo:
 created_at: 2026-11-28
 supersedes: null
 superseded_by: null
-status: accepted                   # at the SPEC-107 ship, 2026-11-29 (verify HANDOFF-216 approved it); jysf accepts by merging the ship PR
+status: accepted                   # items 7 to 9 proposed by SPEC-113's design (2026-12-01), accepted at its ship. Items 1 to 6: at the SPEC-107 ship, 2026-11-29 (verify HANDOFF-216 approved it); jysf accepts by merging the ship PR
 deciders: [claude, jysf]
 
 affected_scope:
@@ -83,6 +83,34 @@ Every time and memory number in STAGE-041 comes from `just perf-bench`
    optimisation spec pre-registers its target as a ratio against a named row of it, then
    measures on the same machine with the same command. When the machine changes, it
    re-runs the baseline at main first and records both.
+
+7. **Repeated rounds** (*proposed by SPEC-113's design, 2026-12-01; accepted at its ship*).
+   `--rounds N` runs N children per applicable row; `--against PATH` names another
+   `perf-bench` executable (say `main`'s, built in its own worktree) whose children run
+   with the same `--child` arguments. Rounds are outermost; within a round each row runs
+   one child of each binary back to back, the `--against` binary first in odd rounds and
+   second in even ones. `--rounds` defaults to 1, or 5 with `--against`. This is the
+   by-hand protocol SPEC-111 and SPEC-112 judged their time ceilings on, built in.
+8. **Slow-mode children** (*same amendment*). Within one binary's children of one row, a
+   child is slow when its best exceeds 1.20 times the fastest child's best
+   (`best · 100 > fastest · 120`, integers). Each slow child prints a `SLOW-CHILD` line and
+   gets one replacement child after the last round, at most two per binary and row, and the
+   rule is applied again over all of them. A row's statistic for a binary is the median of
+   its non-slow children's bests, with their range; with `--against` the row records the
+   ratio of the two medians and whether the ranges are disjoint. A single child per row
+   has no second child to compare with, so one sweep cannot detect slow mode; thin time
+   ceilings are judged on rounds. A slow child never fails a run (item 5).
+   - Why 1.20x: in 1,064 children of the SPEC-111, SPEC-112 and SPEC-114 rounds no child
+     was more than 1.15x its row's fastest (the largest 1.127x, a threaded row in a round
+     that started at load 11.9), and the slow mode SPEC-110's verify saw ran at 1.25x to
+     1.35x.
+9. **What rounds add to the report** (*same amendment*). Every child of a row, of both
+   binaries, must give the same digest, or the run exits 1 (the item 5 gate across
+   binaries). With more than one round or with `--against`, `[settings]` gains `rounds`
+   and `against`, each `[[result]]` gains `children`, `child_best_ns` and
+   `slow_children` (its `best_ns` the smallest best over its children, its peaks the
+   largest), and each row a `[[versus]]` table. Without them the sweep, its children and
+   its file are exactly as before, and every earlier report still reads.
 
 ## Context
 
