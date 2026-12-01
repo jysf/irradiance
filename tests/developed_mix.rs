@@ -196,8 +196,9 @@ fn narrow(height: u32) -> (Sensor, Vec<u16>) {
     read(&d)
 }
 
-/// Around the strip edges (512 and 513 rows) and the old cap of `T` (519 and
-/// 520 rows) the mix still equals its oracle. Since `SPEC-111` (`DEC-094` item
+/// Around the old strip edges (512 and 513 rows; `SPEC-112`, `DEC-095` item 3
+/// runs the rows as one band, so these are kept as regression fixtures) and the
+/// old cap of `T` (519 and 520 rows) the mix still equals its oracle. Since `SPEC-111` (`DEC-094` item
 /// 4) `T` is `8·(min(h, 4) + 8) = 96` at every one of these heights; before
 /// it, `T` was `8·(min(h, 519) + 8)`: 4,160, 4,168, 4,216 and 4,216.
 #[test]
@@ -377,13 +378,13 @@ fn ac6_the_mix_refuses_a_malformed_fix_bad_pixels_and_scratch_len_ignores_it() {
     assert_same!(scratch_len(&sensor, &mix), scratch_len(&odd().0, &mix));
 }
 
-/// `SPEC-098` verify: the developed mix's strips (`MIX_STRIP_ROWS`, 512 rows)
-/// see the bad-pixel fix across a strip edge. Fixture (iii) is 1100 rows tall,
-/// so its strips end near rows 512 and 1024 (framed rows from row 8, active
-/// rows from row 3). A column of bad photosites crosses each edge, so every
-/// candidate there reads neighbours one and two rows into the next strip. The
-/// whole-plane `mono_mix_plane_into` inside the oracle has no strips; AC5's
-/// 20-row scene fits in one strip and could not show this.
+/// `SPEC-098` verify: the developed mix sees the bad-pixel fix across what were
+/// its strip edges (512-row strips until `SPEC-112`, `DEC-095` item 3, which
+/// runs the rows as one band; kept as a regression fixture). Fixture (iii) is
+/// 1100 rows tall, so the old strips ended near rows 512 and 1024 (framed rows
+/// from row 8, active rows from row 3). A column of bad photosites crosses
+/// each, so every candidate there reads neighbours one and two rows on. The
+/// whole-plane `mono_mix_plane_into` inside the oracle has no strips.
 #[test]
 fn ac5_the_mix_strips_see_the_fix_across_a_strip_edge() {
     for fixture in [tall as FixtureFn, tall_warped] {
@@ -494,11 +495,12 @@ fn halo_of(planes: &[[f64; 4]], cx: f64, cy: f64, aw: u32, ah: u32) -> u64 {
     (b.ceil() as u64 + 1).min(u64::from(ah))
 }
 
-/// `T` and `R` (`DEC-088` item 4, `T` as amended by `DEC-094` item 4: the same
-/// for every halo) for a `w × h` plane and halo `hh`.
-fn strip_and_ring(w: u32, h: u32, hh: u64) -> (u64, u64) {
+/// `T`, `R` and `C` (`DEC-088` item 4, `T` as amended by `DEC-094` item 4: the
+/// same for every halo; `C` the column table, `SPEC-112`, `DEC-095` item 4) for
+/// a `w × h` plane, halo `hh` and an `ActiveArea` `aw` wide.
+fn strip_and_ring(w: u32, h: u32, hh: u64, aw: u32) -> (u64, u64, u64) {
     let t = u64::from(w) * (u64::from(h).min(GREEN_RING_ROWS) + RING_ROWS);
-    (t, 3 * (2 * hh + 2) * u64::from(w))
+    (t, 3 * (2 * hh + 2) * u64::from(w), ca_columns(aw))
 }
 
 /// AC4: on the three scene variants with the differing `N = 3` list, mandatory
@@ -554,9 +556,11 @@ fn ac4_the_mix_is_the_mono_develop_of_the_ca_plane() {
     eprintln!("ac4: {ran} cases equal the oracle");
 }
 
-/// AC4's strips: an 8 × 1100 plane (taller than two strips) with the CA step,
-/// whose halo reaches across the strip edges at rows 512 and 1024; every
-/// option equals the oracle.
+/// AC4's strips: an 8 × 1100 plane (taller than two of the old 512-row strips)
+/// with the CA step, whose halo reaches across the old strip edges at rows 512
+/// and 1024; every option equals the oracle. Since `SPEC-112` one band (and
+/// the CA column table, written before it is read, in scratch the support's
+/// `developed` fills with `0xA5A5`).
 #[test]
 fn ac4_ca_strips_tile_across_a_strip_edge() {
     let (mut sensor, src) = narrow(1100);
@@ -605,14 +609,15 @@ fn ac4_ca_strips_tile_with_an_offset_frame_and_orientation_8() {
     }
 }
 
-/// AC5: `scratch_len` under the mix is `DEC-088` item 4's formula: no CA step
-/// (`SPEC-093`'s numbers), the CA step without an applied warp (`T_H + R`),
-/// with one (`A + max(A, T_H + R)`), on a scene where `T_H + R > A` and one
-/// where `A` is larger; one sample more or less is refused.
+/// AC5: `scratch_len` under the mix is `DEC-088` item 4's formula as `SPEC-112`
+/// (`DEC-095`) moved it: no CA step (`T`, or `A + T` with a warp), the CA step
+/// without an applied warp (`T + R + C`), with one (`A + T + R + C`), on a
+/// scene where `T + R > A` and one where `A` is larger (where it was
+/// `A + max(A, T + R)`); one sample more or less is refused.
 #[test]
 fn ac5_scratch_len_is_the_formula() {
     let mix = |alpha| with_mix(&options(Framing::StandardCrop, true, alpha), LUMINANCE);
-    // No CA step: today's numbers.
+    // No CA step: A + T = 280 + 22·12 = 544 (560 before SPEC-112), and T.
     let (plain, _) = odd_warped();
     assert_same!(
         scratch_len(&plain, &mix(1.0)),
@@ -626,32 +631,34 @@ fn ac5_scratch_len_is_the_formula() {
     let (mut small, src) = odd();
     set_list(&mut small, 3, Some(ca_list(0.5, 0.5, 0)));
     let hh = halo_of(&[CA_RED, CA_BLUE], 0.5, 0.5, 20, 14);
-    let (t, r) = strip_and_ring(22, 18, hh);
-    assert!(t + r > 280, "the small scene: T_H + R > A");
+    let (t, r, c) = strip_and_ring(22, 18, hh, 20);
+    assert_eq!(c, 80, "C = 4·20");
+    assert!(t + r > 280, "the small scene: T + R > A");
     assert_same!(
         scratch_len(&small, &mix(0.0)),
-        Ok::<usize, Error>((t + r) as usize),
+        Ok::<usize, Error>((t + r + c) as usize),
         "CA, no warp"
     );
     assert_same!(
         scratch_len(&small, &mix(1.0)),
-        Ok::<usize, Error>((280 + t + r) as usize),
-        "CA and a warp, T_H + R > A"
+        Ok::<usize, Error>((280 + t + r + c) as usize),
+        "CA and a warp, T + R > A"
     );
     // The tall narrow plane: A = 8800 is above T_H + R.
     let (mut tall, _) = narrow(1100);
     set_list(&mut tall, 3, Some(ca_list(0.5, 0.5, 0)));
     let hh = halo_of(&[CA_RED, CA_BLUE], 0.5, 0.5, 8, 1100);
-    let (t, r) = strip_and_ring(8, 1100, hh);
-    assert!(t + r < 8800, "the tall scene: A > T_H + R");
+    let (t, r, c) = strip_and_ring(8, 1100, hh, 8);
+    assert_eq!(c, 32, "C = 4·8");
+    assert!(t + r + c < 8800, "the tall scene: A > T + R + C");
     assert_same!(
         scratch_len(&tall, &mix(1.0)),
-        Ok::<usize, Error>(2 * 8800),
-        "CA and a warp, A > T_H + R"
+        Ok::<usize, Error>((8800 + t + r + c) as usize),
+        "CA and a warp, A > T + R + C (2·8800 before SPEC-112)"
     );
     assert_same!(
         scratch_len(&tall, &mix(0.0)),
-        Ok::<usize, Error>((t + r) as usize),
+        Ok::<usize, Error>((t + r + c) as usize),
         "tall, CA, no warp"
     );
     // One sample more or less is refused, before any write.
@@ -978,10 +985,11 @@ fn ac8_the_sizing_entries_check_only_what_they_need() {
                 let want_len = if f == 7 || f == 14 {
                     warp_scratch(w, h, active)
                 } else if f == 10 {
-                    // `SPEC-100`: W and the CA halo (`DEC-088` item 4).
+                    // `SPEC-100`: W and the CA halo (`DEC-088` item 4), and
+                    // `SPEC-112`'s column table (`DEC-095` item 4).
                     let hh = halo_of(&[CA_RED, CA_BLUE], 0.5, 0.5, 20, 14);
-                    let (t, r) = strip_and_ring(w, h, hh);
-                    active + active.max(t + r)
+                    let (t, r, c) = strip_and_ring(w, h, hh, 20);
+                    active + t + r + c
                 } else {
                     strip_t(w, h)
                 };

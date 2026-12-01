@@ -913,7 +913,22 @@ fn ac7_the_opcode_files_develop() {
             check(&format!("developed mix {k}"), fnv1a(&dst), developed.mix[k]);
             let len = scratch_len(&sensor, &o).unwrap();
             if alpha > 0.0 {
-                assert_eq!(len, 2 * a, "{path}: scratch_len is 2A");
+                // `SPEC-112` (`DEC-095`): A + T + R + C, where it was 2A. T =
+                // w·(min(h, 4) + 8), C = 4·aw, and R = 3·(2H + 2)·w for the
+                // file's halo H, which is what the same options size at
+                // warp_alpha 0 (no warp: T + R + C) less T and C.
+                let (pw, ph) = (sensor.width as usize, sensor.height as usize);
+                let aw = (active.right - active.left) as usize;
+                let t = pw * (ph.min(4) + 8);
+                let mut flat = o;
+                flat.warp_alpha = 0.0;
+                let band = scratch_len(&sensor, &flat).unwrap();
+                // R = C = 0 when the CA step does not run.
+                let c = if band == t { 0 } else { 4 * aw };
+                let r = band - t - c;
+                assert!(r.is_multiple_of(6 * pw), "{path}: R = {r}");
+                assert_eq!(len, a + t + r + c, "{path}: scratch_len is A + T + R + C");
+                assert!(len < 2 * a, "{path}: below the old 2A");
             }
             let mut scratch = vec![0x5A5Au16; len];
             let mut dst2 = vec![0u16; dst.len()];

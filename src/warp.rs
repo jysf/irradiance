@@ -223,6 +223,10 @@ pub(crate) fn full_active_area_admits(warp: &WarpRect, bounds: (f64, f64)) -> bo
 /// `(x + 0.5).floor()`), clamped to `[0, 65535]` — bilinear interpolation of
 /// in-range `u16` samples cannot overshoot that range, but the clamp keeps
 /// this function total rather than trusting the arithmetic.
+///
+/// The per-pixel reference since `SPEC-112`: [`apply_warp_into`] reads its four
+/// taps by row offset through [`RadialMap::sample`] (`DEC-095` item 1).
+#[cfg(test)]
 fn bilinear_sample(src: &[u16], width: u32, height: u32, x: f64, y: f64) -> u16 {
     bilinear_sample_with(width, height, x, y, |xi, yi| {
         let index = u64::from(yi)
@@ -441,26 +445,165 @@ pub fn apply_warp_into(
         return Err(Error::NonFiniteWarpCoefficients);
     }
 
-    if is_identity(warp) {
-        dst.copy_from_slice(src);
-        return Ok(());
-    }
+    let map = match radial_plan(warp, width, height)? {
+        RadialPlan::Identity => {
+            dst.copy_from_slice(src);
+            return Ok(());
+        }
+        RadialPlan::Empty => return Ok(()),
+        RadialPlan::Map(map) => map,
+    };
 
-    for y in 0..height {
-        for x in 0..width {
-            let (sx, sy) = source_coord(warp, width, height, x, y)?;
-            let value = bilinear_sample(src, width, height, sx, sy);
-            let index = u64::from(y)
-                .checked_mul(u64::from(width))
-                .and_then(|v| v.checked_add(u64::from(x)))
-                .and_then(|v| usize::try_from(v).ok());
-            if let Some(slot) = index.and_then(|i| dst.get_mut(i)) {
-                *slot = value;
-            }
+    // `width > 0` here (`RadialPlan::Empty` covers an empty plane), and
+    // `dst.len() == width·height`, so the rows tile `dst` exactly.
+    let row_len = usize::try_from(width).unwrap_or(usize::MAX);
+    for (y, out_row) in (0..height).zip(dst.chunks_exact_mut(row_len)) {
+        let row = map.row(y);
+        for (x, slot) in (0..width).zip(out_row.iter_mut()) {
+            *slot = map.sample(src, row, x);
         }
     }
 
     Ok(())
+}
+
+/// What [`apply_warp_into`] does with a warp over a `width × height` plane once
+/// the buffer lengths are checked (`SPEC-112`, `DEC-095` item 1).
+pub(crate) enum RadialPlan {
+    /// [`is_identity`]: an exact copy, no arithmetic.
+    Identity,
+    /// The plane has no pixel: nothing to write, whatever the tangential
+    /// terms (the per-pixel loop that refused them never ran).
+    Empty,
+    /// Every pixel through the hoisted map.
+    Map(RadialMap),
+}
+
+/// [`apply_warp_into`]'s checks after the lengths, in its order: the finite
+/// check ([`Error::NonFiniteWarpCoefficients`]), the identity shortcut, then
+/// the tangential refusal ([`Error::UnsupportedWarpTangentialTerms`]) only
+/// for a plane with at least one pixel, where [`source_coord`] used to refuse
+/// at the first pixel. The developed mix's framed warp (`DEC-095` item 2)
+/// asks the same question over the `ActiveArea`.
+pub(crate) fn radial_plan(warp: &WarpRect, width: u32, height: u32) -> Result<RadialPlan, Error> {
+    if !is_finite(warp) {
+        return Err(Error::NonFiniteWarpCoefficients);
+    }
+    if is_identity(warp) {
+        return Ok(RadialPlan::Identity);
+    }
+    if width == 0 || height == 0 {
+        return Ok(RadialPlan::Empty);
+    }
+    if warp.kt != [0.0, 0.0] {
+        return Err(Error::UnsupportedWarpTangentialTerms {
+            kt0: warp.kt[0],
+            kt1: warp.kt[1],
+        });
+    }
+    Ok(RadialPlan::Map(RadialMap::new(warp, width, height)))
+}
+
+/// [`source_coord`] with its plane constants hoisted (`SPEC-112`, `DEC-095`
+/// item 1): `cx`, `cy` and `m = hypot(mx, my)` once per plane by
+/// [`source_coord`]'s own statements, `fy − cy` and `dy·dy` once per row
+/// ([`RadialMap::row`]), and per pixel the rest in [`source_coord`]'s order
+/// ([`RadialMap::source`]). The same operations on the same operands, so the
+/// same bits; the tangential terms are the caller's check ([`radial_plan`]).
+pub(crate) struct RadialMap {
+    cx: f64,
+    cy: f64,
+    m: f64,
+    kr: [f64; 4],
+    width: u32,
+    height: u32,
+    /// `width` as a row stride.
+    stride: usize,
+}
+
+/// [`RadialMap`]'s per-row geometry: `fy`, `fy − cy` and `dy·dy`.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct RadialRow {
+    fy: f64,
+    fyc: f64,
+    dyy: f64,
+}
+
+impl RadialMap {
+    /// The plane constants of a `width × height` plane, by [`source_coord`]'s
+    /// statements.
+    pub(crate) fn new(warp: &WarpRect, width: u32, height: u32) -> RadialMap {
+        let x0 = 0.0;
+        let y0 = 0.0;
+        let x1 = f64::from(width.saturating_sub(1));
+        let y1 = f64::from(height.saturating_sub(1));
+        let cx = x0 + warp.cx * (x1 - x0);
+        let cy = y0 + warp.cy * (y1 - y0);
+        let mx = (x0 - cx).abs().max((x1 - cx).abs());
+        let my = (y0 - cy).abs().max((y1 - cy).abs());
+        let m = mx.hypot(my);
+        RadialMap {
+            cx,
+            cy,
+            m,
+            kr: warp.kr,
+            width,
+            height,
+            stride: usize::try_from(width).unwrap_or(usize::MAX),
+        }
+    }
+
+    /// Row `y`'s geometry: `fy − cy` and `dy·dy` with `dy = (fy − cy)/m`.
+    /// With `m = 0` the row is never read but `fy`.
+    #[inline(always)]
+    pub(crate) fn row(&self, y: u32) -> RadialRow {
+        let fy = f64::from(y);
+        let fyc = fy - self.cy;
+        let dy = fyc / self.m;
+        RadialRow {
+            fy,
+            fyc,
+            dyy: dy * dy,
+        }
+    }
+
+    /// [`source_coord`] of pixel `(x, y)` for `row = self.row(y)`: `(fx, fy)`
+    /// when `m = 0`; else `fx − cx` (computed once, where [`source_coord`]
+    /// computes it twice to the same bits), `dx`, `r2 = dx·dx + dy·dy`, `f`
+    /// as written there, and `(cx + f·(fx − cx), cy + f·(fy − cy))`.
+    #[inline(always)]
+    pub(crate) fn source(&self, row: RadialRow, x: u32) -> (f64, f64) {
+        let fx = f64::from(x);
+        if self.m == 0.0 {
+            return (fx, row.fy);
+        }
+        let fxc = fx - self.cx;
+        let dx = fxc / self.m;
+        let r2 = dx * dx + row.dyy;
+        let [kr0, kr1, kr2, kr3] = self.kr;
+        let f = kr0 + kr1 * r2 + kr2 * r2 * r2 + kr3 * r2 * r2 * r2;
+        (self.cx + f * fxc, self.cy + f * row.fyc)
+    }
+
+    /// [`bilinear_sample`] of `src` (the `width × height` plane, row-major) at
+    /// [`RadialMap::source`]: [`bilinear_taps`], the four reads by row offset
+    /// (each tap is clamped into the plane, so with `src` of `width·height`
+    /// samples the `0` fallback never fires), then [`bilinear_blend`].
+    #[inline(always)]
+    pub(crate) fn sample(&self, src: &[u16], row: RadialRow, x: u32) -> u16 {
+        let (sx, sy) = self.source(row, x);
+        let taps = bilinear_taps(self.width, self.height, sx, sy);
+        let to_usize = |v: u32| usize::try_from(v).unwrap_or(usize::MAX);
+        let r0 = to_usize(taps.y0).wrapping_mul(self.stride);
+        let r1 = to_usize(taps.y1).wrapping_mul(self.stride);
+        let (x0, x1) = (to_usize(taps.x0), to_usize(taps.x1));
+        let at = |r: usize, c: usize| src.get(r.wrapping_add(c)).copied().unwrap_or(0);
+        let v00 = at(r0, x0);
+        let v10 = at(r0, x1);
+        let v01 = at(r1, x0);
+        let v11 = at(r1, x1);
+        bilinear_blend(v00, v10, v01, v11, taps.tx, taps.ty)
+    }
 }
 
 /// The rows of a `width × height` plane that [`warp_sample3`] can read for
@@ -722,6 +865,10 @@ pub(crate) struct CaRow {
     pub(crate) dyy: f64,
 }
 
+/// The `u16` words of one column in the developed mix's column table
+/// ([`ChromaticShift::write_column_words`], `SPEC-112`): an `f64`'s bits.
+pub(crate) const CA_COLUMN_WORDS: usize = 4;
+
 /// [`ChromaticShift::column`]: a column's part of the CA step (`SPEC-110`).
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct CaColumn {
@@ -905,6 +1052,47 @@ impl ChromaticShift {
         (0..self.width).map(|ax| self.column(ax)).collect()
     }
 
+    /// Write the developed mix's column table into `words` (`SPEC-112`,
+    /// `DEC-095` item 4): for each `ActiveArea` column `ax`, in order,
+    /// [`ChromaticShift::column`]`(ax).dxx`'s bit pattern as
+    /// [`CA_COLUMN_WORDS`] `u16` words, low word first. Columns past
+    /// `words` are not written ([`ChromaticShift::column_from_words`] then
+    /// computes them).
+    pub(crate) fn write_column_words(&self, words: &mut [u16]) {
+        let (cells, _) = words.as_chunks_mut::<CA_COLUMN_WORDS>();
+        for (ax, cell) in (0..self.width).zip(cells) {
+            let bytes = self.column(ax).dxx.to_bits().to_le_bytes();
+            let (pairs, _) = bytes.as_chunks::<2>();
+            for (word, &pair) in cell.iter_mut().zip(pairs) {
+                *word = u16::from_le_bytes(pair);
+            }
+        }
+    }
+
+    /// [`ChromaticShift::column`]`(ax)` with `dx·dx` read back from the table
+    /// [`ChromaticShift::write_column_words`] wrote (exact, by
+    /// `f64::from_bits`) and `fx − cx` by the same statement: the same values,
+    /// without the division. A column outside `words` is computed.
+    #[inline(always)]
+    pub(crate) fn column_from_words(&self, words: &[u16], ax: u32) -> CaColumn {
+        let cell = usize::try_from(ax)
+            .ok()
+            .and_then(|i| i.checked_mul(CA_COLUMN_WORDS))
+            .and_then(|i| words.get(i..)?.first_chunk::<CA_COLUMN_WORDS>());
+        let Some(&[w0, w1, w2, w3]) = cell else {
+            return self.column(ax);
+        };
+        let [b0, b1] = w0.to_le_bytes();
+        let [b2, b3] = w1.to_le_bytes();
+        let [b4, b5] = w2.to_le_bytes();
+        let [b6, b7] = w3.to_le_bytes();
+        let fx = f64::from(ax);
+        CaColumn {
+            fxc: fx - self.cx,
+            dxx: f64::from_bits(u64::from_le_bytes([b0, b1, b2, b3, b4, b5, b6, b7])),
+        }
+    }
+
     /// Red's and blue's tables, `None` for a plane that is not resampled.
     #[inline(always)]
     fn tables(&self) -> [Option<&[f64; CA_TABLE_LEN]>; 2] {
@@ -965,6 +1153,11 @@ impl ChromaticShift {
     /// resampled plane, red first, its ratio, source, taps, four reads and
     /// [`bilinear_blend`]. A plane that is not resampled keeps its value. The
     /// same operations on the same operands as [`ChromaticShift::value`].
+    ///
+    /// The lookup and [`ChromaticShift::resample_column`]; the delay does the
+    /// lookup through its column source (`SPEC-112`), so only the tests call
+    /// this.
+    #[cfg(test)]
     #[inline(always)]
     pub(crate) fn resample<S: CaSamples>(
         &self,
@@ -972,13 +1165,27 @@ impl ChromaticShift {
         columns: Option<&[CaColumn]>,
         row: CaRow,
         ax: u32,
-        [r, g, b]: [u16; 3],
+        rgb: [u16; 3],
     ) -> [u16; 3] {
         let column = usize::try_from(ax)
             .ok()
             .and_then(|i| columns.and_then(|t| t.get(i)))
             .copied()
             .unwrap_or_else(|| self.column(ax));
+        self.resample_column(samples, column, row, rgb)
+    }
+
+    /// [`ChromaticShift::resample`] with the column's geometry in hand
+    /// (`SPEC-112`: the developed mix reads it from its scratch,
+    /// [`ChromaticShift::column_from_words`]).
+    #[inline(always)]
+    pub(crate) fn resample_column<S: CaSamples>(
+        &self,
+        samples: &S,
+        column: CaColumn,
+        row: CaRow,
+        [r, g, b]: [u16; 3],
+    ) -> [u16; 3] {
         let interval = Self::interval(column, row);
         let [red, blue] = self.tables();
         let r = match red {
@@ -1199,6 +1406,192 @@ mod tests {
             4242,
             "clamp-to-edge must sample the edge pixel, not 0 or a wrapped index"
         );
+    }
+
+    // ── SPEC-112 / DEC-095 item 1: the hoisted radial map ───────────────────
+
+    /// Today's (`main` `cdb8192`) pixel loop of `apply_warp_into`, kept as the
+    /// oracle: `source_coord` and `bilinear_sample` at every pixel.
+    fn per_pixel_warp(
+        warp: &WarpRect,
+        width: u32,
+        height: u32,
+        src: &[u16],
+        dst: &mut [u16],
+    ) -> Result<(), Error> {
+        for y in 0..height {
+            for x in 0..width {
+                let (sx, sy) = source_coord(warp, width, height, x, y)?;
+                let value = bilinear_sample(src, width, height, sx, sy);
+                let index = u64::from(y)
+                    .checked_mul(u64::from(width))
+                    .and_then(|v| v.checked_add(u64::from(x)))
+                    .and_then(|v| usize::try_from(v).ok());
+                if let Some(slot) = index.and_then(|i| dst.get_mut(i)) {
+                    *slot = value;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// AC1's planes.
+    const RADIAL_PLANES: [(u32, u32); 6] = [(1, 1), (1, 7), (7, 1), (2, 2), (13, 9), (64, 48)];
+
+    /// AC1's warps: `kr` from a held file (the Q2M set), a strong barrel and a
+    /// pincushion, `kr0` alone and each `kr` term alone, over the optical
+    /// centres 0, 1, 0.5, 0.37 and outside `[0, 1]`, and two lerps.
+    fn radial_warps() -> Vec<WarpRect> {
+        let held = [0.999251106, -0.0613765129, -0.0939155414, 0.0558820092];
+        let sets = [
+            held,
+            [1.0, -0.35, 0.12, -0.04],
+            [0.97, 0.21, 0.08, 0.03],
+            [0.93, 0.0, 0.0, 0.0],
+            [1.0, -0.07, 0.0, 0.0],
+            [1.0, 0.0, -0.09, 0.0],
+            [1.0, 0.0, 0.0, 0.11],
+        ];
+        let centres = [
+            (0.5, 0.5),
+            (0.0, 0.0),
+            (1.0, 1.0),
+            (0.37, 0.37),
+            (0.37, 0.61),
+            (2.5, -1.0),
+        ];
+        let mut warps = Vec::new();
+        for kr in sets {
+            for (cx, cy) in centres {
+                let warp = WarpRect {
+                    kr,
+                    kt: [0.0, 0.0],
+                    cx,
+                    cy,
+                    planes: 1,
+                };
+                warps.push(warp);
+                for alpha in [0.25, 0.5] {
+                    warps.push(warp.lerp(alpha));
+                }
+            }
+        }
+        warps
+    }
+
+    fn radial_src(width: u32, height: u32) -> Vec<u16> {
+        (0..width * height)
+            .map(|i| u16::try_from((i * 7919 + 1234) % 60000 + 17).unwrap())
+            .collect()
+    }
+
+    /// SPEC-112 AC1: the hoisted source is `source_coord`'s, by `to_bits`, and
+    /// the sampled value is `bilinear_sample`'s, at every pixel.
+    #[test]
+    fn hoisted_source_is_source_coord_bit_for_bit() {
+        let mut checked = 0usize;
+        for warp in radial_warps() {
+            for (w, h) in RADIAL_PLANES {
+                let src = radial_src(w, h);
+                let map = RadialMap::new(&warp, w, h);
+                for y in 0..h {
+                    let row = map.row(y);
+                    for x in 0..w {
+                        let (sx, sy) = map.source(row, x);
+                        let (ox, oy) = source_coord(&warp, w, h, x, y).unwrap();
+                        assert_eq!(
+                            (sx.to_bits(), sy.to_bits()),
+                            (ox.to_bits(), oy.to_bits()),
+                            "{warp:?} {w}x{h} at ({x}, {y})"
+                        );
+                        assert_eq!(
+                            map.sample(&src, row, x),
+                            bilinear_sample(&src, w, h, ox, oy),
+                            "{warp:?} {w}x{h} at ({x}, {y})"
+                        );
+                        checked += 1;
+                    }
+                }
+            }
+        }
+        assert!(checked > 100_000, "{checked} pixels");
+    }
+
+    /// SPEC-112 AC1: `apply_warp_into` equals today's per-pixel loop on every
+    /// fixture.
+    #[test]
+    fn apply_warp_into_equals_the_per_pixel_oracle() {
+        for warp in radial_warps() {
+            for (w, h) in RADIAL_PLANES {
+                let src = radial_src(w, h);
+                let n = (w * h) as usize;
+                let mut got = vec![0xA5A5u16; n];
+                let mut want = vec![0x5A5Au16; n];
+                apply_warp_into(&warp, w, h, &src, &mut got).unwrap();
+                per_pixel_warp(&warp, w, h, &src, &mut want).unwrap();
+                assert_eq!(got, want, "{warp:?} {w}x{h}");
+            }
+        }
+    }
+
+    /// SPEC-112 AC1, mutant 1: the fixtures separate `hypot` from
+    /// `(mx·mx + my·my).sqrt()` at some plane, so a hoisted `m` that dropped
+    /// `hypot` would fail the two tests above.
+    #[test]
+    fn the_fixtures_separate_hypot_from_sqrt() {
+        let separated = radial_warps().iter().any(|warp| {
+            RADIAL_PLANES.iter().any(|&(w, h)| {
+                let x1 = f64::from(w.saturating_sub(1));
+                let y1 = f64::from(h.saturating_sub(1));
+                let cx = 0.0 + warp.cx * (x1 - 0.0);
+                let cy = 0.0 + warp.cy * (y1 - 0.0);
+                let mx = (0.0 - cx).abs().max((x1 - cx).abs());
+                let my = (0.0 - cy).abs().max((y1 - cy).abs());
+                mx.hypot(my).to_bits() != (mx * mx + my * my).sqrt().to_bits()
+            })
+        });
+        assert!(separated, "no fixture tells hypot from sqrt");
+    }
+
+    /// SPEC-112 AC2: the tangential refusal keeps today's place. An empty plane
+    /// is `Ok` whatever `kt` (the per-pixel check never ran), with nothing
+    /// written; a 1 × 1 plane refuses with `dst` untouched.
+    #[test]
+    fn tangential_terms_on_an_empty_plane_are_ok() {
+        let warp = WarpRect {
+            kr: [0.98, -0.02, 0.0, 0.0],
+            kt: [0.01, -0.02],
+            cx: 0.5,
+            cy: 0.5,
+            planes: 1,
+        };
+        for (w, h) in [(0u32, 5u32), (5, 0), (0, 0)] {
+            let src: Vec<u16> = Vec::new();
+            let mut dst: Vec<u16> = Vec::new();
+            assert!(
+                apply_warp_into(&warp, w, h, &src, &mut dst).is_ok(),
+                "{w}x{h}"
+            );
+            assert!(dst.is_empty());
+        }
+        let src = vec![1234u16];
+        let mut dst = vec![7u16];
+        let err = apply_warp_into(&warp, 1, 1, &src, &mut dst).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                Error::UnsupportedWarpTangentialTerms { kt0, kt1 } if kt0 == 0.01 && kt1 == -0.02
+            ),
+            "{err:?}"
+        );
+        assert_eq!(dst, vec![7u16], "nothing written on refusal");
+        // The finite check still comes first, on an empty plane too.
+        let mut bad = warp;
+        bad.kr[0] = f64::NAN;
+        assert!(matches!(
+            apply_warp_into(&bad, 0, 5, &[], &mut []),
+            Err(Error::NonFiniteWarpCoefficients)
+        ));
     }
 
     #[test]

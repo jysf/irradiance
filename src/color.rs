@@ -1318,24 +1318,26 @@ pub(crate) enum MixTarget {
     /// geometry.
     Framed,
     /// A non-identity warp: the `ActiveArea` rows, each active pixel into the
-    /// `ActiveArea`-sized buffer `A1` ([`ActiveWindow`]), for the mono develop's
-    /// warp and gather.
+    /// `ActiveArea`-sized buffer `A1` ([`ActiveWindow`]), which the framed warp
+    /// then reads (`SPEC-112`, `DEC-095` item 2).
     Active,
 }
 
-/// The developed mix's strip pass (`DEC-084` item 5): the mixed value of every
-/// pixel of `target`'s rows, written to `out` through `target`'s slot, in strips
-/// of `MIX_STRIP_ROWS` rows, each strip through the band traversal on the
-/// caller's `work` (`T` samples, [`crate::demosaic::mix_strip_work_len`]).
-/// Strips are output-invariant (the band's halo), so each value is the whole
-/// plane's [`mono_mix_plane_into`] value at that pixel.
+/// The developed mix's strip pass (`DEC-084` item 5, as `DEC-095` item 3
+/// amends it): the mixed value of every pixel of `target`'s rows, written to
+/// `out` through `target`'s slot, in one band through the band traversal on
+/// the caller's `work` (`T` samples, [`crate::demosaic::mix_strip_work_len`]).
+/// Bands are output-invariant (the band's halo, `DEC-044`), so each value is
+/// the whole plane's [`mono_mix_plane_into`] value at that pixel.
 ///
-/// With SPEC-099's CA step (`ca`: the resolved step and its ring, `R` samples
-/// of the caller's scratch, [`ca_ring_len`]; `SPEC-100`, `DEC-088` item 3)
-/// each strip `[s, e)` develops rows `s − H .. e + H` (clamped to the plane),
-/// runs a fresh [`CaDelay`] over them on the one ring and mixes only its own
-/// rows from the corrected triples: [`mono_mix_plane_rows_into`]'s value, so
-/// the strips still tile the plane. Allocates nothing.
+/// With SPEC-099's CA step (`ca`: the resolved step, its ring, `R` samples of
+/// the caller's scratch, [`ca_ring_len`], and its column table, `C` samples,
+/// [`ChromaticShift::write_column_words`]; `SPEC-100`, `DEC-088` item 3,
+/// `DEC-095` item 4) the band `[start, end)` develops rows `start − H .. end + H`
+/// (clamped to the plane), runs one [`CaDelay`] over them on the ring, reading
+/// each column's geometry from the table it first writes, and mixes only its
+/// own rows from the corrected triples: [`mono_mix_plane_rows_into`]'s value.
+/// Allocates nothing.
 // Nine arguments: the develop's resolved pieces, each borrowed separately so
 // `develop_core` keeps owning its plan; bundling them would only rename them.
 #[allow(clippy::too_many_arguments)]
@@ -1348,7 +1350,7 @@ pub(crate) fn developed_mix_strips(
     target: MixTarget,
     out: &mut [u16],
     work: &mut [u16],
-    ca: Option<(&ChromaticShift, &mut [u16])>,
+    ca: Option<MixCa<'_>>,
 ) -> Result<(), Error> {
     let to_usize = |v: u32| usize::try_from(v).unwrap_or(usize::MAX);
     match target {
@@ -1373,8 +1375,17 @@ pub(crate) fn developed_mix_strips(
     }
 }
 
+/// The developed mix's CA step and the two regions of its scratch it uses
+/// (`SPEC-100`, `SPEC-112`): the ring (`R` samples) and the column table (`C`
+/// samples).
+pub(crate) struct MixCa<'a> {
+    pub(crate) shift: &'a ChromaticShift,
+    pub(crate) ring: &'a mut [u16],
+    pub(crate) columns: &'a mut [u16],
+}
+
 /// [`developed_mix_strips`] for one slot: bind the colour normalizer once, then
-/// run the strips.
+/// run the band.
 #[allow(clippy::too_many_arguments)]
 fn mix_strips<P: PixelSlot>(
     sensor: &Sensor,
@@ -1385,24 +1396,26 @@ fn mix_strips<P: PixelSlot>(
     slots: P,
     out: &mut [u16],
     work: &mut [u16],
-    ca: Option<(&ChromaticShift, &mut [u16])>,
+    ca: Option<MixCa<'_>>,
 ) -> Result<(), Error> {
     let (levels, gains, fix) = (stage.levels, &stage.gains, stage.fix);
     match ca {
         None => with_normalizer!(sensor, src, levels, gains, fix, |normalize| {
             mix_strips_with(sensor, &normalize, row, rows, slots, out, work)
         }),
-        Some((shift, ring)) => with_normalizer!(sensor, src, levels, gains, fix, |normalize| {
-            mix_strips_shifted(sensor, &normalize, row, rows, slots, out, work, shift, ring)
+        Some(ca) => with_normalizer!(sensor, src, levels, gains, fix, |normalize| {
+            mix_strips_shifted(sensor, &normalize, row, rows, slots, out, work, ca)
         }),
     }
 }
 
-/// [`mix_strips_with`] with the CA step (`SPEC-100`, `DEC-088` item 3): each
-/// strip `[s, e)` develops `s − H .. e + H` (clamped to the plane) through
-/// the band traversal, a fresh [`CaDelay`] keeping rows `s..e` on the one
-/// borrowed `ring`, flushed after the band; each corrected triple is mixed and
-/// written through `slots`.
+/// [`mix_strips_with`] with the CA step (`SPEC-100`, `DEC-088` item 3,
+/// `DEC-095` items 3 and 4): the column table written into `ca.columns`, then
+/// one band developing `start − H .. end + H` (clamped to the plane) through
+/// the band traversal, one [`CaDelay`] keeping rows `start..end` on `ca.ring`
+/// and reading the table, flushed after the band; each corrected triple is
+/// mixed and written through `slots`. Nothing is developed when the rows are
+/// empty.
 #[allow(clippy::too_many_arguments)]
 fn mix_strips_shifted<P, N>(
     sensor: &Sensor,
@@ -1412,41 +1425,51 @@ fn mix_strips_shifted<P, N>(
     mut slots: P,
     out: &mut [u16],
     work: &mut [u16],
-    shift: &ChromaticShift,
-    ring: &mut [u16],
+    ca: MixCa<'_>,
 ) -> Result<(), Error>
 where
     P: PixelSlot,
     N: Fn(u32, u32) -> u16,
 {
+    if start >= end {
+        return Ok(());
+    }
+    let MixCa {
+        shift,
+        ring,
+        columns,
+    } = ca;
     let height = usize::try_from(sensor.height).unwrap_or(0);
     let halo = shift.halo();
-    let mut s = start;
-    while s < end {
-        let e = core::cmp::min(s.saturating_add(crate::demosaic::MIX_STRIP_ROWS), end);
-        let developed = (
-            s.saturating_sub(halo),
-            core::cmp::min(e.saturating_add(halo), height),
-        );
-        let mut write = |pixel: usize, rgb: [u16; 3]| {
-            let Some(slot) = slots.slot_of(pixel) else {
-                return;
-            };
-            if let Some(sample) = out.get_mut(slot) {
-                *sample = mono_mix_pixel(row, rgb);
-            }
+    let developed = (
+        start.saturating_sub(halo),
+        core::cmp::min(end.saturating_add(halo), height),
+    );
+    shift.write_column_words(columns);
+    let mut write = |pixel: usize, rgb: [u16; 3]| {
+        let Some(slot) = slots.slot_of(pixel) else {
+            return;
         };
-        let mut delay = CaDelay::new(shift, sensor.width, s..e, &mut *ring, None);
-        develop_rows_banded_in(sensor, developed, normalize, work, |pixel, r, g, b| {
-            delay.push(pixel, [r, g, b], &mut write);
-        })?;
-        delay.flush(&mut write);
-        s = e;
-    }
+        if let Some(sample) = out.get_mut(slot) {
+            *sample = mono_mix_pixel(row, rgb);
+        }
+    };
+    let mut delay = CaDelay::new(
+        shift,
+        sensor.width,
+        start..end,
+        ring,
+        CaColumns::Words(columns),
+    );
+    develop_rows_banded_in(sensor, developed, normalize, work, |pixel, r, g, b| {
+        delay.push(pixel, [r, g, b], &mut write);
+    })?;
+    delay.flush(&mut write);
     Ok(())
 }
 
-/// The strips `[s, min(s + MIX_STRIP_ROWS, end))` of `rows`, in order.
+/// The rows `start..end` as one band (`DEC-095` item 3), each mixed pixel
+/// written through `slots`. Nothing is developed when the rows are empty.
 fn mix_strips_with<P, N>(
     sensor: &Sensor,
     normalize: &N,
@@ -1460,20 +1483,17 @@ where
     P: PixelSlot,
     N: Fn(u32, u32) -> u16,
 {
-    let mut s = start;
-    while s < end {
-        let e = core::cmp::min(s.saturating_add(crate::demosaic::MIX_STRIP_ROWS), end);
-        develop_rows_banded_in(sensor, (s, e), normalize, work, |pixel, r, g, b| {
-            let Some(slot) = slots.slot_of(pixel) else {
-                return;
-            };
-            if let Some(sample) = out.get_mut(slot) {
-                *sample = mono_mix_pixel(row, [r, g, b]);
-            }
-        })?;
-        s = e;
+    if start >= end {
+        return Ok(());
     }
-    Ok(())
+    develop_rows_banded_in(sensor, (start, end), normalize, work, |pixel, r, g, b| {
+        let Some(slot) = slots.slot_of(pixel) else {
+            return;
+        };
+        if let Some(sample) = out.get_mut(slot) {
+            *sample = mono_mix_pixel(row, [r, g, b]);
+        }
+    })
 }
 
 /// The warp branch's slot (`SPEC-093`): plane pixel `(x, y)` inside the
@@ -1640,7 +1660,13 @@ where
     let height = usize::try_from(sensor.height).unwrap_or(0);
     let mut ring = vec![0u16; ca_ring_len(shift.halo(), sensor.width)];
     let columns = shift.column_table();
-    let mut delay = CaDelay::new(shift, sensor.width, 0..height, &mut ring, Some(&columns));
+    let mut delay = CaDelay::new(
+        shift,
+        sensor.width,
+        0..height,
+        &mut ring,
+        CaColumns::Table(&columns),
+    );
     let mut out = |pixel: usize, rgb: [u16; 3]| {
         if let Some(group) = groups.get_mut(pixel) {
             store(group, coefficients, rgb);
@@ -1688,7 +1714,13 @@ where
     let (groups, _remainder) = dst.as_chunks_mut::<C>();
     let mut ring = vec![0u16; ca_ring_len(halo, sensor.width)];
     let columns = shift.column_table();
-    let mut delay = CaDelay::new(shift, sensor.width, start..end, &mut ring, Some(&columns));
+    let mut delay = CaDelay::new(
+        shift,
+        sensor.width,
+        start..end,
+        &mut ring,
+        CaColumns::Table(&columns),
+    );
     let mut out = |pixel: usize, rgb: [u16; 3]| {
         if let Some(group) = pixel.checked_sub(first).and_then(|i| groups.get_mut(i)) {
             store(group, coefficients, rgb);
@@ -2259,7 +2291,13 @@ where
                 core::cmp::min(s1.saturating_add(halo), height),
             );
             let mut ca_ring = vec![0u16; ca_ring_len(halo, sensor.width)];
-            let mut delay = CaDelay::new(shift, sensor.width, s0..s1, &mut ca_ring, None);
+            let mut delay = CaDelay::new(
+                shift,
+                sensor.width,
+                s0..s1,
+                &mut ca_ring,
+                CaColumns::Computed,
+            );
             let mut put = |pixel: usize, rgb: [u16; 3]| sink.put(pixel, rgb);
             develop_rows_banded_in(sensor, developed, normalize, &mut work, |p, r, g, b| {
                 delay.push(p, [r, g, b], &mut put);
@@ -2454,13 +2492,15 @@ where
 ///
 /// The ring is borrowed (`SPEC-100`, `DEC-088` item 3): [`ca_ring_len`]
 /// samples, interleaved `u16` triples. The sensor-geometry entries allocate it
-/// and lend it; the developed mix lends a slice of the caller's scratch, one
-/// ring reused by a fresh delay per strip. Every sample is written before it
+/// and lend it; the developed mix lends a slice of the caller's scratch to the
+/// one delay of its band (`SPEC-112`). Every sample is written before it
 /// is read, so its contents on entry do not matter.
 ///
 /// The two sensor-geometry users also lend the per-column geometry
-/// ([`ChromaticShift::column_table`], `SPEC-110`); the developed mix and the
-/// warped colour band lend none and compute the same values per pixel.
+/// ([`ChromaticShift::column_table`], `SPEC-110`); the developed mix lends it
+/// as words of its scratch ([`ChromaticShift::write_column_words`],
+/// `SPEC-112`, `DEC-095` item 4); the warped colour band lends none and
+/// computes the same values per pixel.
 struct CaDelay<'a> {
     shift: &'a ChromaticShift,
     width: usize,
@@ -2471,8 +2511,49 @@ struct CaDelay<'a> {
     next: Option<usize>,
     /// Every row below this has fully arrived.
     arrived: usize,
-    /// [`ChromaticShift::column_table`], when the caller lends it.
-    columns: Option<&'a [CaColumn]>,
+    /// Where each `ActiveArea` column's geometry comes from.
+    columns: CaColumns<'a>,
+}
+
+/// Where [`CaDelay`] gets an `ActiveArea` column's geometry: computed per
+/// pixel ([`ChromaticShift::column`]), the sensor-geometry entries' table
+/// ([`ChromaticShift::column_table`], `SPEC-110`) or the developed mix's words
+/// ([`ChromaticShift::write_column_words`], `SPEC-112`). Each gives the same
+/// [`CaColumn`] for a column.
+#[derive(Clone, Copy)]
+enum CaColumns<'a> {
+    Computed,
+    Table(&'a [CaColumn]),
+    Words(&'a [u16]),
+}
+
+/// One [`CaColumns`] source, fixed for a row's pixel loop.
+trait CaColumnSource {
+    fn column(&self, shift: &ChromaticShift, ax: u32) -> CaColumn;
+}
+
+/// A lent table, or none: [`ChromaticShift::resample`]'s own lookup.
+struct TableColumns<'a>(Option<&'a [CaColumn]>);
+
+impl CaColumnSource for TableColumns<'_> {
+    #[inline(always)]
+    fn column(&self, shift: &ChromaticShift, ax: u32) -> CaColumn {
+        usize::try_from(ax)
+            .ok()
+            .and_then(|i| self.0.and_then(|t| t.get(i)))
+            .copied()
+            .unwrap_or_else(|| shift.column(ax))
+    }
+}
+
+/// The developed mix's words ([`ChromaticShift::column_from_words`]).
+struct WordColumns<'a>(&'a [u16]);
+
+impl CaColumnSource for WordColumns<'_> {
+    #[inline(always)]
+    fn column(&self, shift: &ChromaticShift, ax: u32) -> CaColumn {
+        shift.column_from_words(self.0, ax)
+    }
 }
 
 /// `R = 3·(2H + 2)·width`, the samples of [`CaDelay`]'s ring for `shift`
@@ -2492,7 +2573,7 @@ impl<'a> CaDelay<'a> {
         width: u32,
         keep: core::ops::Range<usize>,
         ring: &'a mut [u16],
-        columns: Option<&'a [CaColumn]>,
+        columns: CaColumns<'a>,
     ) -> CaDelay<'a> {
         let width = usize::try_from(width).unwrap_or(0);
         let ring_rows = shift.halo().saturating_mul(2).saturating_add(2);
@@ -2580,21 +2661,39 @@ impl<'a> CaDelay<'a> {
         // provably below 2^63 the tap index needs no saturating arithmetic
         // ([`RingTaps`]); otherwise today's saturating reader. Both read the
         // same sample at every tap.
-        if reader.handles_fit() {
-            self.finish_row(row, y, window, &RingTaps(reader), out);
-        } else {
-            self.finish_row(row, y, window, &reader, out);
+        let fits = reader.handles_fit();
+        match self.columns {
+            CaColumns::Words(words) => {
+                let columns = WordColumns(words);
+                if fits {
+                    self.finish_row(row, y, window, &RingTaps(reader), &columns, out);
+                } else {
+                    self.finish_row(row, y, window, &reader, &columns, out);
+                }
+            }
+            CaColumns::Table(_) | CaColumns::Computed => {
+                let columns = TableColumns(match self.columns {
+                    CaColumns::Table(table) => Some(table),
+                    _ => None,
+                });
+                if fits {
+                    self.finish_row(row, y, window, &RingTaps(reader), &columns, out);
+                } else {
+                    self.finish_row(row, y, window, &reader, &columns, out);
+                }
+            }
         }
     }
 
     /// [`CaDelay::finish`]'s pixel loop over the ring through `reader`.
     #[inline(always)]
-    fn finish_row<S: CaSamples>(
+    fn finish_row<S: CaSamples, C: CaColumnSource>(
         &self,
         row: usize,
         y: u32,
         window: RingWindow,
         reader: &S,
+        columns: &C,
         out: &mut impl FnMut(usize, [u16; 3]),
     ) {
         let own = window
@@ -2607,7 +2706,8 @@ impl<'a> CaDelay<'a> {
             let mut rgb = cell;
             if ca.inside {
                 if let Some(ax) = self.shift.active_column(xu) {
-                    rgb = self.shift.resample(reader, self.columns, ca, ax, rgb);
+                    let column = columns.column(self.shift, ax);
+                    rgb = self.shift.resample_column(reader, column, ca, rgb);
                 }
             }
             out(base.saturating_add(x), rgb);
@@ -6262,6 +6362,195 @@ mod tests {
                 .collect();
             assert_eq!(got, want_f32.map(f32::to_bits), "f32 pixel {i}");
             assert_eq!(mono[i], mono_mix_pixel(&row, tri), "mono pixel {i}");
+        }
+    }
+
+    // ── SPEC-112 (DEC-095 items 3 and 4): one band, the column table ────────
+
+    /// SPEC-112 AC4: the mix's rows run as one band. On an 8 × 1,100 plane,
+    /// without and with the CA step (`H > 8`), a normaliser that counts its
+    /// calls per raw row sees exactly the calls of one band traversal over
+    /// rows `start − H .. end + H` (clamped; `H = 0` without the step): no row
+    /// outside that band's extent (`BAND_HALO` more each side, the top rounded
+    /// down to even) is read, and no row is read more often than one pass
+    /// reads it. The band kernel reads a raw sample several times (its
+    /// neighbours), so the count is per pass, not one per sample; the 512-row
+    /// strips re-developed their halos and counted more.
+    #[test]
+    fn the_mix_develops_its_rows_in_one_band() {
+        use crate::demosaic::BAND_HALO;
+        use core::cell::Cell;
+        let mut sensor = ca_sensor(ca_warp_list(&[CA_RED, CA_GREEN, CA_BLUE]));
+        sensor.width = 8;
+        sensor.height = 1100;
+        let (w, h) = (8usize, 1100usize);
+        let shift = resolve_chromatic_shift(&sensor).unwrap().unwrap();
+        let halo = shift.halo();
+        assert!(halo > 8, "H = {halo}");
+        let geometry = resolve_geometry(&sensor).unwrap();
+        let row = mono_mix_row(
+            &sensor,
+            &[
+                Rational { num: 1, den: 3 },
+                Rational { num: 1, den: 3 },
+                Rational { num: 1, den: 3 },
+            ],
+        )
+        .unwrap();
+        let work_len = crate::demosaic::mix_strip_work_len(8, 1100).unwrap() as usize;
+        let calls: Vec<Cell<usize>> = (0..h).map(|_| Cell::new(0)).collect();
+        let normalize = |x: u32, y: u32| {
+            let c = &calls[y as usize];
+            c.set(c.get() + 1);
+            u16::try_from((x * 7919 + y * 31 + 1234) % 50000 + 3000).unwrap()
+        };
+        let take = || calls.iter().map(|c| c.replace(0)).collect::<Vec<usize>>();
+        // One band over `rows`, the reference.
+        let one_pass = |rows: (usize, usize)| {
+            let mut work = vec![0u16; work_len];
+            develop_rows_banded_in(&sensor, rows, &normalize, &mut work, |_, _, _, _| {}).unwrap();
+            take()
+        };
+        let in_extent = |rows: (usize, usize), y: usize| {
+            y >= (rows.0.saturating_sub(BAND_HALO) & !1)
+                && y < core::cmp::min(h, rows.1 + BAND_HALO)
+        };
+        for (start, end) in [(0usize, 1100usize), (3, 1097), (600, 1100), (20, 530)] {
+            let mut out = vec![0u16; w * h];
+            let mut work = vec![0xA5A5u16; work_len];
+            let slots = ActiveWindow::new(sensor.width, &geometry);
+            mix_strips_with(
+                &sensor,
+                &normalize,
+                &row,
+                (start, end),
+                slots,
+                &mut out,
+                &mut work,
+            )
+            .unwrap();
+            let got = take();
+            assert_eq!(got, one_pass((start, end)), "{start}..{end}");
+            assert!(got
+                .iter()
+                .enumerate()
+                .all(|(y, &n)| (n > 0) == in_extent((start, end), y)));
+
+            let mut ring = vec![0xA5A5u16; ca_ring_len(halo, sensor.width)];
+            let mut columns = vec![0xA5A5u16; 4 * w];
+            let ca = MixCa {
+                shift: &shift,
+                ring: &mut ring,
+                columns: &mut columns,
+            };
+            let slots = ActiveWindow::new(sensor.width, &geometry);
+            mix_strips_shifted(
+                &sensor,
+                &normalize,
+                &row,
+                (start, end),
+                slots,
+                &mut out,
+                &mut work,
+                ca,
+            )
+            .unwrap();
+            let got = take();
+            let developed = (start.saturating_sub(halo), core::cmp::min(end + halo, h));
+            assert_eq!(got, one_pass(developed), "CA {start}..{end}");
+            assert!(got
+                .iter()
+                .enumerate()
+                .all(|(y, &n)| (n > 0) == in_extent(developed, y)));
+        }
+    }
+
+    /// SPEC-112 AC5: the table the developed mix writes into its scratch
+    /// decodes to `ChromaticShift::column`, by `to_bits`, for `ActiveArea`
+    /// widths 1, 2, 13 and 9,536 and `cx` at 0, 0.5, 0.37 and 1; its words are
+    /// the bits low word first; a column past the table is computed.
+    #[test]
+    fn the_mix_column_table_is_the_column() {
+        for aw in [1u32, 2, 13, 9536] {
+            for cx in [0.0, 0.5, 0.37, 1.0] {
+                let set = |kr| crate::opcode::WarpRect {
+                    kr,
+                    kt: [0.0, 0.0],
+                    cx,
+                    cy: 0.5,
+                    planes: 1,
+                };
+                let shift =
+                    ChromaticShift::new(&set(CA_GREEN), Some(&set(CA_RED)), None, (5, 2, aw, 7))
+                        .unwrap()
+                        .unwrap();
+                let mut words = vec![0xA5A5u16; 4 * aw as usize];
+                shift.write_column_words(&mut words);
+                for ax in 0..aw {
+                    let want = shift.column(ax);
+                    let got = shift.column_from_words(&words, ax);
+                    let case = format!("aw {aw} cx {cx} ax {ax}");
+                    assert_eq!(got.dxx.to_bits(), want.dxx.to_bits(), "{case}");
+                    assert_eq!(got.fxc.to_bits(), want.fxc.to_bits(), "{case}");
+                    let bits = want.dxx.to_bits();
+                    let i = 4 * ax as usize;
+                    let low_first = [0, 16, 32, 48].map(|k| ((bits >> k) & 0xFFFF) as u16);
+                    assert_eq!(words[i..i + 4], low_first, "{case}");
+                }
+                let past = shift.column_from_words(&words, aw);
+                assert_eq!(past.dxx.to_bits(), shift.column(aw).dxx.to_bits());
+            }
+        }
+    }
+
+    /// SPEC-112 mutant 8's fixture: with an `ActiveArea` whose left edge is not
+    /// column 0, the developed mix (no warp, the whole `ActiveArea`, on
+    /// `0xA5A5` scratch) is the whole-plane `mono_mix_plane_into` at every
+    /// `ActiveArea` pixel, so its column table is read by `ActiveArea` column.
+    #[test]
+    fn the_mix_reads_its_columns_by_active_column() {
+        use crate::develop::{
+            develop_with_scratch_into, output_dimensions_with, scratch_len, DevelopOptions, Framing,
+        };
+        let mut sensor = ca_sensor(ca_warp_list(&[CA_RED, CA_GREEN, CA_BLUE]));
+        sensor.width = 30;
+        sensor.height = 24;
+        sensor.active_area = active(2, 5, 22, 27);
+        let src: Vec<u16> = (0..30u32 * 24)
+            .map(|i| u16::try_from((i * 7919 + 1234) % 50000 + 3000).unwrap())
+            .collect();
+        let weights = [
+            Rational {
+                num: 2126,
+                den: 10000,
+            },
+            Rational {
+                num: 7152,
+                den: 10000,
+            },
+            Rational {
+                num: 722,
+                den: 10000,
+            },
+        ];
+        let mut plane = vec![0u16; 30 * 24];
+        mono_mix_plane_into(&sensor, &src, &weights, &mut plane).unwrap();
+        let options = DevelopOptions {
+            framing: Framing::FullActiveArea,
+            apply_orientation: false,
+            warp_alpha: 0.0,
+            mono_mix: Some(weights),
+            ..DevelopOptions::default()
+        };
+        let (ow, oh) = output_dimensions_with(&sensor, &options).unwrap();
+        assert_eq!((ow, oh), (22, 20));
+        let mut dst = vec![0u16; 22 * 20];
+        let mut scratch = vec![0xA5A5u16; scratch_len(&sensor, &options).unwrap()];
+        develop_with_scratch_into(&sensor, &src, &mut dst, &mut scratch, &options).unwrap();
+        for y in 0..20usize {
+            for x in 0..22usize {
+                assert_eq!(dst[y * 22 + x], plane[(y + 2) * 30 + x + 5], "({x}, {y})");
+            }
         }
     }
 
