@@ -55,7 +55,7 @@ handback:
   estimated_usd: 8.01              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
   duration_minutes: 33
   branch: feat/spec-113-perf-rounds
-  pr: null
+  pr: https://github.com/jysf/irradiance/pull/418
   completed_at: 2026-12-01         # YYYY-MM-DD
   notes: "A FLOOR measured over transcript 2d6c7581-d463-43da-a55f-f1e8ed2444fd.jsonl just before the handback commit (52 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 108 + cache-creation 183,088 (all 1-hour) + cache-read 9,322,767 + output 60,772, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Duration is first-to-last transcript timestamp plus the commit. The PR, CI watch and report that follow are not counted."
   synced_at: 2026-12-01
@@ -186,7 +186,7 @@ If you cannot complete the task:
 
 ### Execution notes
 
-- **Branch / PR:** `feat/spec-113-perf-rounds`, PR: see `handback.pr`.
+- **Branch / PR:** `feat/spec-113-perf-rounds`, https://github.com/jysf/irradiance/pull/418
 - **Completed at:** 2026-12-01
 - **All acceptance criteria met?** yes. Every AC below was checked; AC9's numbers are pasted
   as text (no `-PB` report committed).
