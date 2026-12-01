@@ -6,7 +6,7 @@
 task:
   id: SPEC-112
   type: story                      # epic | story | task | bug | chore
-  cycle: build  # frame | design | build | verify | ship
+  cycle: verify  # frame | design | build | verify | ship
   blocked: false
   priority: medium                 # critical | high | medium | low
   complexity: M                    # XS | S | M | L | XL | XXL — the EXPECTED size, set at design
@@ -78,10 +78,20 @@ cost:
       duration_minutes: 73
       recorded_at: 2026-11-30
       notes: "Design in a side session started by the PROJ-006 orchestrator: reading, a timed profile of the mix's passes and env-switched prototypes of six candidates in scratch worktrees of main 7ef6385 (no repo source edited), a full perf-bench of the chosen four, a re-run of the mix rows with the shrunk scratch, five alternating main-versus-prototype rounds of 12 rows, the main-versus-prototype corpus sweep (1,984 lines a side), DEC-095, this design, HANDOFF-225 and the build prompt. A FLOOR measured just before the commit over transcript a5a45fbf-4196-483f-b4b8-859aa1e5ed01.jsonl (91 unique message.ids, all claude-opus-5-5, no subagents): input 181 + cache-creation 279,530 (all 1-hour) + cache-read 19,824,058 + output 88,730, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x; duration is the transcript first-to-last timestamp. The PR and CI watch that follow are not counted; the ship re-sums the whole transcript."
+    - cycle: build
+      handoff: HANDOFF-225
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 31277927
+      estimated_usd: 21.04
+      duration_minutes: 108
+      recorded_at: 2026-12-01
+      notes: "A FLOOR measured over transcript ba9347e0-322d-4749-bdde-95293513e165.jsonl just before the handback commit (123 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 248 + cache-creation 286,065 (all 1-hour) + cache-read 30,882,022 + output 109,592, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Duration is first-to-last transcript timestamp. The PR, CI watch and report that follow are not counted."
   totals:
-    tokens_total: 0
-    estimated_usd: 0
-    session_count: 0
+    tokens_total: 51470426
+    estimated_usd: 35.97
+    session_count: 2
 ---
 
 # SPEC-112: Cut the developed mix's cost, output-identical

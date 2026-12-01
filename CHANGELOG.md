@@ -90,6 +90,21 @@ the patch lane files fixes here (`[Unreleased] → Fixed`), and a release spec
 
 ### Changed
 
+- **The developed mix with a warp no longer holds a second full-frame buffer,
+  and the mono develop's warp is faster** (SPEC-112, STAGE-041, PROJ-006,
+  DEC-095). `develop_with_into` and `develop_with_scratch_into` with `mono_mix`
+  evaluate the lens warp straight into the output frame, mix their rows in one
+  band and keep the chromatic-aberration step's column geometry in the scratch;
+  the warp's per-plane constants are computed once, which also speeds the mono
+  develop's warp. Peak memory of the warped developed mix falls by about 121 MB
+  on a 60 MP frame. The output is unchanged, byte for byte. `scratch_len` with
+  `mono_mix` changes: with an applied warp it is about `A` instead of `2A` (on
+  the Leica Q3, 120,992,768 samples become 60,877,824), and without one it grows
+  by `4·aw` samples (four per `ActiveArea` column) when the chromatic-aberration
+  step runs (on the Leica Q2 at `warp_alpha` 0, 303,264 become 336,832). Size
+  the scratch with `scratch_len` rather than keep an old value:
+  `develop_with_scratch_into` checks the length exactly.
+
 - **No colour entry holds a full-size green plane any more** (SPEC-111,
   STAGE-041, PROJ-006, DEC-094). The unwarped colour develop
   (`develop_color_into`, `develop_color_f32_into` and their threaded forms), the

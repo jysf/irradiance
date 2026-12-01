@@ -58,22 +58,30 @@ pub const ONE_HOT: [[Rational; 3]; 3] = [
 /// A sentinel no develop writes, so an untouched buffer is recognisable.
 pub const SENTINEL: u16 = 0xA5A5;
 
-/// The developed mix's strip height (`DEC-084` item 5; the strips are
-/// unchanged), and the constants its strip work reads (`DEC-084` item 6 as
+/// The constants the developed mix's band work reads (`DEC-084` item 6 as
 /// amended by `DEC-094` item 4): `T = w·(min(h, GREEN_RING_ROWS) + RING)`.
-pub const STRIP_ROWS: u64 = 512;
+/// Since `SPEC-112` (`DEC-095` item 3) the mix runs its rows as one band; the
+/// 512-row strips are gone.
 pub const GREEN_RING_ROWS: u64 = 4;
 pub const RING_ROWS: u64 = 8;
 
-/// `T`, the strip working memory, for a `w × h` plane (`SPEC-093` Design §7,
+/// `T`, the band working memory, for a `w × h` plane (`SPEC-093` Design §7,
 /// `SPEC-111` / `DEC-094` item 4: the four-row green ring and the ring).
 pub fn strip_t(w: u32, h: u32) -> u64 {
     u64::from(w) * (u64::from(h).min(GREEN_RING_ROWS) + RING_ROWS)
 }
 
-/// `A + max(A, T)`, the mix's scratch with a non-identity warp.
+/// `A + T`, the mix's scratch with a non-identity warp and no CA step
+/// (`SPEC-112`, `DEC-095`: the warp writes straight into `dst`, so there is no
+/// second `A`; it was `A + max(A, T)`).
 pub fn warp_scratch(w: u32, h: u32, active: u64) -> u64 {
-    active + active.max(strip_t(w, h))
+    active + strip_t(w, h)
+}
+
+/// `C = 4·aw`, the CA step's column table in the mix's scratch for an
+/// `ActiveArea` `aw` wide (`SPEC-112`, `DEC-095` item 4).
+pub fn ca_columns(aw: u32) -> u64 {
+    4 * u64::from(aw)
 }
 
 /// The first one-hot set whose row has a negative entry on `sensor`.
@@ -428,7 +436,8 @@ pub fn developed(
     let mut dst = vec![SENTINEL; w as usize * h as usize];
     let with = develop_with_into(sensor, src, &mut dst, &o);
     let len = scratch_len(sensor, &o)?;
-    let mut scratch = vec![0x5A5Au16; len];
+    // Garbage scratch (`SPEC-112` AC5: the CA column table is written before it is read).
+    let mut scratch = vec![SENTINEL; len];
     let mut dst2 = vec![SENTINEL; w as usize * h as usize];
     let scr = develop_with_scratch_into(sensor, src, &mut dst2, &mut scratch, &o);
     crate::assert_same!(with, scr, "the two develop entries disagree on the result");

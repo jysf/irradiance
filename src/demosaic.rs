@@ -562,7 +562,7 @@ pub(crate) fn check_supported_bayer(sensor: &Sensor) -> Result<(), Error> {
 /// an output row reads green one row away, and that green reads mosaic samples
 /// two rows further — so three rows of real neighbours make a band's pixels
 /// independent of where the band (and its local reflection) ends.
-const BAND_HALO: usize = 3;
+pub(crate) const BAND_HALO: usize = 3;
 
 /// Run the fused traversal [`develop_color_fused`] over source rows `s0..s1`
 /// only (plus [`BAND_HALO`] rows each side, clamped at the true image edges),
@@ -621,18 +621,13 @@ fn band_extent(h: usize, (s0, s1): (usize, usize)) -> (usize, usize) {
     (lo, hi)
 }
 
-/// The developed mix's strip height (`SPEC-093`, `DEC-084` item 5): the mixer
-/// runs through [`develop_rows_banded_in`] in strips of this many rows.
-/// Private; strips are output-invariant, and since `SPEC-111` (`DEC-094` item
-/// 4) the strip work no longer depends on it, so only the strips read it.
-pub(crate) const MIX_STRIP_ROWS: usize = 512;
-
 /// `T`, the developed mix's strip working memory for a `w × h` plane
 /// (`SPEC-093` Design §7, `DEC-084` item 6 as amended by `DEC-088` item 4 and
 /// `SPEC-111` / `DEC-094` item 4): `w·(min(h, 4) + RING)` samples, the ring and
 /// the four-row green ring [`develop_rows_banded_in`] reads for a band of any
-/// height, so neither the strip height nor the CA halo enters it. `None` on
-/// overflow.
+/// height, so neither the band's height nor the CA halo enters it. Since
+/// `SPEC-112` (`DEC-095` item 3) the mix runs its rows as one band, so this is
+/// that band's working memory. `None` on overflow.
 pub(crate) fn mix_strip_work_len(w: u32, h: u32) -> Option<u64> {
     let green = core::cmp::min(u64::from(h), GREEN_RING_ROWS as u64);
     green.checked_add(RING as u64)?.checked_mul(u64::from(w))

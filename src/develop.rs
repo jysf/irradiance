@@ -80,18 +80,21 @@
 //! allocations totalling 283,943,504 bytes before `SPEC-065`; output is
 //! unchanged.
 //!
-//! **The developed mix's scratch — `SPEC-093`, `DEC-084` item 6.** The mixer
-//! runs through the banded demosaic traversal in strips of 512 rows, each
-//! strip's four-row green ring and ring cache in the caller's scratch: `T =
-//! w·(min(h, 4) + 8)` samples for a `w × h` plane (about 230 KB at 9,600
-//! columns; `SPEC-111`, `DEC-094` item 4, where it was `w·(min(h, 519) + 8)`). With
-//! no non-identity warp each framed pixel goes straight to `dst`, so the
-//! scratch is `T`, with no full-frame intermediate. With one, the strips mix
-//! the `ActiveArea` into an `A`-sample buffer and the mono develop's warp runs
-//! from it, so the scratch is `A + max(A, T)`, the mono develop's own `2A` on
-//! every held file with a warp. [`develop_with_scratch_into`] allocates nothing
-//! under the mix either; [`develop_with_into`] makes its one allocation of
-//! exactly [`scratch_len`] samples, never 0 under the mix.
+//! **The developed mix's scratch — `SPEC-093`, `DEC-084` item 6, `SPEC-112`,
+//! `DEC-095`.** The mixer runs its rows through the banded demosaic traversal
+//! as one band, its four-row green ring and ring cache in the caller's
+//! scratch: `T = w·(min(h, 4) + 8)` samples for a `w × h` plane (about 230 KB
+//! at 9,600 columns; `SPEC-111`, `DEC-094` item 4). With the
+//! chromatic-aberration step it adds the step's delay ring `R` and its
+//! column table `C = 4·aw` for an `ActiveArea` `aw` wide. With no
+//! non-identity warp each framed pixel goes straight to `dst`, so the scratch
+//! is `T + R + C`, with no full-frame intermediate. With one, the band mixes
+//! the `ActiveArea` into an `A`-sample buffer and the warp is evaluated at each
+//! framed pixel from it, straight into its oriented slot of `dst`, so the
+//! scratch is `A + T + R + C`, about half the mono develop's own `2A`.
+//! [`develop_with_scratch_into`] allocates nothing under the mix either;
+//! [`develop_with_into`] makes its one allocation of exactly [`scratch_len`]
+//! samples, never 0 under the mix.
 //!
 //! # Options — `SPEC-063`, `DEC-058`
 //!
@@ -411,8 +414,8 @@ pub struct DevelopOptions {
     ///   Nothing is written to `dst` or the scratch before every check passes.
     /// - **Sizing:** [`output_dimensions_with`] is unchanged by the mix (it
     ///   checks the weights); [`scratch_len`] is the strip scratch (module
-    ///   docs, "Allocation"), plus the chromatic-aberration ring when red and
-    ///   blue are resampled.
+    ///   docs, "Allocation"), plus the chromatic-aberration ring and column
+    ///   table when red and blue are resampled.
     /// - **Versions:** the output is fixed by ([`crate::DEVELOP_VERSION`],
     ///   [`crate::color::MONO_MIX_VERSION`], options, weights included).
     pub mono_mix: Option<[Rational; 3]>,
@@ -1673,8 +1676,8 @@ pub fn develop_with_into(
 /// - [`Error::InvalidMixWeights`] for ill-formed [`DevelopOptions::mono_mix`]
 ///   weights. With the mix set, `OpcodeList1` is not parsed, and the length
 ///   is the strip scratch (module docs, "Allocation"; `SPEC-093`), plus the
-///   chromatic-aberration ring when red and blue are resampled (`SPEC-100`,
-///   `DEC-088` item 4). It does not read the levels, the CFA pattern or the
+///   chromatic-aberration ring and column table when red and blue are
+///   resampled (`SPEC-100`, `DEC-088` item 4; `SPEC-112`, `DEC-095` item 4). It does not read the levels, the CFA pattern or the
 ///   calibration, so a mix on a mono file sizes fine and the develop refuses
 ///   it; to size the ring it reads the warp's sets
 ///   ([`Error::MalformedOpcodeParams`] `{ id: 1, .. }` for an `N` other than
@@ -1789,31 +1792,40 @@ fn needed_scratch(
     usize::try_from(expected).map_err(|_| Error::DevelopScratchWrongLength { expected, actual })
 }
 
-/// The developed mix's strip work `T` (`SPEC-111`, `DEC-094` item 4: the same
-/// for every halo) and CA ring `R` (`SPEC-100`, `DEC-088` item 4) for a CA
-/// halo `halo` (`None`: the step does not run, `R = 0`), or `None` on
-/// overflow.
-fn mix_strip_and_ring(sensor: &Sensor, halo: Option<usize>) -> Option<(u64, u64)> {
+/// The developed mix's band work `T` (`SPEC-111`, `DEC-094` item 4: the same
+/// for every halo), CA ring `R` (`SPEC-100`, `DEC-088` item 4) and CA column
+/// table `C = 4·aw` (`SPEC-112`, `DEC-095` item 4; `aw` the `ActiveArea`'s
+/// width) for a CA halo `halo` (`None`: the step does not run, `R = C = 0`), or
+/// `None` on overflow.
+fn mix_strip_and_ring(
+    sensor: &Sensor,
+    active_width: u32,
+    halo: Option<usize>,
+) -> Option<(u64, u64, u64)> {
     let strips = crate::demosaic::mix_strip_work_len(sensor.width, sensor.height)?;
-    let ring = match halo {
-        Some(halo) => u64::try_from(halo)
-            .ok()?
-            .checked_mul(2)?
-            .checked_add(2)?
-            .checked_mul(u64::from(sensor.width))?
-            .checked_mul(3)?,
-        None => 0,
+    let (ring, columns) = match halo {
+        Some(halo) => (
+            u64::try_from(halo)
+                .ok()?
+                .checked_mul(2)?
+                .checked_add(2)?
+                .checked_mul(u64::from(sensor.width))?
+                .checked_mul(3)?,
+            u64::from(active_width)
+                .checked_mul(u64::try_from(crate::warp::CA_COLUMN_WORDS).ok()?)?,
+        ),
+        None => (0, 0),
     };
-    Some((strips, ring))
+    Some((strips, ring, columns))
 }
 
 /// The developed mix's scratch (`SPEC-093` Design §7, `DEC-084` item 6 as
-/// amended by `DEC-088` item 4 and `DEC-094` item 4), as a `usize`: `T + R`
-/// (the strip working memory `T = w·(min(h, 4) + 8)`,
-/// [`crate::demosaic::mix_strip_work_len`], and the CA ring) without a
-/// non-identity warp, and `A + max(A, T + R)` with one (`A1`, then the strips
-/// and the ring in `A2`'s place while they run). With no CA step (`halo`
-/// `None`) both are `SPEC-093`'s numbers. [`Error::DevelopScratchWrongLength`]
+/// amended by `DEC-088` item 4, `DEC-094` item 4 and `DEC-095`), as a `usize`:
+/// `T + R + C` (the band working memory `T = w·(min(h, 4) + 8)`,
+/// [`crate::demosaic::mix_strip_work_len`], the CA ring and the CA column
+/// table) without a non-identity warp, and `A + T + R + C` with one (`A1`, then
+/// the band's regions after it; the warp writes straight into `dst`). With no
+/// CA step (`halo` `None`) `R = C = 0`. [`Error::DevelopScratchWrongLength`]
 /// carrying `actual` on overflow.
 fn mix_needed_scratch(
     sensor: &Sensor,
@@ -1822,15 +1834,16 @@ fn mix_needed_scratch(
     halo: Option<usize>,
     actual: usize,
 ) -> Result<usize, Error> {
-    let strips = mix_strip_and_ring(sensor, halo).and_then(|(t, r)| t.checked_add(r));
+    let band = mix_strip_and_ring(sensor, geometry.active_width, halo)
+        .and_then(|(t, r, c)| t.checked_add(r)?.checked_add(c));
     let active = u64::from(geometry.active_width).checked_mul(u64::from(geometry.active_height));
-    let expected = strips
+    let expected = band
         .zip(active)
-        .and_then(|(strips, active)| {
+        .and_then(|(band, active)| {
             if warp {
-                active.checked_add(core::cmp::max(active, strips))
+                active.checked_add(band)
             } else {
-                Some(strips)
+                Some(band)
             }
         })
         .ok_or(Error::DevelopScratchWrongLength {
@@ -2231,32 +2244,40 @@ fn run_passes(
     Ok(())
 }
 
-/// The strip work (`strips` samples), then the CA ring (`ring`), at the start
-/// of `region` (`DEC-088` item 4).
+/// The band work, the CA ring and the CA column table, in that order.
+type BandRegions<'a> = (&'a mut [u16], &'a mut [u16], &'a mut [u16]);
+
+/// The band work (`strips` samples), then the CA ring (`ring`), then the CA
+/// column table (`columns`), at the start of `region` (`DEC-088` item 4,
+/// `DEC-095` item 4).
 fn strips_and_ring(
     region: &mut [u16],
     strips: usize,
     ring: usize,
-) -> Result<(&mut [u16], &mut [u16]), Error> {
+    columns: usize,
+) -> Result<BandRegions<'_>, Error> {
     let (work, rest) = split_scratch(region, strips)?;
-    let (ring, _) = split_scratch(rest, ring)?;
-    Ok((work, ring))
+    let (ring, rest) = split_scratch(rest, ring)?;
+    let (columns, _) = split_scratch(rest, columns)?;
+    Ok((work, ring, columns))
 }
 
-/// The developed mix's passes (`SPEC-093` Design §5, `DEC-084` item 5), over
-/// `scratch` laid out as Design §7 records, with `SPEC-100`'s CA ring
-/// (`DEC-088` item 4; `T` the strip working memory, `DEC-094` item 4; `R` the
-/// ring for the step's halo, `R = 0` without it; `A` the active area):
+/// The developed mix's passes (`SPEC-093` Design §5, `DEC-084` item 5 as
+/// `DEC-095` amends it), over `scratch` laid out as Design §7 records, with
+/// `SPEC-100`'s CA ring and `SPEC-112`'s CA column table (`DEC-088` item 4,
+/// `DEC-095` item 4; `T` the band working memory, `DEC-094` item 4; `R` the
+/// ring for the step's halo and `C` the table, both 0 without it; `A` the
+/// active area):
 ///
-/// | warp | scratch | `A1` | strips | ring | `A2` |
+/// | warp | scratch | `A1` | band | ring | columns |
 /// |---|---|---|---|---|---|
-/// | no | `T + R` | | `[0, T)` | `[T, T + R)` | |
-/// | yes | `A + max(A, T + R)` | `[0, A)` | `[A, A + T)` | `[A + T, A + T + R)` | `[A, 2A)` |
+/// | no | `T + R + C` | | `[0, T)` | `[T, T + R)` | `[T + R, T + R + C)` |
+/// | yes | `A + T + R + C` | `[0, A)` | `[A, A + T)` | `[A + T, A + T + R)` | `[A + T + R, A + T + R + C)` |
 ///
-/// Without a non-identity warp the strips mix the framed rows straight into
-/// `dst`. With one they mix the `ActiveArea` into `A1`, and then the mono
-/// develop's own warp (`A1` to `A2`) and gather (`A2` to `dst`) run unchanged,
-/// once the strips are done with the scratch `A2` reuses.
+/// Without a non-identity warp the band mixes the framed rows straight into
+/// `dst`. With one it mixes the `ActiveArea` into `A1`, and then
+/// [`warp_framed_into`] evaluates the warp at each framed pixel from `A1`,
+/// straight into its oriented slot of `dst` (`DEC-095` item 2).
 #[allow(clippy::too_many_arguments)]
 fn run_mix_passes(
     sensor: &Sensor,
@@ -2269,15 +2290,30 @@ fn run_mix_passes(
     scratch: &mut [u16],
 ) -> Result<(), Error> {
     let geometry = &plan.geometry;
-    let (strips_len, ring_len) = mix_strip_and_ring(sensor, shift.map(|s| s.halo()))
-        .and_then(|(t, r)| Some((usize::try_from(t).ok()?, usize::try_from(r).ok()?)))
-        .ok_or(Error::DevelopScratchWrongLength {
-            expected: u64::MAX,
-            actual: scratch.len(),
-        })?;
+    let (strips_len, ring_len, columns_len) =
+        mix_strip_and_ring(sensor, geometry.active_width, shift.map(|s| s.halo()))
+            .and_then(|(t, r, c)| {
+                Some((
+                    usize::try_from(t).ok()?,
+                    usize::try_from(r).ok()?,
+                    usize::try_from(c).ok()?,
+                ))
+            })
+            .ok_or(Error::DevelopScratchWrongLength {
+                expected: u64::MAX,
+                actual: scratch.len(),
+            })?;
+    let mix_ca = |ring, columns| {
+        shift.map(|shift| crate::color::MixCa {
+            shift,
+            ring,
+            columns,
+        })
+    };
     match &plan.warp {
         None => {
-            let (work, ring) = strips_and_ring(scratch, strips_len, ring_len)?;
+            let (work, ring, columns) =
+                strips_and_ring(scratch, strips_len, ring_len, columns_len)?;
             crate::color::developed_mix_strips(
                 sensor,
                 src,
@@ -2287,7 +2323,7 @@ fn run_mix_passes(
                 crate::color::MixTarget::Framed,
                 dst,
                 work,
-                shift.map(|shift| (shift, ring)),
+                mix_ca(ring, columns),
             )
         }
         Some(warp) => {
@@ -2299,38 +2335,92 @@ fn run_mix_passes(
                     actual: dst.len(),
                 })?;
             let (active, rest) = split_scratch(scratch, active_len)?;
-            {
-                let (work, ring) = strips_and_ring(rest, strips_len, ring_len)?;
-                crate::color::developed_mix_strips(
-                    sensor,
-                    src,
-                    stage,
-                    row,
-                    geometry,
-                    crate::color::MixTarget::Active,
-                    active,
-                    work,
-                    shift.map(|shift| (shift, ring)),
-                )?;
-            }
-            let (warped, _) = split_scratch(rest, active_len)?;
-            crate::warp::apply_warp_into(
-                warp,
-                geometry.active_width,
-                geometry.active_height,
-                active,
-                warped,
-            )?;
-            crop_and_orient_from_active_into(
+            let (work, ring, columns) = strips_and_ring(rest, strips_len, ring_len, columns_len)?;
+            crate::color::developed_mix_strips(
+                sensor,
+                src,
+                stage,
+                row,
                 geometry,
-                plan.out_width,
-                plan.out_height,
-                warped,
-                dst,
-            );
-            Ok(())
+                crate::color::MixTarget::Active,
+                active,
+                work,
+                mix_ca(ring, columns),
+            )?;
+            warp_framed_into(warp, geometry, plan.out_width, plan.out_height, active, dst)
         }
     }
+}
+
+/// The developed mix's framed warp (`SPEC-112`, `DEC-095` item 2): `warp`
+/// over the whole `ActiveArea` (`active`, `active_width × active_height`, its
+/// geometry and optical centre as [`crate::warp::apply_warp_into`] takes
+/// them), evaluated only at the crop rectangle's pixels (`ActiveArea`
+/// coordinates `crop_origin + (x, y)`), each written straight to its oriented
+/// output slot of `dst` (`out_width × out_height`) by
+/// [`output_coords_from_crop`]'s map as an affine index walk, as
+/// `color::CropScatter` builds it (`DEC-043`).
+///
+/// A pixel's warped value does not depend on which other pixels are evaluated
+/// or in what order, so `dst` is [`crate::warp::apply_warp_into`] into a
+/// second `ActiveArea` buffer followed by [`crop_and_orient_from_active_into`],
+/// with the same refusals in the same order ([`crate::warp::radial_plan`]),
+/// none of them after a write to `dst`. An identity warp (never reached from
+/// [`develop_with_into`], which drops it) is that gather from `active` itself.
+fn warp_framed_into(
+    warp: &crate::opcode::WarpRect,
+    geometry: &Geometry,
+    out_width: u32,
+    out_height: u32,
+    active: &[u16],
+    dst: &mut [u16],
+) -> Result<(), Error> {
+    let plan = crate::warp::radial_plan(warp, geometry.active_width, geometry.active_height)?;
+    let map = match plan {
+        crate::warp::RadialPlan::Map(map) => map,
+        crate::warp::RadialPlan::Identity => {
+            crop_and_orient_from_active_into(geometry, out_width, out_height, active, dst);
+            return Ok(());
+        }
+        // No `ActiveArea` pixel, so no crop pixel either.
+        crate::warp::RadialPlan::Empty => return Ok(()),
+    };
+    let (crop_width, crop_height) = (geometry.crop_width, geometry.crop_height);
+    let orientation = geometry.orientation;
+    // The output index of crop pixel (x, y).
+    let index_of = |crop_x: u32, crop_y: u32| -> i64 {
+        let (out_x, out_y) =
+            output_coords_from_crop(orientation, crop_x, crop_y, crop_width, crop_height);
+        i64::from(out_y)
+            .wrapping_mul(i64::from(out_width))
+            .wrapping_add(i64::from(out_x))
+    };
+    let base = index_of(0, 0);
+    // A one-pixel-wide (or -tall) crop never moves along that axis.
+    let step_x = if crop_width > 1 {
+        index_of(1, 0).wrapping_sub(base)
+    } else {
+        0
+    };
+    let step_y = if crop_height > 1 {
+        index_of(0, 1).wrapping_sub(base)
+    } else {
+        0
+    };
+    for crop_y in 0..crop_height {
+        // In the `ActiveArea` by `resolve_geometry`'s own check (`crop_origin
+        // + crop_size <= active_width/height`).
+        let row = map.row(geometry.crop_origin_y.saturating_add(crop_y));
+        let mut index = base.wrapping_add(i64::from(crop_y).wrapping_mul(step_y));
+        for crop_x in 0..crop_width {
+            let value = map.sample(active, row, geometry.crop_origin_x.saturating_add(crop_x));
+            if let Some(slot) = usize::try_from(index).ok().and_then(|i| dst.get_mut(i)) {
+                *slot = value;
+            }
+            index = index.wrapping_add(step_x);
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -2875,11 +2965,11 @@ mod tests {
         list
     }
 
-    /// `SPEC-093` AC9 (d), `FU-5`, moved by `SPEC-111` AC6 (`DEC-094` item 4):
-    /// `scratch_len` with the mix is the strip formula,
-    /// `T = w·(min(h, 4) + RING)` without a warp and `A + max(A, T)` with one,
-    /// as literals, and the constants it reads are the green ring's rows and
-    /// the traversal's ring. The strip height no longer enters it.
+    /// `SPEC-093` AC9 (d), `FU-5`, moved by `SPEC-111` AC6 (`DEC-094` item 4)
+    /// and `SPEC-112` AC6 (`DEC-095`): `scratch_len` with the mix is the band
+    /// formula, `T = w·(min(h, 4) + RING)` without a warp and `A + T` with one
+    /// (no CA step here, so `R = C = 0`), as literals, and the constants it
+    /// reads are the green ring's rows and the traversal's ring.
     #[test]
     fn ac9_scratch_len_under_the_mix_is_the_strip_formula() {
         // The green ring's rows and the ring, each named.
@@ -2914,8 +3004,8 @@ mod tests {
         });
         assert_eq!(scratch_len(&tall, &options).unwrap(), 240);
 
-        // An 8 x 8 plane with a warp: 64 + max(64, 8·(4 + 8)) = 160 (192
-        // before SPEC-111).
+        // An 8 x 8 plane with a warp: 64 + 8·(4 + 8) = 160 (64 + max(64, 96),
+        // also 160, before SPEC-112; 192 before SPEC-111).
         let mut small = base_sensor();
         small.width = 8;
         small.height = 8;
@@ -2924,11 +3014,12 @@ mod tests {
         assert_eq!(scratch_len(&small, &options).unwrap(), 160);
 
         // Fixture (iv): (iii) with the warp, active 18·1096 = 19,728:
-        // 19,728 + max(19,728, 240) = 39,456 (unchanged).
+        // 19,728 + 240 = 19,968 (19,728 + max(19,728, 240) = 39,456 before
+        // SPEC-112).
         let mut tall_warped = tall.clone();
         tall_warped.opcode_lists[2] = true;
         tall_warped.opcode_list_3 = Some(optional_radial_warp());
-        assert_eq!(scratch_len(&tall_warped, &options).unwrap(), 39_456);
+        assert_eq!(scratch_len(&tall_warped, &options).unwrap(), 19_968);
         // At warp_alpha 0 the warp is the identity, so it is T again.
         options.warp_alpha = 0.0;
         assert_eq!(scratch_len(&tall_warped, &options).unwrap(), 240);
@@ -2942,17 +3033,19 @@ mod tests {
         assert_eq!(scratch_len(&short, &options).unwrap(), 220);
     }
 
-    /// `SPEC-111` AC6 (`DEC-094` item 4): the developed mix's scratch with the
-    /// four-row green ring is never larger than the pre-`SPEC-111` strip
-    /// formula, `T_H = w·(min(h, 512 + 2H + 7) + 8)`, written here as the
-    /// reference; and strictly smaller whenever `h ≥ 5` and no warp applies.
-    /// Over widths 1 to 9 and 4,000, heights 1 to 9 and 600 to 1,200, with and
-    /// without a warp, and no CA step or a halo `H` of 0 to 3.
+    /// `SPEC-112` AC6 (`DEC-095`), replacing `SPEC-111`'s
+    /// `scratch_len_never_grows`: the developed mix's scratch is `T + R + C`
+    /// without a warp and `A + T + R + C` with one (`T = w·(min(h, 4) + 8)`,
+    /// `R = 3·(2H + 2)·w`, `C = 4·aw`, both 0 without the CA step); it is at
+    /// most `SPEC-111`'s formula (`A + max(A, T + R)` or `T + R`, kept here as
+    /// the reference) plus `C`, and strictly below it whenever a warp applies
+    /// and `A > T + R + C`. Over widths 1 to 9 and 4,000, heights 1 to 9 and
+    /// 600 to 1,200, with and without a warp, and no CA step or a halo `H` of
+    /// 0 to 3.
     #[test]
-    fn scratch_len_never_grows() {
-        let old = |w: u64, h: u64, warp: bool, halo: Option<u64>| -> u64 {
-            let hh = halo.unwrap_or(0);
-            let t = w * (core::cmp::min(h, 512 + 2 * hh + 7) + 8);
+    fn scratch_len_after_the_fused_warp() {
+        let spec_111 = |w: u64, h: u64, warp: bool, halo: Option<u64>| -> u64 {
+            let t = w * (core::cmp::min(h, 4) + 8);
             let r = halo.map_or(0, |hh| 3 * (2 * hh + 2) * w);
             let a = w * h;
             if warp {
@@ -2964,6 +3057,7 @@ mod tests {
         let widths = (1u32..=9).chain([4000]);
         let heights: Vec<u32> = (1u32..=9).chain(600..=1200).collect();
         let halos = [None, Some(0usize), Some(1), Some(2), Some(3)];
+        let mut below = 0usize;
         for w in widths {
             for &h in &heights {
                 let mut sensor = base_sensor();
@@ -2973,19 +3067,177 @@ mod tests {
                 sensor.default_crop_origin = None;
                 sensor.default_crop_size = None;
                 let geometry = resolve_geometry(&sensor).unwrap();
+                let (wu, hu) = (u64::from(w), u64::from(h));
                 for warp in [false, true] {
                     for halo in halos {
                         let new = mix_needed_scratch(&sensor, &geometry, warp, halo, 0).unwrap();
                         let new = u64::try_from(new).unwrap();
-                        let reference =
-                            old(u64::from(w), u64::from(h), warp, halo.map(|v| v as u64));
-                        assert!(new <= reference, "{w} x {h} warp {warp} halo {halo:?}");
-                        if h >= 5 && !warp {
-                            assert!(new < reference, "{w} x {h} halo {halo:?}");
+                        let hh = halo.map(|v| v as u64);
+                        let (t, a) = (wu * (core::cmp::min(hu, 4) + 8), wu * hu);
+                        let r = hh.map_or(0, |hh| 3 * (2 * hh + 2) * wu);
+                        let c = hh.map_or(0, |_| 4 * wu);
+                        let formula = if warp { a + t + r + c } else { t + r + c };
+                        let case = format!("{w} x {h} warp {warp} halo {halo:?}");
+                        assert_eq!(new, formula, "{case}");
+                        let reference = spec_111(wu, hu, warp, hh);
+                        assert!(new <= reference + c, "{case}");
+                        if warp && a > t + r + c {
+                            assert!(new < reference, "{case}");
+                            below += 1;
                         }
                     }
                 }
             }
         }
+        assert!(below > 1000, "{below} warped cases below SPEC-111's");
+    }
+
+    // ── SPEC-112 AC3 (DEC-095 item 2): the framed warp ──────────────────────
+
+    /// Today's (`main` `cdb8192`) warp branch of the developed mix, kept as the
+    /// oracle: `apply_warp_into` into a second `ActiveArea` buffer, then the
+    /// gather.
+    fn warp_then_gather(
+        warp: &crate::opcode::WarpRect,
+        geometry: &Geometry,
+        out: (u32, u32),
+        active: &[u16],
+        dst: &mut [u16],
+    ) {
+        let mut warped = vec![0u16; active.len()];
+        crate::warp::apply_warp_into(
+            warp,
+            geometry.active_width,
+            geometry.active_height,
+            active,
+            &mut warped,
+        )
+        .unwrap();
+        crop_and_orient_from_active_into(geometry, out.0, out.1, &warped, dst);
+    }
+
+    /// SPEC-112 AC3: for each orientation, `apply_orientation` off, a
+    /// `StandardCrop` with odd origins and the crop one less than the area in
+    /// each axis, `FullActiveArea`, and three warps (one off-centre), the
+    /// one-pass write equals the warp then the gather, and writes every `dst`
+    /// sample.
+    #[test]
+    fn framed_warp_equals_the_warp_then_the_gather() {
+        const SENTINEL: u16 = 0xBEEF;
+        let warps = [
+            crate::opcode::WarpRect {
+                kr: [0.999251106, -0.0613765129, -0.0939155414, 0.0558820092],
+                kt: [0.0, 0.0],
+                cx: 0.5,
+                cy: 0.5,
+                planes: 1,
+            },
+            crate::opcode::WarpRect {
+                kr: [1.0, -0.35, 0.12, -0.04],
+                kt: [0.0, 0.0],
+                cx: 0.37,
+                cy: 0.61,
+                planes: 1,
+            },
+            crate::opcode::WarpRect {
+                kr: [0.97, 0.21, 0.08, 0.03],
+                kt: [0.0, 0.0],
+                cx: 0.5,
+                cy: 0.5,
+                planes: 1,
+            },
+        ];
+        let (aw, ah) = (23u32, 17u32);
+        let active: Vec<u16> = (0..aw * ah)
+            .map(|i| u16::try_from((i * 7919 + 1234) % 60000 + 17).unwrap())
+            .collect();
+        let crops = [
+            ("odd-origin", 3u32, 5u32, 15u32, 9u32),
+            ("one-less-x", 1, 0, aw - 1, ah),
+            ("one-less-y", 0, 1, aw, ah - 1),
+            ("full", 0, 0, aw, ah),
+        ];
+        let mut cases = 0;
+        for warp in &warps {
+            for (name, ox, oy, cw, ch) in crops {
+                for orientation in 1..=8u32 {
+                    let geometry = || Geometry {
+                        active_left: 2,
+                        active_top: 1,
+                        active_width: aw,
+                        active_height: ah,
+                        crop_origin_x: ox,
+                        crop_origin_y: oy,
+                        crop_width: cw,
+                        crop_height: ch,
+                        orientation,
+                    };
+                    for full in [false, true] {
+                        for apply_orientation in [true, false] {
+                            let options = DevelopOptions {
+                                framing: if full {
+                                    Framing::FullActiveArea
+                                } else {
+                                    Framing::StandardCrop
+                                },
+                                apply_orientation,
+                                ..DevelopOptions::default()
+                            };
+                            let g = apply_options(geometry(), &options);
+                            let out =
+                                oriented_dimensions(g.orientation, g.crop_width, g.crop_height);
+                            let n = (out.0 * out.1) as usize;
+                            let mut got = vec![SENTINEL; n];
+                            let mut want = vec![0u16; n];
+                            warp_framed_into(warp, &g, out.0, out.1, &active, &mut got).unwrap();
+                            warp_then_gather(warp, &g, out, &active, &mut want);
+                            let case = format!(
+                                "{name} o{orientation} full {full} orient {apply_orientation} {warp:?}"
+                            );
+                            assert_eq!(got, want, "{case}");
+                            assert!(!want.contains(&SENTINEL), "{case}: oracle hit the sentinel");
+                            cases += 1;
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(cases, 3 * 4 * 8 * 4);
+    }
+
+    /// SPEC-112 AC3: the framed warp keeps `apply_warp_into`'s refusals and
+    /// their order, before any write to `dst`.
+    #[test]
+    fn framed_warp_refuses_as_the_warp_does() {
+        let geometry = Geometry {
+            active_left: 0,
+            active_top: 0,
+            active_width: 4,
+            active_height: 3,
+            crop_origin_x: 0,
+            crop_origin_y: 0,
+            crop_width: 4,
+            crop_height: 3,
+            orientation: 1,
+        };
+        let active = vec![100u16; 12];
+        let mut bad = crate::opcode::WarpRect {
+            kr: [0.98, -0.02, 0.0, 0.0],
+            kt: [0.01, 0.0],
+            cx: 0.5,
+            cy: 0.5,
+            planes: 1,
+        };
+        let mut dst = vec![7u16; 12];
+        assert!(matches!(
+            warp_framed_into(&bad, &geometry, 4, 3, &active, &mut dst),
+            Err(Error::UnsupportedWarpTangentialTerms { .. })
+        ));
+        bad.cx = f64::NAN;
+        assert!(matches!(
+            warp_framed_into(&bad, &geometry, 4, 3, &active, &mut dst),
+            Err(Error::NonFiniteWarpCoefficients)
+        ));
+        assert_eq!(dst, vec![7u16; 12], "nothing written on refusal");
     }
 }
