@@ -1044,3 +1044,44 @@ fn ac8_the_sl3_bad_columns_are_fixed() {
         "{SL3}: the developed crop's last column"
     );
 }
+
+/// `SPEC-112` verify (tier B, skipped by name when a file is absent): the
+/// developed mix's `scratch_len` on the held Leicas as literals, with the
+/// default options and at `warp_alpha` 0, so `DEC-095`'s sizing is pinned on
+/// real files and not only by its formula. With the warp: `A + T + R + C`
+/// (`2A` before `SPEC-112`: Q3 and SL3 120,992,768, Q2 94,527,488). At
+/// `warp_alpha` 0 on the three with a CA step: `T + R + C`, grown by
+/// `C = 4·aw` (Q3 and SL3 343,296, Q2 303,264 before). The M11 has neither a
+/// warp nor a CA step: `T` both times. Only the sizes are read; no pixel.
+#[test]
+fn verify_the_developed_mix_scratch_literals_on_the_held_leicas() {
+    let held = [
+        (Q2, [47_600_576usize, 336_832usize]),
+        (Q3, [60_877_824, 381_440]),
+        (SL3, [60_877_824, 381_440]),
+        (M11, [114_432, 114_432]),
+    ];
+    let mut ran = 0;
+    for (path, [warped, flat]) in held {
+        let Some(bytes) = load(path) else { continue };
+        let container = Container::parse(&bytes).unwrap_or_else(|e| panic!("{path}: parse: {e}"));
+        let sensor = container
+            .sensor()
+            .unwrap_or_else(|e| panic!("{path}: sensor: {e}"));
+        let mut o = DevelopOptions::default();
+        o.mono_mix = Some(LUMA);
+        assert_eq!(
+            scratch_len(&sensor, &o).unwrap(),
+            warped,
+            "{path}: with the warp"
+        );
+        o.warp_alpha = 0.0;
+        assert_eq!(
+            scratch_len(&sensor, &o).unwrap(),
+            flat,
+            "{path}: at warp_alpha 0"
+        );
+        ran += 1;
+    }
+    eprintln!("verify scratch literals: {ran} of 4 held Leicas present");
+}

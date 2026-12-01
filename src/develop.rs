@@ -413,7 +413,7 @@ pub struct DevelopOptions {
     ///   develop.
     ///   Nothing is written to `dst` or the scratch before every check passes.
     /// - **Sizing:** [`output_dimensions_with`] is unchanged by the mix (it
-    ///   checks the weights); [`scratch_len`] is the strip scratch (module
+    ///   checks the weights); [`scratch_len`] is the band scratch (module
     ///   docs, "Allocation"), plus the chromatic-aberration ring and column
     ///   table when red and blue are resampled.
     /// - **Versions:** the output is fixed by ([`crate::DEVELOP_VERSION`],
@@ -1675,9 +1675,10 @@ pub fn develop_with_into(
 ///   [`DevelopOptions::warp_alpha`].
 /// - [`Error::InvalidMixWeights`] for ill-formed [`DevelopOptions::mono_mix`]
 ///   weights. With the mix set, `OpcodeList1` is not parsed, and the length
-///   is the strip scratch (module docs, "Allocation"; `SPEC-093`), plus the
-///   chromatic-aberration ring and column table when red and blue are
-///   resampled (`SPEC-100`, `DEC-088` item 4; `SPEC-112`, `DEC-095` item 4). It does not read the levels, the CFA pattern or the
+///   is the band scratch (module docs, "Allocation"; `SPEC-093`, `SPEC-112`),
+///   plus the chromatic-aberration ring and column table when red and blue
+///   are resampled (`SPEC-100`, `DEC-088` item 4; `DEC-095` item 4). It does
+///   not read the levels, the CFA pattern or the
 ///   calibration, so a mix on a mono file sizes fine and the develop refuses
 ///   it; to size the ring it reads the warp's sets
 ///   ([`Error::MalformedOpcodeParams`] `{ id: 1, .. }` for an `N` other than
