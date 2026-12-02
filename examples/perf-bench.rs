@@ -54,10 +54,10 @@ use perf_bench::{
     baseline_mismatches, best_and_median, check_against, child_digest_mismatches, disjoint,
     entries_for, first_run_mismatch, fnv1a_f32, fnv1a_u16, format_child_line, hex, merge_children,
     parse_args, parse_child_line, parse_results, parse_time_output, partner_mismatches,
-    replacements, round_plan, row_stat, slow_children, versus_row, write_report, BaselineChoice,
-    Binary, ChildArgs, ChildFigures, ChildLine, ChildTag, Machine, Options, OsPeak, Record, Report,
-    Results, RoundsData, RowChildren, RowStat, Settings, Step, Versus, CHILD_PREFIX,
-    DEFAULT_BASELINE, USAGE,
+    replacements, round_plan, row_stat, slow_children, spawn_links, versus_row, write_report,
+    BaselineChoice, Binary, ChildArgs, ChildFigures, ChildLine, ChildTag, Machine, Options, OsPeak,
+    Record, Report, Results, RoundsData, RowChildren, RowStat, Settings, Step, Versus,
+    CHILD_PREFIX, DEFAULT_BASELINE, USAGE,
 };
 
 /// The held bodies, by manifest path. Adding one is one line.
@@ -527,6 +527,36 @@ fn print_rounds(
     }
 }
 
+/// With `--against`, link both binaries into one directory under names of
+/// equal length and return the two paths to spawn: (this, against). A
+/// child's start path is on its initial stack, and its length alone biased a
+/// row by about 5 % between byte-identical copies (`spawn_links`).
+#[cfg(unix)]
+fn link_both(exe: &Path, against: &Path) -> Result<(PathBuf, PathBuf), String> {
+    let dir = exe
+        .parent()
+        .ok_or("the executable has no parent directory")?
+        // Per process, so two runs from one build never relink each other's.
+        .join(format!("perf-bench-rounds-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let (this, that) = spawn_links(&dir);
+    for (link, target) in [(&this, exe), (&that, against)] {
+        let target =
+            std::fs::canonicalize(target).map_err(|e| format!("{}: {e}", target.display()))?;
+        // A link left by an earlier run may point elsewhere.
+        let _ = std::fs::remove_file(link);
+        std::os::unix::fs::symlink(&target, link)
+            .map_err(|e| format!("{}: {e}", link.display()))?;
+    }
+    Ok((this, that))
+}
+
+/// Without symlinks the binaries run from their own paths.
+#[cfg(not(unix))]
+fn link_both(exe: &Path, against: &Path) -> Result<(PathBuf, PathBuf), String> {
+    Ok((exe.to_path_buf(), against.to_path_buf()))
+}
+
 fn parent(o: &Options) -> ExitCode {
     // Before any child runs (`SPEC-113` AC8).
     if let Some(Err(e)) = o.against.as_deref().map(check_against) {
@@ -570,6 +600,16 @@ fn parent(o: &Options) -> ExitCode {
         Ok(p) => p,
         Err(e) => {
             eprintln!("perf-bench: current_exe: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    // With `--against`, both binaries' children start from equal-length
+    // paths; the load children and a sweep without `--against` use `exe`.
+    let spawn = match o.against.as_deref().map(|a| link_both(&exe, a)) {
+        None => None,
+        Some(Ok(paths)) => Some(paths),
+        Some(Err(e)) => {
+            eprintln!("perf-bench: linking the rounds binaries: {e}");
             return ExitCode::FAILURE;
         }
     };
@@ -633,8 +673,9 @@ fn parent(o: &Options) -> ExitCode {
     let run_one = |row: usize, tag: ChildTag, failures: &mut Vec<String>| {
         let (b, rec) = rows[row];
         let (body, entry) = (swept[b], records[rec].entry.as_str());
-        let program = match (tag.binary, &o.against) {
-            (Binary::Against, Some(p)) => p.as_path(),
+        let program = match (tag.binary, &spawn) {
+            (Binary::This, Some((this, _))) => this.as_path(),
+            (Binary::Against, Some((_, that))) => that.as_path(),
             _ => exe.as_path(),
         };
         let run = spawn_child(program, tool, body, entry, o);
@@ -718,6 +759,15 @@ fn parent(o: &Options) -> ExitCode {
                     }
                 }
             }
+        }
+    }
+
+    // Every child has run: the links go (best effort; they are only links).
+    if let Some((this, that)) = &spawn {
+        let _ = std::fs::remove_file(this);
+        let _ = std::fs::remove_file(that);
+        if let Some(dir) = this.parent() {
+            let _ = std::fs::remove_dir(dir);
         }
     }
 

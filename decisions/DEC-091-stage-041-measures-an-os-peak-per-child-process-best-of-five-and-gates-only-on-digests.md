@@ -91,6 +91,11 @@ Every time and memory number in STAGE-041 comes from `just perf-bench`
    one child of each binary back to back, the `--against` binary first in odd rounds and
    second in even ones. `--rounds` defaults to 1, or 5 with `--against`. This is the
    by-hand protocol SPEC-111 and SPEC-112 judged their time ceilings on, built in.
+   With `--against`, both binaries' children start from symlinks of equal path length in
+   one directory (SPEC-113's verify): a child's start path sits on its initial stack, and
+   its length alone moved Pixel `colour_f32` about 5 % between byte-identical copies
+   (0.942x to 0.958x, disjoint, on every repeat; 0.997x to 1.008x through the links), a
+   bias that follows the binary, so alternation cannot cancel it.
 8. **Slow-mode children** (*same amendment*). Within one binary's children of one row, a
    child is slow when its best exceeds 1.20 times the fastest child's best
    (`best · 100 > fastest · 120`, integers). Each slow child prints a `SLOW-CHILD` line and

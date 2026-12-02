@@ -1067,6 +1067,22 @@ pub fn check_against(path: &std::path::Path) -> Result<(), String> {
     }
 }
 
+/// The names the rounds mode spawns the two binaries through with
+/// `--against` (`SPEC-113` verify): symlinks in one directory, so both
+/// children start from paths of the same length. A child's start path sits on
+/// its initial stack (`argv[0]` and the kernel's executable path), and its
+/// length alone moved Pixel `colour_f32` about 5 % between byte-identical
+/// copies (0.942x to 0.958x, disjoint, on every repeat); equal lengths gave
+/// 0.998x to 1.001x. Alternation cannot cancel that bias: it follows the
+/// binary, not the spawn position.
+pub const SPAWN_LINKS: [&str; 2] = ["this-perf-bench", "that-perf-bench"];
+
+/// The two link paths in `dir`: (this binary's, the `--against` one's).
+/// Their lengths are equal for any `dir`.
+pub fn spawn_links(dir: &std::path::Path) -> (PathBuf, PathBuf) {
+    (dir.join(SPAWN_LINKS[0]), dir.join(SPAWN_LINKS[1]))
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Arguments
 // ─────────────────────────────────────────────────────────────────────────────

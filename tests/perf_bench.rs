@@ -1003,3 +1003,168 @@ fn rounds_and_against_arguments() {
     );
     assert!(check_against(root).is_err(), "a directory is not a binary");
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SPEC-113 verify: the rounds rule at its edges
+// ─────────────────────────────────────────────────────────────────────────────
+
+#[test]
+fn the_slow_rule_holds_at_the_exact_boundary_off_round_numbers() {
+    // `best · 100 - fastest · 120` is always a multiple of 20, so the
+    // boundary is exact only where `fastest` is a multiple of 5: 6 / 5 is
+    // 1.20x (not slow), 7 / 5 is 1.40x.
+    assert_eq!(slow_children(&[5, 6]), Vec::<usize>::new());
+    assert_eq!(slow_children(&[5, 7]), vec![1]);
+    // 1,199 / 999 is 1.2002x: slow. 1,201 / 1,001 is 1.1998x: not slow.
+    assert_eq!(slow_children(&[999, 1199]), vec![1]);
+    assert_eq!(slow_children(&[1001, 1201]), Vec::<usize>::new());
+    // At nanosecond scale: 1.2x of 1,234,565 is 1,481,478 exactly.
+    assert_eq!(slow_children(&[1_234_565, 1_481_478]), Vec::<usize>::new());
+    assert_eq!(slow_children(&[1_234_565, 1_481_479]), vec![1]);
+}
+
+#[test]
+fn the_fastest_child_is_never_slow_and_never_replaced() {
+    // Every list of up to four bests drawn from a spread of values: the
+    // smallest best is never flagged, so it is never re-run, and the
+    // statistic always has a child.
+    let values = [1000_u64, 1150, 1200, 1201, 1300, 2000];
+    let mut lists: Vec<Vec<u64>> = vec![Vec::new()];
+    for _ in 0..4 {
+        let mut next = Vec::new();
+        for l in &lists {
+            for &v in &values {
+                let mut m = l.clone();
+                m.push(v);
+                next.push(m);
+            }
+        }
+        lists.extend(next);
+    }
+    for bests in lists.iter().filter(|l| !l.is_empty()) {
+        let fastest = *bests.iter().min().expect("a child");
+        let slow = slow_children(bests);
+        assert!(slow.iter().all(|&i| bests[i] > fastest), "{bests:?}");
+        assert!(
+            replacements(&slow).iter().all(|&i| bests[i] != fastest),
+            "{bests:?}"
+        );
+        let s = row_stat(bests).expect("a child");
+        assert_eq!(s.min_ns, fastest, "{bests:?}");
+    }
+}
+
+#[test]
+fn every_child_slow_but_one_leaves_the_fastest_as_the_statistic() {
+    // Five children, four slow: two replacements, the first two found.
+    let bests = [1300, 1000, 1250, 1400, 1201];
+    let slow = slow_children(&bests);
+    assert_eq!(slow, vec![0, 2, 3, 4]);
+    assert_eq!(replacements(&slow), &[0, 2]);
+    // Both replacements slow again: the row keeps one child, the fastest.
+    let all = [1300, 1000, 1250, 1400, 1201, 1260, 1210];
+    let s = row_stat(&all).expect("children");
+    assert_eq!((s.median_ns, s.min_ns, s.max_ns), (1000, 1000, 1000));
+    assert_eq!(s.slow, vec![0, 2, 3, 4, 5, 6]);
+    // One replacement fast: the median of two is index 1, the larger.
+    let all = [1300, 1000, 1250, 1400, 1201, 1010, 1260];
+    let s = row_stat(&all).expect("children");
+    assert_eq!((s.median_ns, s.min_ns, s.max_ns), (1010, 1000, 1010));
+    // A single-value range touching the other side's single value is not
+    // disjoint; one nanosecond apart it is.
+    assert!(!disjoint((1000, 1000), (1000, 1000)));
+    assert!(disjoint((1000, 1000), (1001, 1001)));
+    assert!(disjoint((1001, 1001), (1000, 1000)));
+}
+
+#[test]
+fn one_round_against_runs_the_against_binary_first() {
+    assert_eq!(
+        round_plan(&[2, 1], 1, true),
+        vec![
+            load(0),
+            ch(1, 0, 'a'),
+            ch(1, 0, 's'),
+            ch(1, 1, 'a'),
+            ch(1, 1, 's'),
+            load(1),
+            ch(1, 2, 'a'),
+            ch(1, 2, 's'),
+        ]
+    );
+    // It is rounds mode: the report gains the rounds fields.
+    let o = match parse_args(&args(&["--against", "p", "--rounds", "1"])) {
+        Ok(Command::Run(o)) => o,
+        other => panic!("a run, got {other:?}"),
+    };
+    assert!(o.rounds_mode());
+    // The ratio is self over against: a faster self is below 1.
+    let v = versus_row("B", "e", &[870], &[1000]).expect("rows");
+    assert!((v.ratio - 0.87).abs() < 1e-12);
+    assert!(v.disjoint);
+}
+
+#[test]
+fn a_row_with_children_of_one_binary_only() {
+    // No `self` child (it failed): the first `against` child is the
+    // reference, and no versus row is written.
+    let (a, b) = (0xaaaa, 0xbbbb);
+    let children = [
+        (tag(Binary::Against, 1, false), a),
+        (tag(Binary::Against, 2, false), b),
+    ];
+    let m = child_digest_mismatches("B", "e", &children);
+    assert_eq!(m.len(), 1);
+    assert_eq!((m[0].expected, m[0].got), (a, b));
+    assert_eq!(versus_row("B", "e", &[], &[1000, 1010]), None);
+    assert_eq!(versus_row("B", "e", &[1000, 1010], &[]), None);
+}
+
+#[test]
+fn a_children_count_that_disagrees_with_the_list_is_refused() {
+    let results = todays_results();
+    let first = &results.records[0];
+    let report = Report {
+        rounds: Some(RoundsData {
+            rounds: 3,
+            against: None,
+            children: vec![RowChildren {
+                body: first.body.clone(),
+                entry: first.entry.clone(),
+                child_best_ns: vec![4_100, 4_000, 4_050],
+                slow_children: vec![],
+            }],
+            versus: vec![],
+        }),
+        results,
+    };
+    let text = write_report(&report);
+    assert_eq!(parse_report(&text), Ok(report.clone()));
+    let bad = text.replacen("children = 3", "children = 2", 1);
+    assert_ne!(bad, text);
+    let e = parse_report(&bad).expect_err("a count that is not the list's length");
+    assert!(e.contains("`children`"), "{e}");
+}
+
+#[test]
+fn both_binaries_start_from_paths_of_the_same_length() {
+    // The bias this removes follows the start path's length, so the two link
+    // paths must have equal lengths wherever the directory is, and differ.
+    for dir in [
+        "/tmp",
+        "/Users/someone/irradiance/target/release/examples/perf-bench-rounds",
+        "relative/dir",
+        "",
+    ] {
+        let (this, that) = spawn_links(std::path::Path::new(dir));
+        assert_ne!(this, that, "{dir}");
+        assert_eq!(
+            this.as_os_str().len(),
+            that.as_os_str().len(),
+            "{dir}: {} and {}",
+            this.display(),
+            that.display()
+        );
+        assert_eq!(this.parent(), that.parent(), "{dir}");
+    }
+}
