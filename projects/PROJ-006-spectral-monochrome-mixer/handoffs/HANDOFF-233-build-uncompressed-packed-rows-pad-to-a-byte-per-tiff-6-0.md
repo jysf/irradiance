@@ -18,7 +18,7 @@ handoff:
   from_role: architect
   to_role: implementer             # implementer | verifier
   created_at: 2026-12-02
-  status: pending                  # pending | accepted | completed | rejected
+  status: completed                # pending | accepted | completed | rejected
 
 task:
   spec_id: SPEC-116
@@ -46,18 +46,18 @@ repo:
 # write why in `notes` — then set `cost.metering_source: none` in
 # .repo-context.yaml so the gate stops asking. Do not invent a number.
 handback:
-  status: null                     # completed | blocked | rejected
-  agent: null                      # the model that ACTUALLY ran (message.model) —
+  status: completed                # completed | blocked | rejected
+  agent: claude-opus-5-5                      # the model that ACTUALLY ran (message.model) —
                                    #   to_agent above is a prediction from tier_map
   verdict: null                    # verify handoffs: approved | punch-list | rejected
-  basis: null                      # transcript | agent-result | slash-cost | api-usage | estimate
-  tokens_total: null               # REAL combined count — what cost-audit reads
-  estimated_usd: null              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
-  duration_minutes: null
-  branch: null
-  pr: null
-  completed_at: null               # YYYY-MM-DD
-  notes: null                      # if unusual; double-quote it — an unquoted " #" starts a YAML comment
+  basis: transcript                # transcript | agent-result | slash-cost | api-usage | estimate
+  tokens_total: 12856691         # REAL combined count — what cost-audit reads
+  estimated_usd: 9.58             # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
+  duration_minutes: 35
+  branch: fix/spec-116-packed-row-padding
+  pr: https://github.com/jysf/irradiance/pull/433
+  completed_at: 2026-12-02         # YYYY-MM-DD
+  notes: "A FLOOR measured just before the handback commit over transcript f550f09d-226f-4872-8694-669d47e8ed5f.jsonl (68 unique message.ids, all claude-opus-5-5, no subagents): input 136 + cache-creation 197,059 (all 1-hour) + cache-read 12,607,491 + output 52,005, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The push, CI wait and report come after; the ship re-sums the whole transcript. Maintainer answered Q1 to Q4 YES. One unlisted assertion moved (plane_unpack layer0 140 to 144, the padded size Q1 requires)."                      # if unusual; double-quote it — an unquoted " #" starts a YAML comment
   synced_at: null                  # stamped by `just handback-sync` — do not edit
 ---
 
@@ -207,38 +207,82 @@ this — it transcribes it. The reflection questions are part of completion.*
 
 ### Execution notes
 
-- **Branch / PR:** [link]
-- **Completed at:** YYYY-MM-DD
-- **All acceptance criteria met?** yes/no (if no, explain)
-- **For `verify`:** the verdict — ✅ APPROVED (at commit SHA) / ⚠ PUNCH LIST / ❌ REJECTED
+- **Branch / PR:** `fix/spec-116-packed-row-padding`, https://github.com/jysf/irradiance/pull/433
+- **Completed at:** 2026-12-02
+- **All acceptance criteria met?** yes. The maintainer answered Q1 to Q4 YES, each the
+  design's recommendation, and the spec and timeline record the answers.
+  - **Red on `main`** (4cddccf), exactly as the spec's "On `main`" column predicted:
+    - silent case: P index 5 gave 4095 against 16383;
+    - size case: Q gave `{144, 160}`;
+    - partial final strip: R gave `{72, 80}`;
+    - continuous: continuous Q decoded `Ok(12)`;
+    - padded size: continuous Q decoded `Ok`, so there was no error to inspect.
+  - **Green after the fix.** All six sites S1 to S6, the docs D1 to D6, the packers T1 to
+    T4 and F1, and the renamed seed. `cargo run --example fuzz-seeds` changed exactly that
+    one seed.
+  - **Mutants.** All nine are red. Each was run in a scratch copy of the tree, and the
+    copy was diffed back to the branch afterwards:
+    - M1: Q, R and continuous Q are accepted;
+    - M2: P is refused `{128, 144}`;
+    - M3: R strip 2 gives `{80, 40}`;
+    - M4 (S3 reverted and the whole-strip arm restored): P, Q, R and continuous P decode
+      wrong;
+    - M5: `Truncated { at: 8 }`;
+    - M6: P index 5 is wrong at band MAX;
+    - M7: `{144, 144}`;
+    - M8: U gives `{180, 144}`;
+    - M9: `packed_strips_round_trip_on_every_residue` gives `PackedSizeMismatch {32, 24}`.
+    - None is equivalent.
+  - **`just test` with the corpus:** 1,159 passed, 0 failed and 1 ignored (the existing
+    SB-1). The corpus is 17/17 with no tier-B skip; the SDK cross-checks skip because
+    their environment variables are unset, as before. The seven uncompressed files'
+    `unpack_into` digests equal `spec-116-design-corpus-digests.txt`.
+  - **Gates:** `lint-ci`, `fmt-check`, `doc-check`, `lint-no-allow`, `wasm-check`,
+    `validate`, `cost-audit` and `decisions-audit` pass, and `decisions-index` is
+    unchanged.
+  - **Fuzz:** the `plane` target ran 12,307,496 times in 621 s with zero crashes.
+- **For `verify`:** n/a (build).
 
 ### Cost self-report
 
-Mirror what you put in the `handback:` front-matter, and say where the number
-came from. **This is the number that lands in the spec** — the orchestrator
-transcribes it via `just handback-sync`, it does not estimate it.
-
-- **Tokens (total):** <real number, or null + why>
-- **Estimated USD:** <number, or null>
-- **Duration (minutes):** <estimate>
-- **Source of the number:** `/cost` | API `usage` | harness report | none available
+- **Tokens (total):** 12,856,691 (a floor, measured before the handback commit)
+- **Estimated USD:** 9.58
+- **Duration (minutes):** 35
+- **Source of the number:** the session transcript, deduplicated by `message.id` per
+  `docs/cost-tracking.md` (no subagents).
 
 ### Drift and new artifacts
 
-- **New decisions emitted:**
-  - `DEC-NNN` — <title> (if any)
+- **New decisions emitted:** none. DEC-097 stays `proposed`, and ship accepts it.
 - **Deviations from spec:**
-  - [list]
+  - One assertion not on the pre-listed eight moved:
+    - `tests/plane_unpack.rs` `layer0_arithmetic_is_enforced` pinned
+      `PackedSizeMismatch { expected_bits: 140, strip_bits: 112 }` for a 14-bit 5 × 2
+      strip.
+    - Under Q1's padded size it is 144 (2 rows × 9 bytes × 8).
+    - The design's prototype kept the unpadded field, so its suite run could not see
+      this test. The test's intent, a wrong `StripByteCounts` being refused, is
+      unchanged.
+  - The private `Plan::Strips` field `whole_byte_rows` is renamed `banded`, because it
+    is no longer about whole bytes. This is S3's "serves Compression 7 only".
+  - The fixture `const` arrays carry `#[rustfmt::skip]`, as `src/tone_table.rs`'s table
+    does, so that each row's bytes stay on one line beside their samples.
 - **Follow-up work identified:**
-  - [any new specs that should be added to the stage's backlog]
+  - none new. Lifting the tile-row and test-writer refusals stays a follow-up, as Q4
+    says.
 
 ### Reflection (3 questions, short answers)
 
 1. **What was unclear in the spec or handoff that slowed you down?**
-   — <answer>
+   — Very little. The handoff's watch-out said the error field moves, but the "measured,
+   not guessed" moved-assertion list came from a prototype that did not move it. As a
+   result, one extra assertion surfaced at run time.
 
 2. **Was there a constraint or decision that should have been listed but wasn't?**
-   — <answer>
+   — No. The `#[rustfmt::skip]` precedent for byte tables could be mentioned in
+   `guidance/toolchain-brief.md`, because `cargo fmt` scrambles per-row comments in
+   `const` byte arrays.
 
 3. **If you did this task again, what would you do differently?**
-   — <answer>
+   — I would grep the tests for every literal `expected_bits:` pin before running the
+   suite. That would turn the unlisted move into a listed one up front.
