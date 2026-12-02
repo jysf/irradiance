@@ -127,7 +127,7 @@ into the parsed sensor in memory: four committed hashes. Each output equals the
 65535), and the warped pair differs from the unwarped pair. The fixture has no
 `ActiveArea`, `DefaultCrop` or Orientation, so the unwarped pair is the mixed plane
 itself and its two hashes are the mixer's plane hashes above (asserted). Both tests
-assert `MONO_MIX_VERSION == "1"` and `DEVELOP_VERSION == "8"`.
+assert `MONO_MIX_VERSION == "1"` and `DEVELOP_VERSION == "9"` (`DEC-096` bumped it from `"8"`; no hash moved).
 
 The extended `colour_determinism_red_proof` shows the one-bit sample flip moves all
 four, and a change of `2^-26` in the warp's `kr0` moves the warped two and not the

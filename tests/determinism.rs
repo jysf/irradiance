@@ -906,7 +906,11 @@ const DEVELOPED_COMMITTED: [u64; 4] = [
 fn developed_mix_hashes_match_committed() {
     // Recorded at these versions.
     assert_eq!(MONO_MIX_VERSION, "1");
-    assert_eq!(irradiance::DEVELOP_VERSION, "8");
+    assert_eq!(
+        irradiance::DEVELOP_VERSION,
+        "9",
+        "DEC-096 bumps DEVELOP_VERSION to 9; no hash below moves"
+    );
     let d = colour_description(colour_samples());
     let (sensor, plane) = colour_sensor(&d);
     let w = warped(&sensor, DEVELOPED_WARP_KR);

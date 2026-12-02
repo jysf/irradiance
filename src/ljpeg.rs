@@ -470,6 +470,8 @@ impl HuffTable {
 /// [`Error::LjpegUnsupportedSampling`] (a component `Hi/Vi` other than `0x11`),
 /// [`Error::LjpegUnsupportedPredictor`] (`Ss` outside `1..=7`),
 /// [`Error::LjpegInvalidPointTransform`] (`Pt >= P`),
+/// [`Error::LjpegRestartIntervalNotWholeRows`] (a nonzero `Ri` that is not a
+/// whole multiple of `samples_per_line`, the MCUs per row; `DEC-096`),
 /// [`Error::LjpegInvalidHuffmanTable`] (a malformed DHT, including a table
 /// class `Tc != 0` or a destination `Th > 3`),
 /// [`Error::LjpegUnexpectedMarker`] (a marker where none belongs), and
@@ -513,6 +515,21 @@ pub(crate) fn parse_headers(data: &[u8]) -> Result<(Frame, Vec<HuffTable>, usize
                     return Err(Error::LjpegInvalidPointTransform {
                         point_transform,
                         precision,
+                    });
+                }
+                // T.81 H.1.1 (applied to decoders by H.2.1; Table B.7 gives
+                // `n × MCUR`): a lossless restart interval is a whole multiple
+                // of the MCUs in one MCU-row. With `H = V = 1` enforced, that
+                // is `samples_per_line` for one and two components. An
+                // interval that starts mid-row has no defined prediction, so it
+                // is refused here, before any sample is written (`SPEC-115`,
+                // `DEC-096`). `checked_rem` keeps a zero width from panicking.
+                if restart_interval != 0
+                    && restart_interval.checked_rem(samples_per_line) != Some(0)
+                {
+                    return Err(Error::LjpegRestartIntervalNotWholeRows {
+                        restart_interval,
+                        mcus_per_row: samples_per_line,
                     });
                 }
                 // The scan's component count `Ns` must equal the frame's `Nf`.
@@ -1455,8 +1472,11 @@ fn check_dense_length(width: usize, height: usize, out_len: usize) -> Result<(),
 ///
 /// - the first sample of the scan **and** the first sample of each restart
 ///   interval use the initial prediction `2^(P−Pt−1)`;
-/// - the rest of the first line (`r == 0`) uses `Ra` (the left neighbour);
-/// - the first column of each later line (`c == 0`) uses `Rb` (the sample
+/// - the rest of the first row of the scan or of a restart interval uses `Ra`
+///   (the left neighbour; T.81 H.1.2.1, `SPEC-115`). [`parse_headers`] accepts
+///   only whole-row intervals (`DEC-096`), so that row is the one whose samples
+///   are the interval's first `samples_per_line`;
+/// - the first column of each other line (`c == 0`) uses `Rb` (the sample
 ///   above);
 /// - every other sample uses the selected predictor ([`predict`]).
 ///
@@ -1523,8 +1543,10 @@ pub(crate) fn reconstruct_window(
     // Samples decoded in the current restart interval (resets to 0 at the scan
     // start and after each restart). `== 0` is exactly the set of samples that
     // take the initial prediction: the first sample of the scan, and the first
-    // sample after each restart. Discarded samples count too: the interval is
-    // a property of the scan, not of the window.
+    // sample after each restart. `< width` is the first row of the scan or of
+    // an interval, because `parse_headers` accepts only whole-row intervals
+    // (`DEC-096`); with no restarts it is row 0. Discarded samples count too:
+    // the interval is a property of the scan, not of the window.
     let mut count_in_interval: usize = 0;
 
     for r in 0..win.visible_height {
@@ -1546,8 +1568,9 @@ pub(crate) fn reconstruct_window(
                 let idx = base.wrapping_add(c);
                 let px: i32 = if count_in_interval == 0 {
                     initial
-                } else if r == 0 {
-                    // Rest of the first line: Ra (left).
+                } else if count_in_interval < width {
+                    // Rest of the first row of the scan or of a restart
+                    // interval: Ra (left), T.81 H.1.2.1 (`SPEC-115`).
                     neighbour(out, idx, 1)
                 } else if c == 0 {
                     // First column of a later line: Rb (above).
@@ -1602,21 +1625,22 @@ struct CompPredict {
 ///
 /// - the first sample of the scan (and of each restart interval, when
 ///   `is_interval_start`) uses the initial prediction `2^(P−Pt−1)`;
-/// - the rest of the first line (`row == 0`) uses `Ra` (same-component left);
-/// - the first column of a later line (`col == 0`) uses `Rb` (same-component
-///   above);
+/// - the rest of the first row of the scan or of a restart interval
+///   (`first_line`) uses `Ra` (same-component left; T.81 H.1.2.1, `SPEC-115`);
+/// - the first column of each other line (`col == 0`) uses `Rb`
+///   (same-component above);
 /// - every other sample uses the selected predictor ([`predict`]).
 fn predict_component(
     out: &[u16],
     cfg: CompPredict,
     slot: usize,
     is_interval_start: bool,
-    row: usize,
+    first_line: bool,
     col: usize,
 ) -> i32 {
     if is_interval_start {
         cfg.initial
-    } else if row == 0 {
+    } else if first_line {
         // Ra: same-component left neighbour, two output columns back.
         neighbour(out, slot, 2)
     } else if col == 0 {
@@ -1730,7 +1754,9 @@ pub(crate) fn reconstruct_two_component_window(
 
     // `count_in_interval` counts MCUs in the current restart interval; `== 0`
     // marks the MCU whose two components both take the initial prediction (the
-    // scan start and each sample after a restart).
+    // scan start and each sample after a restart), and `< width` (X MCUs, one
+    // MCU-row) marks the first row of the scan or of an interval, since
+    // `parse_headers` accepts only whole-row intervals (`DEC-096`).
     let mut count_in_interval: usize = 0;
 
     for y in 0..win.visible_height {
@@ -1744,6 +1770,7 @@ pub(crate) fn reconstruct_two_component_window(
                 count_in_interval = 0;
             }
             let is_interval_start = count_in_interval == 0;
+            let first_line = count_in_interval < width;
             // Plane columns of this MCU's two components.
             let col0 = x.wrapping_mul(2);
             let col1 = col0.wrapping_add(1);
@@ -1754,7 +1781,7 @@ pub(crate) fn reconstruct_two_component_window(
             let diff0 = reader.decode_difference(table0)?;
             if win.is_visible(col0) {
                 let idx0 = base.wrapping_add(col0);
-                let px0 = predict_component(out, cfg, idx0, is_interval_start, y, x);
+                let px0 = predict_component(out, cfg, idx0, is_interval_start, first_line, x);
                 let sample0 = px0.wrapping_add(diff0) & 0xFFFF;
                 if let Some(slot) = out.get_mut(idx0) {
                     *slot = u16::try_from(sample0).unwrap_or(0);
@@ -1764,7 +1791,7 @@ pub(crate) fn reconstruct_two_component_window(
             let diff1 = reader.decode_difference(table1)?;
             if win.is_visible(col1) {
                 let idx1 = base.wrapping_add(col1);
-                let px1 = predict_component(out, cfg, idx1, is_interval_start, y, x);
+                let px1 = predict_component(out, cfg, idx1, is_interval_start, first_line, x);
                 let sample1 = px1.wrapping_add(diff1) & 0xFFFF;
                 if let Some(slot) = out.get_mut(idx1) {
                     *slot = u16::try_from(sample1).unwrap_or(0);
@@ -2021,7 +2048,7 @@ mod tests {
         let (bits, huffval) = minimal_table_bytes();
         let mut data = vec![0xFF, MARKER_SOI];
         data.extend(sof3_segment(16, 768, 1024));
-        data.extend(dri_segment(8)); // restart interval
+        data.extend(dri_segment(2048)); // restart interval: two whole rows (DEC-096)
         data.extend(dht_segment(0, &bits, &huffval));
         data.extend(sos_segment(2, 3, 0)); // predictor 2, Pt 3
         let entropy_offset = data.len();
@@ -2033,7 +2060,7 @@ mod tests {
         assert_eq!(frame.samples_per_line, 1024);
         assert_eq!(frame.predictor, 2);
         assert_eq!(frame.point_transform, 3);
-        assert_eq!(frame.restart_interval, 8);
+        assert_eq!(frame.restart_interval, 2048);
         assert_eq!(offset, entropy_offset);
     }
 
@@ -2401,13 +2428,12 @@ mod tests {
         w.bytes
     }
 
-    /// The in-harness LJ92 encoder — the round-trip oracle. Given the final
-    /// `u16` samples (row-major, `cols * rows`) it produces a complete
-    /// single-component SOF-3 stream that `decode_into` reconstructs
-    /// bit-for-bit. Prediction mirrors `reconstruct` exactly (it shares the
-    /// production `predict`), computing each difference in the point-transformed
-    /// domain; the differences are the inverse of the decoder's.
-    pub(crate) fn encode_lj92(
+    /// The ordered difference list of a single-component SOF-3 scan of the
+    /// final `u16` samples (row-major, `cols * rows`): each sample minus its
+    /// T.81 H.1.2.1 prediction, in the point-transformed domain, reduced to the
+    /// signed `-32768..=32767` range (`SPEC-115` splits it out of
+    /// [`encode_lj92`] so `lj92_differences_match_t81_by_hand` can pin it).
+    fn lj92_differences(
         samples: &[u16],
         cols: usize,
         rows: usize,
@@ -2415,8 +2441,12 @@ mod tests {
         predictor: u8,
         point_transform: u8,
         restart_interval: usize,
-    ) -> Vec<u8> {
+    ) -> Vec<i32> {
         assert_eq!(samples.len(), cols * rows, "samples must be cols*rows");
+        assert!(
+            restart_interval == 0 || restart_interval % cols == 0,
+            "T.81 H.1.1: a restart interval is whole rows (DEC-096)"
+        );
         let pt = point_transform;
         // Pre-shift reconstructed values (the point-transformed domain).
         let v: Vec<i32> = samples.iter().map(|&s| i32::from(s >> pt)).collect();
@@ -2431,14 +2461,16 @@ mod tests {
         let mut diffs: Vec<i32> = Vec::with_capacity(samples.len());
         let mut idx = 0usize;
         let mut count = 0usize;
-        for r in 0..rows {
+        for _row in 0..rows {
             for c in 0..cols {
                 if restart_interval > 0 && count == restart_interval {
                     count = 0;
                 }
+                // T.81 H.1.2.1: the first row of the scan or of a restart
+                // interval predicts from the left.
                 let px = if count == 0 {
                     initial
-                } else if r == 0 {
+                } else if count < cols {
                     v[idx - 1]
                 } else if c == 0 {
                     v[idx - cols]
@@ -2452,7 +2484,33 @@ mod tests {
                 count += 1;
             }
         }
+        diffs
+    }
 
+    /// The in-harness LJ92 encoder — the round-trip oracle. Given the final
+    /// `u16` samples (row-major, `cols * rows`) it produces a complete
+    /// single-component SOF-3 stream that `decode_into` reconstructs
+    /// bit-for-bit. Its differences are [`lj92_differences`]: prediction
+    /// mirrors `reconstruct` (it shares the production `predict`), computed in
+    /// the point-transformed domain.
+    pub(crate) fn encode_lj92(
+        samples: &[u16],
+        cols: usize,
+        rows: usize,
+        precision: u8,
+        predictor: u8,
+        point_transform: u8,
+        restart_interval: usize,
+    ) -> Vec<u8> {
+        let diffs = lj92_differences(
+            samples,
+            cols,
+            rows,
+            precision,
+            predictor,
+            point_transform,
+            restart_interval,
+        );
         let entropy = encode_scan(&diffs, restart_interval);
         let (bits, huffval) = flat_table_bytes();
         let mut data = vec![0xFF, MARKER_SOI];
@@ -2527,11 +2585,54 @@ mod tests {
         point_transform: u8,
         restart_interval: usize,
     ) -> Vec<u8> {
+        let diffs = lj92_two_component_differences(
+            samples,
+            x_per_comp,
+            rows,
+            precision,
+            predictor,
+            point_transform,
+            restart_interval,
+        );
+        // Restart interval is per-MCU; each MCU is two diffs, so an RSTm every
+        // `restart_interval` MCUs is every `restart_interval*2` diffs.
+        let entropy = encode_scan(&diffs, restart_interval * 2);
+        let (bits, huffval) = flat_table_bytes();
+        let mut data = vec![0xFF, MARKER_SOI];
+        data.extend(sof3_segment_nf2(precision, rows as u16, x_per_comp as u16));
+        if restart_interval > 0 {
+            data.extend(dri_segment(restart_interval as u16));
+        }
+        data.extend(dht_segment(0, &bits, &huffval));
+        data.extend(sos_segment_nf2(predictor, point_transform, 0, 0));
+        data.extend(entropy);
+        data.extend_from_slice(&[0xFF, MARKER_EOI]);
+        data
+    }
+
+    /// The MCU-ordered difference list of a two-component column-interleave
+    /// scan (component 0's difference, then component 1's, per MCU) of the
+    /// final `2·x_per_comp`-wide plane: each component's sample minus its own
+    /// T.81 H.1.2.1 prediction, in the point-transformed domain (`SPEC-115`
+    /// splits it out of [`encode_lj92_two_component`]).
+    fn lj92_two_component_differences(
+        samples: &[u16],
+        x_per_comp: usize,
+        rows: usize,
+        precision: u8,
+        predictor: u8,
+        point_transform: u8,
+        restart_interval: usize,
+    ) -> Vec<i32> {
         let plane_width = x_per_comp * 2;
         assert_eq!(
             samples.len(),
             plane_width * rows,
             "samples must be 2*x_per_comp*rows"
+        );
+        assert!(
+            restart_interval == 0 || restart_interval % x_per_comp == 0,
+            "T.81 H.1.1: a restart interval is whole MCU-rows (DEC-096)"
         );
         let pt = point_transform;
         // Pre-shift reconstructed values (the point-transformed domain).
@@ -2555,7 +2656,7 @@ mod tests {
         let mut diffs: Vec<i32> = Vec::with_capacity(samples.len());
         let mut idx = 0usize; // comp0 slot of the current MCU
         let mut count = 0usize; // MCUs since the scan start / last restart
-        for y in 0..rows {
+        for _row in 0..rows {
             for xcol in 0..x_per_comp {
                 if restart_interval > 0 && count == restart_interval {
                     count = 0;
@@ -2563,9 +2664,10 @@ mod tests {
                 let is_interval_start = count == 0;
                 for k in 0..2 {
                     let slot = idx + k;
+                    // The first row of the scan or of an interval: Ra.
                     let px = if is_interval_start {
                         initial
-                    } else if y == 0 {
+                    } else if count < x_per_comp {
                         nb(slot, 2)
                     } else if xcol == 0 {
                         nb(slot, plane_width)
@@ -2585,21 +2687,7 @@ mod tests {
                 count += 1;
             }
         }
-
-        // Restart interval is per-MCU; each MCU is two diffs, so an RSTm every
-        // `restart_interval` MCUs is every `restart_interval*2` diffs.
-        let entropy = encode_scan(&diffs, restart_interval * 2);
-        let (bits, huffval) = flat_table_bytes();
-        let mut data = vec![0xFF, MARKER_SOI];
-        data.extend(sof3_segment_nf2(precision, rows as u16, x_per_comp as u16));
-        if restart_interval > 0 {
-            data.extend(dri_segment(restart_interval as u16));
-        }
-        data.extend(dht_segment(0, &bits, &huffval));
-        data.extend(sos_segment_nf2(predictor, point_transform, 0, 0));
-        data.extend(entropy);
-        data.extend_from_slice(&[0xFF, MARKER_EOI]);
-        data
+        diffs
     }
 
     /// An INDEPENDENT re-implementation of the lossless predictor set (using the
@@ -2647,16 +2735,17 @@ mod tests {
         let sel = frame.predictor;
         let mut idx = 0usize;
         let mut count = 0usize;
-        for r in 0..height {
+        for _row in 0..height {
             for c in 0..width {
                 if ri > 0 && count == ri {
                     reader.restart().unwrap();
                     count = 0;
                 }
                 let diff = reader.decode_difference(table).unwrap();
+                // The first row of the scan or of an interval: Ra.
                 let px = if count == 0 {
                     initial
-                } else if r == 0 {
+                } else if count < width {
                     out[idx - 1] as i32
                 } else if c == 0 {
                     out[idx - width] as i32
@@ -2863,13 +2952,15 @@ mod tests {
     #[test]
     fn round_trip_is_bit_identical_across_predictors_precisions_and_pt() {
         // The analytic encode→decode oracle over the full matrix: predictors
-        // 1..=7 × precision {8,12,16} × Pt {0,2} × restart {off, 7}.
+        // 1..=7 × precision {8,12,16} × Pt {0,2} × restart {off, 1, 2 and 3
+        // rows}. Restarts are whole rows (DEC-096); 15 on 5 x 4 leaves a
+        // short final interval (T.81 E.2.4 NOTE).
         let width = 5usize;
         let height = 4usize;
         for &precision in &[8u8, 12, 16] {
             for &pt in &[0u8, 2] {
                 for predictor in 1u8..=7 {
-                    for &ri in &[0usize, 7] {
+                    for &ri in &[0usize, 5, 10, 15] {
                         let shift_bits = precision - pt; // P - Pt (6..=16)
                         let modulo: u32 = 1u32 << shift_bits; // 2^(P-Pt)
                         let mut state = 0x1357u32
@@ -3047,6 +3138,7 @@ mod tests {
         });
 
         let mut count = 0usize;
+        let mut refused_seen = false;
         for entry in entries {
             let path = entry.unwrap().path();
             let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
@@ -3056,9 +3148,31 @@ mod tests {
             let bytes = std::fs::read(&path).unwrap();
             // The guarantee is "returns, never panics" — a panic here fails the
             // test. Valid seeds decode to `Ok`, hostile ones to a typed `Error`.
-            let _ = decode_seed_bounded(&bytes);
+            let result = decode_seed_bounded(&bytes);
+            // SPEC-115: every `valid-*` seed decodes, and the mid-row restart
+            // seed is refused with its own variant (DEC-096).
+            if name.starts_with("valid-") {
+                assert!(result.is_ok(), "{name}: {result:?}");
+            }
+            if name.starts_with("restart-not-whole-rows") {
+                refused_seen = true;
+                assert!(
+                    matches!(
+                        result,
+                        Err(Error::LjpegRestartIntervalNotWholeRows {
+                            restart_interval: 6,
+                            mcus_per_row: 4,
+                        })
+                    ),
+                    "{name}: {result:?}"
+                );
+            }
             count += 1;
         }
+        assert!(
+            refused_seen,
+            "restart-not-whole-rows is missing — run `cargo run --example fuzz-seeds`"
+        );
 
         assert!(
             count > 0,
@@ -3205,41 +3319,44 @@ mod tests {
                 None => 0,
             }
         };
-        let px_of = |out: &[u16], slot: usize, is_start: bool, y: usize, xcol: usize| -> i32 {
-            if is_start {
-                initial
-            } else if y == 0 {
-                nb(out, slot, 2)
-            } else if xcol == 0 {
-                nb(out, slot, plane_width)
-            } else {
-                predict_fn(
-                    sel,
-                    nb(out, slot, 2),
-                    nb(out, slot, plane_width),
-                    nb(out, slot, plane_width + 2),
-                )
-            }
-        };
+        // `first_line`: the first row of the scan or of an interval (Ra).
+        let px_of =
+            |out: &[u16], slot: usize, is_start: bool, first_line: bool, xcol: usize| -> i32 {
+                if is_start {
+                    initial
+                } else if first_line {
+                    nb(out, slot, 2)
+                } else if xcol == 0 {
+                    nb(out, slot, plane_width)
+                } else {
+                    predict_fn(
+                        sel,
+                        nb(out, slot, 2),
+                        nb(out, slot, plane_width),
+                        nb(out, slot, plane_width + 2),
+                    )
+                }
+            };
 
         let mut idx = 0usize;
         let mut count = 0usize;
-        for y in 0..height {
+        for _row in 0..height {
             for xcol in 0..x {
                 if ri > 0 && count == ri {
                     reader.restart().unwrap();
                     count = 0;
                 }
                 let is_start = count == 0;
+                let first_line = count < x;
                 // Scan order is always comp0 then comp1; only the WRITE phase
                 // and the neighbour reads swap.
                 let d0 = reader.decode_difference(table0).unwrap();
                 let d1 = reader.decode_difference(table1).unwrap();
                 let pos0 = idx + usize::from(swap_components);
                 let pos1 = idx + usize::from(!swap_components);
-                let px0 = px_of(out, pos0, is_start, y, xcol);
+                let px0 = px_of(out, pos0, is_start, first_line, xcol);
                 out[pos0] = ((px0 + d0) & 0xFFFF) as u16;
-                let px1 = px_of(out, pos1, is_start, y, xcol);
+                let px1 = px_of(out, pos1, is_start, first_line, xcol);
                 out[pos1] = ((px1 + d1) & 0xFFFF) as u16;
                 idx += 2;
                 count += 1;
@@ -3841,25 +3958,55 @@ mod tests {
         // External review §2.3 (restart must reset BOTH components) is already
         // implemented by `reconstruct_two_component` (SPEC-046) and covered by
         // the `ri = x` case of `two_component_interleaved_decodes_bit_exact`.
-        // This pins it at the tightest intervals too -- a restart after EVERY
-        // MCU and after every two -- so a reset of only one component, or a
-        // reset at the wrong MCU, breaks the round-trip.
+        // This pins it at one and two MCU-rows with a predictor where left and
+        // above differ, counting the RSTm markers, so a reset of only one
+        // component, or a reset at the wrong MCU, breaks the round-trip. An
+        // interval inside a row (1, 2 or 3 MCUs on x = 4) is refused
+        // (SPEC-115, DEC-096).
         let x = 4usize;
         let rows = 3usize;
         let samples: Vec<u16> = (0..(2 * x * rows) as u32)
             .map(|i| (i.wrapping_mul(2_654_435_761) >> 18) as u16 % 4096)
             .collect();
-        for &ri in &[1usize, 2, 3] {
-            let stream = encode_lj92_two_component(&samples, x, rows, 12, 1, 0, ri);
-            let rst_count = stream
-                .windows(2)
-                .filter(|w| w[0] == 0xFF && (0xD0..=0xD7).contains(&w[1]))
-                .count();
-            assert!(rst_count > 0, "ri={ri}: the stream must carry RSTm markers");
-            let mut out = vec![0u16; samples.len()];
-            let frame = decode_into(&stream, &mut out).unwrap();
-            assert_eq!(frame.restart_interval as usize, ri);
-            assert_eq!(out, samples, "two-component restart at ri={ri} MCU(s)");
+        for &(ri, rst_want) in &[(4usize, 2usize), (8, 1)] {
+            for predictor in [1u8, 7] {
+                let stream = encode_lj92_two_component(&samples, x, rows, 12, predictor, 0, ri);
+                let rst_count = stream
+                    .windows(2)
+                    .filter(|w| w[0] == 0xFF && (0xD0..=0xD7).contains(&w[1]))
+                    .count();
+                assert_eq!(rst_count, rst_want, "ri={ri}: RSTm markers");
+                let mut out = vec![0u16; samples.len()];
+                let frame = decode_into(&stream, &mut out).unwrap();
+                assert_eq!(frame.restart_interval as usize, ri);
+                assert_eq!(
+                    out, samples,
+                    "two-component restart at ri={ri} MCUs, predictor {predictor}"
+                );
+            }
+        }
+        // The same frame with a DRI inside a row: refused before any write.
+        let stream = encode_lj92_two_component(&samples, x, rows, 12, 1, 0, x);
+        let dri_at = stream
+            .windows(2)
+            .position(|w| w[0] == 0xFF && w[1] == MARKER_DRI)
+            .expect("the stream has a DRI");
+        for ri in [1u8, 2, 3] {
+            let mut patched = stream.clone();
+            patched[dri_at + 5] = ri;
+            let mut out = vec![0xA5A5u16; samples.len()];
+            let got = decode_into(&patched, &mut out);
+            assert!(
+                matches!(
+                    got,
+                    Err(Error::LjpegRestartIntervalNotWholeRows {
+                        restart_interval,
+                        mcus_per_row: 4,
+                    }) if restart_interval == u16::from(ri)
+                ),
+                "ri={ri}: {got:?}"
+            );
+            assert!(out.iter().all(|&s| s == 0xA5A5), "ri={ri}: out written");
         }
     }
 
@@ -3872,7 +4019,8 @@ mod tests {
     // use predictor 1, Pt 0, no restarts) cannot reach.
 
     /// A [`WindowCase`] for every predictor,
-    /// `Pt` in {0, 2}, restart interval in {0, 3}, `Nf` in {1, 2}. A 6 x 5 plane
+    /// `Pt` in {0, 2}, restart interval of 0, one and two rows (`Nf = 1`: 0, 6,
+    /// 12; `Nf = 2`, three MCUs per row: 0, 3, 6; `DEC-096`), `Nf` in {1, 2}. A 6 x 5 plane
     /// (Nf=2: three samples per component per line), 12-bit, with the low `Pt`
     /// bits clear so the round trip is exact.
     /// One window test case: `(stream, plane_width, height, samples, label)`.
@@ -3884,7 +4032,12 @@ mod tests {
         for nf in [1u8, 2] {
             for predictor in 1u8..=7 {
                 for pt in [0u8, 2] {
-                    for restart in [0usize, 3] {
+                    let restarts = if nf == 1 {
+                        [0usize, 6, 12]
+                    } else {
+                        [0usize, 3, 6]
+                    };
+                    for restart in restarts {
                         let mask = !((1u16 << pt) - 1);
                         let samples: Vec<u16> = (0..w * h)
                             .map(|i| {
@@ -4662,9 +4815,10 @@ mod tests {
                 }
                 let diff = reader.decode_difference(table)?;
                 let idx = r * width + c;
+                // The first row of the scan or of an interval: Ra.
                 let px = if count == 0 {
                     initial
-                } else if r == 0 {
+                } else if count < width {
                     neighbour(out, idx, 1)
                 } else if c == 0 {
                     neighbour(out, idx, width)
@@ -4682,8 +4836,8 @@ mod tests {
         Ok(frame)
     }
 
-    /// AC3 (SPEC-070): `encode_lj92` streams over restart intervals 0, 1, 2, 3,
-    /// 5, 7 and 16, precisions 2, 8, 12, 14 and 16, predictors 1–7, point
+    /// AC3 (SPEC-070): `encode_lj92` streams over restart intervals of 0, 1, 2
+    /// and 3 rows (`k × cols`, whole rows per SPEC-115 / `DEC-096`), precisions 2, 8, 12, 14 and 16, predictors 1–7, point
     /// transforms 0–2 and sizes from 1×1 up. The clean stream round-trips to
     /// its samples, and every corrupted copy (corrupted after the headers)
     /// gives the same `Result` and the same `out` contents as the same decode
@@ -4693,7 +4847,7 @@ mod tests {
         let mut rng = Rng(0xDEC0_0065_5EC0_0070);
         let mut counts = std::collections::BTreeMap::<String, usize>::new();
         let mut cases = 0usize;
-        for ri in [0usize, 1, 2, 3, 5, 7, 16] {
+        for k in [0usize, 1, 2, 3] {
             for precision in [2u8, 8, 12, 14, 16] {
                 for predictor in 1u8..=7 {
                     for pt in 0u8..=2 {
@@ -4702,6 +4856,7 @@ mod tests {
                         }
                         let cols = 1 + rng.below(9) as usize;
                         let rows = 1 + rng.below(7) as usize;
+                        let ri = k * cols;
                         let range = 1u64 << (precision - pt);
                         let samples: Vec<u16> = (0..cols * rows)
                             .map(|_| (rng.below(range) as u16) << pt)
@@ -4743,5 +4898,313 @@ mod tests {
                 "outcome class {class} never reached: {counts:?}"
             );
         }
+    }
+
+    // ══ SPEC-115: a restart interval's first row predicts from the left ════
+    //
+    // T.81 H.1.2.1: `Ra` "is used for the first line of samples at the start
+    // of the scan and at the beginning of each restart interval". H.1.1: a
+    // lossless restart interval "shall be an integer multiple of the number of
+    // MCU in an MCU-row" (`DEC-096`). The two fixtures below were encoded BY
+    // HAND from T.81 at SPEC-115's design (their own DHT tables per Annex C,
+    // categories and magnitude bits per F.1.2.1 / Table F.1, 1-bit padding per
+    // F.1.2.3, `RST0` between the intervals). No encoder in this crate built
+    // them, and their expected samples were chosen first, with the differences
+    // worked from them. Adobe `dng_validate` 1.7.1 decoded both to the expected
+    // samples at design (a local cross-check only, never a test). Predictor 1
+    // cannot see the rule (both readings use `Ra`), so both use 2 or 7.
+
+    /// Fixture S: `Nf = 1`, 3 × 4, `P = 8`, predictor 2 (`Rb`), `Ri = 6` (two
+    /// rows). DHT `BITS` 1,1,1,1, `HUFFVAL` 4,5,7,8: codes `0`→4, `10`→5,
+    /// `110`→7, `1110`→8.
+    ///
+    /// - Interval 1 (rows 0–1), differences −28 +10 +10 −10 −15 +10:
+    ///   `10 00011 | 0 1010 | 0 1010 | 0 0101 | 0 0000 | 0 1010`, 32 bits,
+    ///   `86 A5 14 0A`, no pad.
+    /// - Interval 2 (rows 2–3), differences −78 +10 +10 −10 −15 +130:
+    ///   `110 0110001 | 0 1010 | 0 1010 | 0 0101 | 0 0000 | 1110 10000010`,
+    ///   42 bits plus six 1-bits, `CC 54 A2 83 A0 BF`.
+    const SPEC115_S: [u8; 70] = [
+        0xFF, 0xD8, // SOI
+        0xFF, 0xC3, 0x00, 0x0B, 0x08, 0x00, 0x04, 0x00, 0x03, 0x01, 0x01, 0x11, 0x00, // SOF3
+        0xFF, 0xC4, 0x00, 0x17, 0x00, // DHT, Tc/Th 0
+        0x01, 0x01, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, // BITS
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, //
+        0x04, 0x05, 0x07, 0x08, // HUFFVAL
+        0xFF, 0xDD, 0x00, 0x04, 0x00, 0x06, // DRI, Ri = 6
+        0xFF, 0xDA, 0x00, 0x08, 0x01, 0x01, 0x00, 0x02, 0x00, 0x00, // SOS, Ss = 2
+        0x86, 0xA5, 0x14, 0x0A, // interval 1
+        0xFF, 0xD0, // RST0
+        0xCC, 0x54, 0xA2, 0x83, 0xA0, 0xBF, // interval 2
+        0xFF, 0xD9, // EOI
+    ];
+    /// Fixture S's samples, worked first; its differences follow from them.
+    const SPEC115_S_SAMPLES: [u16; 12] = [100, 110, 120, 90, 95, 130, 50, 60, 70, 40, 45, 200];
+    /// Fixture S's differences per T.81, by hand.
+    const SPEC115_S_DIFFS: [i32; 12] = [-28, 10, 10, -10, -15, 10, -78, 10, 10, -10, -15, 130];
+    /// Byte offset of the low byte of fixture S's `Ri` (the DRI segment).
+    const SPEC115_S_RI_AT: usize = 45;
+
+    /// Fixture T: `Nf = 2`, 2 MCUs × 4 rows (a 4 × 4 column-interleaved
+    /// plane), `P = 8`, predictor 7, `Ri = 4` MCUs (two rows). Both components
+    /// use `Td = 0`: `BITS` 1,1,1,1 and an unsorted `HUFFVAL` 4,5,3,7, codes
+    /// `0`→4, `10`→5, `110`→3, `1110`→7.
+    ///
+    /// - Interval 1, differences (comp 0, comp 1 per MCU) −28 +72, +4 −10,
+    ///   +20 −20, +18 −15: `10 00011 | 1110 1001000 | 110 100 | 0 0101 |
+    ///   10 10100 | 10 01011 | 10 10010 | 0 0000`, `87 D2 34 2D 49 74 81`.
+    /// - Interval 2, differences −68 +92, +10 −10, +4 −4, +13 −13:
+    ///   `1110 0111011 | 1110 1011100 | 0 1010 | 0 0101 | 110 100 | 110 011 |
+    ///   0 1101 | 0 0010`, `E7 7D 71 45 D3 36 8B`.
+    const SPEC115_T: [u8; 79] = [
+        0xFF, 0xD8, // SOI
+        0xFF, 0xC3, 0x00, 0x0E, 0x08, 0x00, 0x04, 0x00, 0x02, 0x02, // SOF3, Nf = 2
+        0x01, 0x11, 0x00, 0x02, 0x11, 0x00, //
+        0xFF, 0xC4, 0x00, 0x17, 0x00, // DHT, Tc/Th 0
+        0x01, 0x01, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, // BITS
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, //
+        0x04, 0x05, 0x03, 0x07, // HUFFVAL
+        0xFF, 0xDD, 0x00, 0x04, 0x00, 0x04, // DRI, Ri = 4
+        0xFF, 0xDA, 0x00, 0x0A, 0x02, 0x01, 0x00, 0x02, 0x00, 0x07, 0x00, 0x00, // SOS, Ss = 7
+        0x87, 0xD2, 0x34, 0x2D, 0x49, 0x74, 0x81, // interval 1
+        0xFF, 0xD0, // RST0
+        0xE7, 0x7D, 0x71, 0x45, 0xD3, 0x36, 0x8B, // interval 2
+        0xFF, 0xD9, // EOI
+    ];
+    /// Fixture T's plane, worked first.
+    const SPEC115_T_SAMPLES: [u16; 16] = [
+        100, 200, 104, 190, //
+        120, 180, 130, 170, //
+        60, 220, 70, 210, //
+        64, 216, 80, 200,
+    ];
+    /// Fixture T's differences in MCU order, by hand.
+    const SPEC115_T_DIFFS: [i32; 16] = [
+        -28, 72, 4, -10, 20, -20, 18, -15, //
+        -68, 92, 10, -10, 4, -4, 13, -13,
+    ];
+    /// Byte offset of the low byte of fixture T's `Ri` (the DRI segment).
+    const SPEC115_T_RI_AT: usize = 48;
+
+    /// A 3 × 2 predictor-2 stream with `Ri = 2`, an interval that ends mid-row
+    /// (T.81 forbids it). DHT `BITS` 0,3,1, `HUFFVAL` 1,2,3,4: `00`→1, `01`→2,
+    /// `10`→3, `110`→4. Differences +10 +1 | +2 +3 | +4 +5:
+    /// `110 1010 00 1` + pad (`D4 7F`), `01 10 01 11` (`67`),
+    /// `10 100 10 101` + pad (`A5 7F`). Hand-encoded at design.
+    const SPEC115_MID_ROW: [u8; 67] = [
+        0xFF, 0xD8, // SOI
+        0xFF, 0xC3, 0x00, 0x0B, 0x08, 0x00, 0x02, 0x00, 0x03, 0x01, 0x01, 0x11, 0x00, // SOF3
+        0xFF, 0xC4, 0x00, 0x17, 0x00, // DHT
+        0x00, 0x03, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, // BITS
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, //
+        0x01, 0x02, 0x03, 0x04, // HUFFVAL
+        0xFF, 0xDD, 0x00, 0x04, 0x00, 0x02, // DRI, Ri = 2
+        0xFF, 0xDA, 0x00, 0x08, 0x01, 0x01, 0x00, 0x02, 0x00, 0x00, // SOS, Ss = 2
+        0xD4, 0x7F, 0xFF, 0xD0, 0x67, 0xFF, 0xD1, 0xA5, 0x7F, // intervals, RST0, RST1
+        0xFF, 0xD9, // EOI
+    ];
+
+    /// `want` equal to `got`, naming the first index that differs.
+    fn spec115_assert_samples(got: &[u16], want: &[u16], label: &str) {
+        assert_eq!(got.len(), want.len(), "{label}: length");
+        if let Some(i) = (0..want.len()).find(|&i| got[i] != want[i]) {
+            panic!(
+                "{label}: index {i} is {} but T.81 gives {}; got {got:?}",
+                got[i], want[i]
+            );
+        }
+    }
+
+    /// `data` with its `Ri` low byte at `at` replaced by `ri`.
+    fn spec115_patch_ri(data: &[u8], at: usize, ri: u8) -> Vec<u8> {
+        let mut patched = data.to_vec();
+        assert_eq!(patched[at - 4], MARKER_DRI, "the patch must hit the DRI");
+        patched[at] = ri;
+        patched
+    }
+
+    #[test]
+    fn restart_interval_first_row_predicts_from_the_left_one_component() {
+        let mut out = [0u16; 12];
+        let frame = decode_into(&SPEC115_S, &mut out).unwrap();
+        assert_eq!(frame.restart_interval, 6);
+        assert_eq!(frame.predictor, 2);
+        spec115_assert_samples(&out, &SPEC115_S_SAMPLES, "fixture S, dense");
+    }
+
+    #[test]
+    fn restart_interval_first_row_predicts_from_the_left_two_components() {
+        let mut out = [0u16; 16];
+        let frame = decode_into(&SPEC115_T, &mut out).unwrap();
+        assert_eq!(frame.restart_interval, 4);
+        assert_eq!(frame.components, 2);
+        assert_eq!(frame.predictor, 7);
+        spec115_assert_samples(&out, &SPEC115_T_SAMPLES, "fixture T, dense");
+    }
+
+    #[test]
+    fn restart_interval_first_row_through_a_window() {
+        const SENTINEL: u16 = 0xFFFF;
+        // (stream, frame plane width, plane stride, plane rows, window, samples)
+        let cases: [(&[u8], usize, usize, usize, Window, &[u16], &str); 2] = [
+            (
+                &SPEC115_S,
+                3,
+                5,
+                6,
+                Window {
+                    stride: 5,
+                    x0: 1,
+                    y0: 1,
+                    visible_width: 2,
+                    visible_height: 4,
+                },
+                &SPEC115_S_SAMPLES,
+                "S",
+            ),
+            (
+                // Visible width 3 drops component 1 of MCU 1; visible height 3
+                // never decodes row 3.
+                &SPEC115_T,
+                4,
+                6,
+                5,
+                Window {
+                    stride: 6,
+                    x0: 2,
+                    y0: 1,
+                    visible_width: 3,
+                    visible_height: 3,
+                },
+                &SPEC115_T_SAMPLES,
+                "T",
+            ),
+        ];
+        for (stream, frame_w, stride, rows, win, samples, name) in cases {
+            let mut out = vec![SENTINEL; stride * rows];
+            decode_window_into(stream, &mut out, win).unwrap();
+            for y in 0..rows {
+                for x in 0..stride {
+                    let inside = x >= win.x0
+                        && x < win.x0 + win.visible_width
+                        && y >= win.y0
+                        && y < win.y0 + win.visible_height;
+                    let want = if inside {
+                        samples[(y - win.y0) * frame_w + (x - win.x0)]
+                    } else {
+                        SENTINEL
+                    };
+                    assert_eq!(
+                        out[y * stride + x],
+                        want,
+                        "fixture {name} window: plane ({x},{y}), frame row {}",
+                        y.wrapping_sub(win.y0)
+                    );
+                }
+            }
+        }
+    }
+
+    /// `data` is refused with `{ri, mcus_per_row}` by `parse_headers`,
+    /// `decode_into` and `decode_window_into`, and a sentinel `out` comes back
+    /// unchanged: the refusal comes before any write.
+    fn spec115_assert_refused(data: &[u8], out_len: usize, ri: u16, mcus: u16, label: &str) {
+        let refused = |r: &Result<Frame, Error>| {
+            matches!(
+                r,
+                Err(Error::LjpegRestartIntervalNotWholeRows {
+                    restart_interval,
+                    mcus_per_row,
+                }) if *restart_interval == ri && *mcus_per_row == mcus
+            )
+        };
+        let parsed = parse_headers(data).map(|(frame, _, _)| frame);
+        assert!(refused(&parsed), "{label}: parse_headers gave {parsed:?}");
+        let mut out = vec![0xA5A5u16; out_len];
+        let dense = decode_into(data, &mut out);
+        assert!(refused(&dense), "{label}: decode_into gave {dense:?}");
+        assert!(out.iter().all(|&s| s == 0xA5A5), "{label}: out was written");
+        let win = Window {
+            stride: out_len,
+            x0: 0,
+            y0: 0,
+            visible_width: 1,
+            visible_height: 1,
+        };
+        let windowed = decode_window_into(data, &mut out, win);
+        assert!(
+            refused(&windowed),
+            "{label}: decode_window_into gave {windowed:?}"
+        );
+        assert!(
+            out.iter().all(|&s| s == 0xA5A5),
+            "{label}: window out was written"
+        );
+    }
+
+    #[test]
+    fn restart_interval_not_whole_rows_is_refused() {
+        // Refused: an interval that ends mid-row (T.81 H.1.1, DEC-096).
+        spec115_assert_refused(&SPEC115_MID_ROW, 6, 2, 3, "3 x 2 with Ri 2");
+        for ri in [1u8, 3] {
+            let t = spec115_patch_ri(&SPEC115_T, SPEC115_T_RI_AT, ri);
+            // Nf = 2: the MCU-row is X = 2 MCUs, not the plane width 4.
+            spec115_assert_refused(&t, 16, u16::from(ri), 2, &format!("T with Ri {ri}"));
+        }
+        let s = spec115_patch_ri(&SPEC115_S, SPEC115_S_RI_AT, 4);
+        spec115_assert_refused(&s, 12, 4, 3, "S with Ri 4");
+
+        // Accepted, on the other side of the line. `Ri = 0` has no DRI.
+        let (frame, _, _) = parse_headers(&spec115_patch_ri(&SPEC115_S, SPEC115_S_RI_AT, 0))
+            .expect("Ri 0 is accepted");
+        assert_eq!(frame.restart_interval, 0);
+        // Nf = 1: Ri = samples_per_line, 2 x samples_per_line, and a final
+        // interval shorter than Ri (E.2.4 NOTE: 5 x 4 with Ri 15).
+        for (cols, rows, ri) in [(3usize, 4usize, 3usize), (3, 4, 6), (5, 4, 15)] {
+            let samples: Vec<u16> = (0..cols * rows).map(|i| (i * 37 % 256) as u16).collect();
+            let stream = encode_lj92(&samples, cols, rows, 8, 2, 0, ri);
+            let mut out = vec![0u16; cols * rows];
+            let frame = decode_into(&stream, &mut out)
+                .unwrap_or_else(|e| panic!("Nf=1 {cols}x{rows} Ri {ri}: {e}"));
+            assert_eq!(frame.restart_interval as usize, ri);
+            assert_eq!(out, samples, "Nf=1 {cols}x{rows} Ri {ri}");
+        }
+        // Nf = 2: Ri = X (one row) and 2X.
+        for ri in [3usize, 6] {
+            let samples: Vec<u16> = (0..6 * 4).map(|i| (i * 53 % 256) as u16).collect();
+            let stream = encode_lj92_two_component(&samples, 3, 4, 8, 7, 0, ri);
+            let mut out = vec![0u16; 24];
+            let frame =
+                decode_into(&stream, &mut out).unwrap_or_else(|e| panic!("Nf=2 Ri {ri}: {e}"));
+            assert_eq!(frame.restart_interval as usize, ri);
+            assert_eq!(out, samples, "Nf=2 Ri {ri}");
+        }
+    }
+
+    #[test]
+    fn restart_interval_error_surface() {
+        let e = Error::LjpegRestartIntervalNotWholeRows {
+            restart_interval: 1234,
+            mcus_per_row: 567,
+        };
+        assert_eq!(e.kind(), crate::ErrorKind::Corrupt);
+        let msg = e.to_string();
+        assert!(msg.contains("1234") && msg.contains("567"), "{msg}");
+        // The variant's doc names its spec and decision.
+        let lib = include_str!("lib.rs");
+        let at = lib
+            .find("    LjpegRestartIntervalNotWholeRows {")
+            .expect("the variant is declared");
+        let doc_start = lib[..at].rfind("\n\n").expect("a doc block precedes it");
+        let doc = &lib[doc_start..at];
+        assert!(doc.contains("SPEC-115") && doc.contains("DEC-096"), "{doc}");
+    }
+
+    #[test]
+    fn lj92_differences_match_t81_by_hand() {
+        let s = lj92_differences(&SPEC115_S_SAMPLES, 3, 4, 8, 2, 0, 6);
+        assert_eq!(s, SPEC115_S_DIFFS, "fixture S's differences");
+        let t = lj92_two_component_differences(&SPEC115_T_SAMPLES, 2, 4, 8, 7, 0, 4);
+        assert_eq!(t, SPEC115_T_DIFFS, "fixture T's differences");
     }
 }
