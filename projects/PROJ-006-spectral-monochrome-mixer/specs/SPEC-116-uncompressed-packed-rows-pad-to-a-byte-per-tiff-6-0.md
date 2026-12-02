@@ -237,6 +237,16 @@ here and in the timeline.
   only meets non-conforming files. The design recommends leaving both. Lifting either is
   a follow-up, not this spec.
 
+**Answered at build (2026-12-02):** the maintainer answered all four YES, each the
+design's recommendation. (Q1) `PackedSizeMismatch` is reused, its `expected_bits` the
+padded size; no new variant, so DEC-051's table is unchanged. (Q2) The behaviour change is
+accepted: the continuous form is refused when its size differs and read by the per-row
+rule when the sizes match, and `units()` yields more units for such planes. (Q3) The spec
+rides SPEC-115's unreleased `DEVELOP_VERSION` `"9"`, with no bump to `"10"`; the
+CHANGELOG's `[Unreleased]` entry says this spec changes output under `"9"`. (Q4) The tile
+refusal (`UnsupportedTileRowBits`) and the test writer's `RowNotWholeBytes` refusal are
+unchanged.
+
 ## Goal
 
 An uncompressed 12- or 14-bit strip plane whose rows are not whole bytes decodes as TIFF
@@ -331,46 +341,46 @@ prototype's suite run, so the list is measured, not guessed):
 
 ## Acceptance Criteria
 
-- [ ] **AC1. P and P4 decode as TIFF says.** Through `validate` (`Ok(10)`, `Ok(20)`),
+- [x] **AC1. P and P4 decode as TIFF says.** Through `validate` (`Ok(10)`, `Ok(20)`),
   `unpack_into`, and `units` at bands 1, 2 and `u32::MAX` with `unpack_unit_into` on each
   unit in reverse order, P and P4 give exactly their expected samples. On `main`, P row 1
   is `4095 14336 1365 4778 8256` and P4 row 3 is `1024 0 7168 0 15018`.
-- [ ] **AC2. Q decodes.** All three entry points give Q's expected samples. On `main`
+- [x] **AC2. Q decodes.** All three entry points give Q's expected samples. On `main`
   each returns `PackedSizeMismatch { expected_bits: 144, strip_bits: 160 }`.
-- [ ] **AC3. R, the partial final strip.** All three entry points give R's samples. At
+- [x] **AC3. R, the partial final strip.** All three entry points give R's samples. At
   band 1 the units are `(0,1) (1,1) (2,1) (3,1) (4,1)`; at band 2, `(0,2) (2,2) (4,1)`;
   at `u32::MAX`, the three strips. On `main`, `PackedSizeMismatch { expected_bits: 72,
   strip_bits: 80 }`.
-- [ ] **AC4. The continuous form.** Continuous Q is refused by all three entry points
+- [x] **AC4. The continuous form.** Continuous Q is refused by all three entry points
   with `PackedSizeMismatch { expected_bits: 160, strip_bits: 144 }`, and continuous R with
   `{ expected_bits: 80, strip_bits: 72 }`, with a sentinel-filled `dst` unchanged.
   Continuous P decodes `Ok` to `1 2 3 4 5 / 16382 1 5460 10920 1024`: the equal-size case
   is read by TIFF's rule, as the SDK reads it. That assertion pins DEC-097's "never
   valid, undetectable when equal" and must name DEC-097 in its message.
-- [ ] **AC5. Whole-byte rows are unchanged.** Every existing test whose rows are whole
+- [x] **AC5. Whole-byte rows are unchanged.** Every existing test whose rows are whole
   bytes passes untouched. The corpus digests (AC9) do not move.
-- [ ] **AC6. The error's surface.** `PackedSizeMismatch`'s field docs and `Display` say
+- [x] **AC6. The error's surface.** `PackedSizeMismatch`'s field docs and `Display` say
   the padded size. Its `ErrorKind` is unchanged. A unit test checks the `Display` of
   continuous Q's error contains `160` and `144`.
-- [ ] **AC7. Moved assertions.** Every assertion in "Moved assertions" is moved as listed
+- [x] **AC7. Moved assertions.** Every assertion in "Moved assertions" is moved as listed
   and green.
-- [ ] **AC8. The fuzz seeds.** `strips_seed` packs per row. `cargo run --example
+- [x] **AC8. The fuzz seeds.** `strips_seed` packs per row. `cargo run --example
   fuzz-seeds` changes exactly one file in `fuzz/seeds/plane/`:
   `units-whole-strips-12bit-odd-width.tiff` is removed and
   `units-strip-bands-12bit-odd-width.tiff` added (the same 5 × 6 12-bit plane, strips of
   2 rows, now 16 bytes each). `git status` shows only those two paths. The `plane` fuzz
   target runs at least 10 minutes with zero crashes. Its header comment that names unit
   kinds is updated.
-- [ ] **AC9. The corpus is unchanged.** `just test` with the corpus set passes with every
+- [x] **AC9. The corpus is unchanged.** `just test` with the corpus set passes with every
   tier-B test running; state the count. The seven uncompressed files' `unpack_into`
   digests equal the design's (`spec-116-design-corpus-digests.txt`).
-- [ ] **AC10. `DEVELOP_VERSION` stays `"9"`.** One sentence is added to its `"9"`
+- [x] **AC10. `DEVELOP_VERSION` stays `"9"`.** One sentence is added to its `"9"`
   paragraph naming SPEC-116 and DEC-097. CHANGELOG `[Unreleased]` gets a "Fixed" entry
   that names the output change, the newly accepted planes, the refusal of the continuous
   form and the changed unit count.
-- [ ] **AC11. Mutants.** Every pre-registered mutant below is shown red by its named test,
+- [x] **AC11. Mutants.** Every pre-registered mutant below is shown red by its named test,
   in a scratch copy.
-- [ ] **AC12. Gates.** `just test` (never pass it `--all-features`), `just lint-ci`,
+- [x] **AC12. Gates.** `just test` (never pass it `--all-features`), `just lint-ci`,
   `just fmt-check`, `just doc-check`, `just lint-no-allow`, `just wasm-check`,
   `just validate`, `just cost-audit` and `just decisions-audit`.
 
