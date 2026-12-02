@@ -90,6 +90,13 @@ the patch lane files fixes here (`[Unreleased] → Fixed`), and a release spec
 
 ### Changed
 
+- **The warped colour develop is faster** (SPEC-114, STAGE-041, PROJ-006,
+  DEC-095). The colour develops of a file with a mandatory lens warp
+  (`develop_color_into`, `develop_color_f32_into` and their threaded forms)
+  compute the warp's per-plane constants once per call instead of at every
+  output pixel. On the Leica Q2, Q3 and SL3 this takes about 20 % off the
+  single-thread time and 18 % to 20 % off the threaded time. The output is
+  unchanged, byte for byte.
 - **The developed mix with a warp no longer holds a second full-frame buffer,
   and the mono develop's warp is faster** (SPEC-112, STAGE-041, PROJ-006,
   DEC-095). `develop_with_into` and `develop_with_scratch_into` with `mono_mix`

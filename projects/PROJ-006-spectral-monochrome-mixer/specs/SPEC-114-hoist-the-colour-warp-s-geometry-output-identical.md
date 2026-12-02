@@ -6,7 +6,7 @@
 task:
   id: SPEC-114
   type: story                      # epic | story | task | bug | chore
-  cycle: build  # frame | design | build | verify | ship
+  cycle: verify  # frame | design | build | verify | ship
   blocked: false
   priority: medium                 # critical | high | medium | low
   complexity: S                    # XS | S | M | L | XL | XXL — the EXPECTED size, set at design
@@ -78,10 +78,20 @@ cost:
       duration_minutes: 53
       recorded_at: 2026-12-01
       notes: "Design of SPEC-113 AND SPEC-114 in one side session started by the PROJ-006 orchestrator, counted whole here (SPEC-113's design entry is null and points here): reading, a scratch-worktree prototype of the colour warp's hoist with four env-switched variants, a Q3 variant probe, the main-versus-prototype corpus sweep (256 lines a side), five alternating rounds of 18 rows, the rounds-data analysis for the slow-child rule, the DEC-091 and DEC-095 amendments, both specs, HANDOFF-227 and HANDOFF-228 and both build prompts. A FLOOR measured before the commit over transcript b0f46dc2-7340-4116-996d-31784d1c0455.jsonl (89 unique message.ids, all claude-opus-5-5, no subagents): input 178 + cache-creation 268,592 (all 1-hour) + cache-read 19,723,265 + output 94,234, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The commit, the PR and the CI watch are not counted; the ship re-sums the whole transcript."
+    - cycle: build
+      handoff: HANDOFF-228
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 15176854
+      estimated_usd: 10.43
+      duration_minutes: 100
+      recorded_at: 2026-12-01
+      notes: "A FLOOR measured before the final commit over transcript 6f62581e-e562-4389-be1a-8f59aa25d6f8.jsonl (unique message.ids, all claude-opus-5-5, no subagents): input + cache creation (all 1-hour) + cache read + output, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The PR, the CI watch and the final report are not counted."
   totals:
-    tokens_total: 0
-    estimated_usd: 0
-    session_count: 0
+    tokens_total: 35263123
+    estimated_usd: 25.33
+    session_count: 2
 ---
 
 # SPEC-114: Hoist the colour warp's geometry, output-identical

@@ -604,9 +604,29 @@ impl RadialMap {
         let v11 = at(r1, x1);
         bilinear_blend(v00, v10, v01, v11, taps.tx, taps.ty)
     }
+
+    /// The warped colour develop's three-plane sample (`SPEC-114`, `DEC-095`
+    /// item 1 as amended; `DEC-088` item 2's arithmetic): for
+    /// `row = self.row(y)`, [`RadialMap::source`] once, then
+    /// [`bilinear_sample_with`] per plane `c = 0, 1, 2` with
+    /// `at(xi, yi, c)` reading plane `c`, the order `warp_sample3` (its test
+    /// oracle) evaluates, so each value equals [`apply_warp_into`] on that
+    /// plane bit for bit. The caller handles the identity (which
+    /// [`apply_warp_into`] copies).
+    #[inline(always)]
+    pub(crate) fn sample3(
+        &self,
+        row: RadialRow,
+        x: u32,
+        at: impl Fn(u32, u32, usize) -> u16,
+    ) -> [u16; 3] {
+        let (sx, sy) = self.source(row, x);
+        [0usize, 1, 2]
+            .map(|c| bilinear_sample_with(self.width, self.height, sx, sy, |xi, yi| at(xi, yi, c)))
+    }
 }
 
-/// The rows of a `width × height` plane that [`warp_sample3`] can read for
+/// The rows of a `width × height` plane that [`RadialMap::sample3`] can read for
 /// destination row `y` over the columns `cols.0..=cols.1` (`SPEC-109`,
 /// `DEC-093` item 1): the lowest and highest of `floor(sy)` and
 /// `min(floor(sy) + 1, height − 1)` over those columns, widened by one row
@@ -755,17 +775,18 @@ pub(crate) fn read_row_bounds(
     )
 }
 
-/// The value [`apply_warp_into`]`(warp, width, height, plane_c, ..)` writes at
-/// `(x, y)`, for each of three planes at once (`SPEC-100`, `DEC-088` item 2):
-/// `at(xi, yi, c)` reads plane `c` at `(xi, yi)`. The same two functions
-/// [`apply_warp_into`] calls, in the same order: [`source_coord`] once, then
-/// [`bilinear_sample`]'s kernel per plane, so each value equals the per-plane
-/// warp bit for bit. The caller handles the identity (which
-/// [`apply_warp_into`] copies) and has checked `warp` is finite.
+/// The value `apply_warp_into(warp, width, height, plane_c, ..)` wrote at
+/// `(x, y)` before `SPEC-112`, for each of three planes at once (`SPEC-100`,
+/// `DEC-088` item 2): `at(xi, yi, c)` reads plane `c` at `(xi, yi)`;
+/// [`source_coord`] once, then [`bilinear_sample`]'s kernel per plane. The
+/// warped colour develop sampled through it at every output pixel until
+/// `SPEC-114` hoisted its geometry into [`RadialMap::sample3`]; it stays as
+/// that sample's per-pixel oracle.
 ///
 /// # Errors
 ///
 /// [`Error::UnsupportedWarpTangentialTerms`] if `warp.kt != [0.0, 0.0]`.
+#[cfg(test)]
 pub(crate) fn warp_sample3(
     warp: &WarpRect,
     width: u32,
@@ -1706,6 +1727,104 @@ mod tests {
                     per_pixel_warp(&warp, w, h, &src, &mut want).unwrap();
                     assert_eq!(got, want, "{warp:?} {w}x{h}");
                 }
+            }
+        }
+        assert!(nan > 0, "no fixture reached a NaN source");
+    }
+
+    // ── SPEC-114 / DEC-095 item 1 amendment: the colour warp's sample ──────
+
+    /// Three distinct seeded planes of `width × height`, plane `c` at
+    /// `planes[c]`.
+    fn radial_planes3(width: u32, height: u32) -> [Vec<u16>; 3] {
+        let n = u64::from(width * height);
+        [(7919u64, 1234u64), (104_729, 77), (15_485_863, 40_000)].map(|(k, b)| {
+            (0..n)
+                .map(|i| u16::try_from((i * k + b) % 60_000 + 17).unwrap())
+                .collect()
+        })
+    }
+
+    /// `warp` over every `RADIAL_PLANES` plane: at every pixel the source of
+    /// [`RadialMap::sample3`] is `source_coord`'s (NaN where it is NaN, the
+    /// same bits otherwise) and its three values are `warp_sample3`'s on
+    /// three distinct planes. Returns the pixels whose source was NaN.
+    fn check_sample3_against_warp_sample3(warp: &WarpRect) -> usize {
+        let same = |a: f64, b: f64| (a.is_nan() && b.is_nan()) || a.to_bits() == b.to_bits();
+        let mut nan = 0usize;
+        for (w, h) in RADIAL_PLANES {
+            let planes = radial_planes3(w, h);
+            let at = |xi: u32, yi: u32, c: usize| {
+                let i = usize::try_from(yi * w + xi).unwrap();
+                planes[c][i]
+            };
+            let map = RadialMap::new(warp, w, h);
+            for y in 0..h {
+                let row = map.row(y);
+                for x in 0..w {
+                    let (sx, sy) = map.source(row, x);
+                    let (ox, oy) = source_coord(warp, w, h, x, y).unwrap();
+                    assert!(
+                        same(sx, ox) && same(sy, oy),
+                        "{warp:?} {w}x{h} ({x}, {y}): ({sx}, {sy}) vs ({ox}, {oy})"
+                    );
+                    nan += usize::from(ox.is_nan() || oy.is_nan());
+                    assert_eq!(
+                        map.sample3(row, x, at),
+                        warp_sample3(warp, w, h, x, y, at).unwrap(),
+                        "{warp:?} {w}x{h} ({x}, {y})"
+                    );
+                }
+            }
+        }
+        nan
+    }
+
+    /// SPEC-114 AC1: the three-plane sample on the hoisted map is
+    /// `warp_sample3`, bit for bit, at every pixel of AC1's planes for every
+    /// warp of `radial_warps`.
+    #[test]
+    fn radial_sample3_is_warp_sample3_bit_for_bit() {
+        let warps = radial_warps();
+        for warp in &warps {
+            check_sample3_against_warp_sample3(warp);
+        }
+        assert_eq!(warps.len(), 7 * 6 * 3);
+    }
+
+    /// SPEC-114 AC2 (`closed-form-numeric-needs-extreme-magnitude-fixtures`):
+    /// AC1 over the extreme-magnitude sets and centres of
+    /// `verify_extreme_magnitude_warps_match_the_per_pixel_oracle`, where
+    /// sources are infinite or NaN, plus the ring fixtures' ill-conditioned
+    /// `W`s: `vanishing-cubic` (`kr3 = 1e-16` beside `kr2`) and
+    /// `hostile-huge` (`kr1 = 1e308`).
+    #[test]
+    fn radial_sample3_matches_at_extreme_magnitudes() {
+        let sets = [
+            [1e300, 1e300, -1e300, 1e300],
+            [f64::MAX, f64::MIN, 0.0, f64::MAX],
+            [f64::MAX, f64::MAX, 0.0, 0.0],
+            [1e6, -1e8, 1e10, -1e12],
+            [1e-300, 0.0, 0.0, 0.0],
+            [f64::MIN_POSITIVE, f64::MIN_POSITIVE, 0.0, 0.0],
+            [-3.0, 0.0, 0.0, 0.0],
+            [0.0, 0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0, 1e-320],
+            [1.0, -2.0, 2.0, 1e-16],
+            [1.0, 1e308, 0.0, 0.0],
+        ];
+        let centres = [(0.5, 0.5), (0.37, 0.61), (2.5, -1.0), (1e300, -1e300)];
+        let mut nan = 0usize;
+        for kr in sets {
+            for (cx, cy) in centres {
+                let warp = WarpRect {
+                    kr,
+                    kt: [0.0, 0.0],
+                    cx,
+                    cy,
+                    planes: 1,
+                };
+                nan += check_sample3_against_warp_sample3(&warp);
             }
         }
         assert!(nan > 0, "no fixture reached a NaN source");
