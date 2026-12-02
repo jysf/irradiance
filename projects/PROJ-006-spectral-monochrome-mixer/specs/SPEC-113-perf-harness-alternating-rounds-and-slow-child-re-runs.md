@@ -6,7 +6,7 @@
 task:
   id: SPEC-113
   type: story                      # epic | story | task | bug | chore
-  cycle: build  # frame | design | build | verify | ship
+  cycle: verify  # frame | design | build | verify | ship
   blocked: false
   priority: medium                 # critical | high | medium | low
   complexity: S                    # XS | S | M | L | XL | XXL — the EXPECTED size, set at design
@@ -78,10 +78,20 @@ cost:
       duration_minutes: null
       recorded_at: 2026-12-01
       notes: "Designed in one side session with SPEC-114 (transcript b0f46dc2-7340-4116-996d-31784d1c0455.jsonl). The whole transcript is counted once, on SPEC-114's design entry: the split between the two specs is not observable, so it is not invented here."
+    - cycle: build
+      handoff: HANDOFF-227
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 9566735
+      estimated_usd: 8.01
+      duration_minutes: 33
+      recorded_at: 2026-12-01
+      notes: "A FLOOR measured over transcript 2d6c7581-d463-43da-a55f-f1e8ed2444fd.jsonl just before the handback commit (52 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 108 + cache-creation 183,088 (all 1-hour) + cache-read 9,322,767 + output 60,772, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Duration is first-to-last transcript timestamp plus the commit. The PR, CI watch and report that follow are not counted."
   totals:
-    tokens_total: 0
-    estimated_usd: 0
-    session_count: 0
+    tokens_total: 9566735
+    estimated_usd: 8.01
+    session_count: 2
 ---
 
 # SPEC-113: Perf harness alternating rounds and slow-child re-runs

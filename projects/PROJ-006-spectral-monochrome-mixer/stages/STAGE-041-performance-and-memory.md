@@ -136,6 +136,9 @@ Format: `- [status] SPEC-ID (cycle) — one-line summary`
   an optimisation and leaves this stage.
 - **Measure before and after with the same harness,** release build, same machine, best of
   N, with peak memory from the OS (not an allocator estimate). Record the machine.
+  Judge a thin time ceiling on `just perf-bench --rounds N --against <main's perf-bench>`
+  (SPEC-113, `DEC-091` items 7 to 9): alternating children per row, slow-mode children
+  flagged and re-run, and each row's median ratio with its ranges and a digest gate.
 - **Numbers are local.** The `-PB` files never reach CI, so CI cannot gate time or memory.
   Where a spec needs a CI guard, use allocation counts or buffer sizes on synthetic files.
 - **Order by the harness.** The backlog order above was set from the SPEC-107 baseline.

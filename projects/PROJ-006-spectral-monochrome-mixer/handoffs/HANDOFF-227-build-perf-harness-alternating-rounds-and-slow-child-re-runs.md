@@ -18,7 +18,7 @@ handoff:
   from_role: architect
   to_role: implementer             # implementer | verifier
   created_at: 2026-12-01
-  status: pending                  # pending | accepted | completed | rejected
+  status: completed                # pending | accepted | completed | rejected
 
 task:
   spec_id: SPEC-113
@@ -46,19 +46,19 @@ repo:
 # write why in `notes` — then set `cost.metering_source: none` in
 # .repo-context.yaml so the gate stops asking. Do not invent a number.
 handback:
-  status: null                     # completed | blocked | rejected
-  agent: null                      # the model that ACTUALLY ran (message.model) —
+  status: completed                # completed | blocked | rejected
+  agent: claude-opus-5-5           # the model that ACTUALLY ran (message.model) —
                                    #   to_agent above is a prediction from tier_map
   verdict: null                    # verify handoffs: approved | punch-list | rejected
-  basis: null                      # transcript | agent-result | slash-cost | api-usage | estimate
-  tokens_total: null               # REAL combined count — what cost-audit reads
-  estimated_usd: null              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
-  duration_minutes: null
-  branch: null
-  pr: null
-  completed_at: null               # YYYY-MM-DD
-  notes: null                      # if unusual; double-quote it — an unquoted " #" starts a YAML comment
-  synced_at: null                  # stamped by `just handback-sync` — do not edit
+  basis: transcript                # transcript | agent-result | slash-cost | api-usage | estimate
+  tokens_total: 9566735            # REAL combined count — what cost-audit reads
+  estimated_usd: 8.01              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
+  duration_minutes: 33
+  branch: feat/spec-113-perf-rounds
+  pr: https://github.com/jysf/irradiance/pull/418
+  completed_at: 2026-12-01         # YYYY-MM-DD
+  notes: "A FLOOR measured over transcript 2d6c7581-d463-43da-a55f-f1e8ed2444fd.jsonl just before the handback commit (52 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 108 + cache-creation 183,088 (all 1-hour) + cache-read 9,322,767 + output 60,772, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Duration is first-to-last transcript timestamp plus the commit. The PR, CI watch and report that follow are not counted."
+  synced_at: 2026-12-01
 ---
 
 # HANDOFF-227: Perf harness alternating rounds and slow-child re-runs
@@ -184,43 +184,145 @@ If you cannot complete the task:
 
 ## Handback
 
-*Filled in by the receiving agent. The orchestrator does not reconstruct any of
-this — it transcribes it. The reflection questions are part of completion.*
-
 ### Execution notes
 
-- **Branch / PR:** [link]
-- **Completed at:** YYYY-MM-DD
-- **All acceptance criteria met?** yes/no (if no, explain)
-- **For `verify`:** the verdict — ✅ APPROVED (at commit SHA) / ⚠ PUNCH LIST / ❌ REJECTED
+- **Branch / PR:** `feat/spec-113-perf-rounds`, https://github.com/jysf/irradiance/pull/418
+- **Completed at:** 2026-12-01
+- **All acceptance criteria met?** yes. Every AC below was checked; AC9's numbers are pasted
+  as text (no `-PB` report committed).
+
+**What was built.** `tests/support/perf_bench.rs` gains `--rounds N` and `--against PATH`
+(`Options.rounds`, `Options.against`, `USAGE`; 1 round by default, 5 with `--against`, an
+explicit `--rounds` wins), and pure helpers: `round_plan` (`Step::Load` / `Step::Child`),
+`slow_children` (`u128`, `best * 100 > fastest * 120`), `replacements` (first two, in
+order found), `row_stat` (median index `len / 2` of the non-slow, with range), `disjoint`,
+`versus_row`, `child_digest_mismatches` (reference = this binary's first child),
+`merge_children` (best the smallest, its median, peaks the largest), `check_against`, and
+the `Report` / `RoundsData` writer and reader (`write_report`, `parse_report`).
+`write_results` is now `write_with(results, None)`, so every new key hangs off rounds data.
+`examples/perf-bench.rs` collects the rows first (n/a ones too), runs the plan, runs the
+replacements after the last round, prints `SLOW-CHILD` lines, applies the digest gate
+across every child of both binaries, prints the rounds section and writes the report.
+`--against` that is not a file exits 2 before any child. The STAGE-041 Design Notes'
+"Measure before and after" bullet names the mode.
+
+**AC1, a default sweep unchanged.**
+- `a_default_sweep_writes_todays_toml` compares with a literal that `origin/main` 2cf471c's
+  own `write_results` was shown to give (the same test body run in a scratch worktree of
+  main: pass). One child merges to exactly the default record.
+- `every_committed_report_still_parses`: the six `reports/perf/*.toml` give the same
+  records with today's reader and the new one, and no rounds data.
+- Local default sweeps at the defaults (`just perf-bench`'s binary, all six bodies), main
+  2cf471c then this branch's head 8ed436a, one after the other (load 7.4 at the start, 5.7
+  between, 24 at the end from other sessions; time not judged): both exit 0 against the
+  baseline; the stderr lines with numbers stripped are identical (the same load and entry
+  children in the same order, 6 load and 57 entry children); the TOML key sequence is
+  identical (66 `[[result]]`, no `rounds`, no `[[versus]]`); every body, entry,
+  applicable flag, digest, dst and scratch size and setting is identical; the stdout
+  table differs only in the baseline path and timing figures.
+
+**AC9, the live check** (main 2cf471c's `perf-bench` built in its own scratch worktree as
+`--against`; this branch's head 8ed436a as self, same library code; started at load 4.03,
+ended 3.09; none of my other jobs running):
+
+```
+--rounds 5 --against <main> --no-baseline --body LEICA-Q2/ --entry develop  (258.5 s, exit 0)
+| body | entry | self median ms | against median ms | ratio | self range ms | against range ms | disjoint | slow |
+| LEICA-Q2/L1000750.DNG | develop               |  465.6 |  465.7 | 1.000 | 457.9-472.8   | 458.3-471.3   | false | none |
+| LEICA-Q2/L1000750.DNG | developed_mix         | 1768.8 | 1768.7 | 1.000 | 1757.7-1777.4 | 1756.6-1777.8 | false | none |
+| LEICA-Q2/L1000750.DNG | developed_mix_scratch | 1755.9 | 1765.4 | 0.995 | 1751.6-1775.4 | 1754.5-1771.9 | false | none |
+--rounds 5 --against <main> --no-baseline --body PIXEL --entry colour_u16  (35.5 s, exit 0)
+| GOOGLE-PIXEL-7-PRO/... | colour_u16          | 384.2 | 384.8 | 0.998 | 383.9-384.7 | 383.6-385.6 | false | none |
+| GOOGLE-PIXEL-7-PRO/... | colour_u16_threaded |  54.3 |  54.2 | 1.001 | 54.1-54.3   | 54.0-54.4   | false | none |
+```
+
+Every ratio within [0.97, 1.03], every range overlapping, every digest equal, no slow child.
+(`--entry develop` also matches the two developed-mix rows; `colour_u16` also matches its
+threaded form.)
+
+**Forced slow child** (a scratch copy of the branch, a temporary patch that calls the entry
+twice per timed run in the first child to find a marker file; never committed), as
+`--against`, `--rounds 3`, Pixel `colour_u16`, load 9.6 from my own build just before:
+
+```
+perf-bench: ... colour_u16 best 384.3 ms peak 106.1 MB (against replacement 1)
+perf-bench: SLOW-CHILD GOOGLE-PIXEL-7-PRO/PXL_20221204_063131635.dng colour_u16 against round 1 2.004x the fastest (769.8 ms against 384.1 ms)
+| colour_u16 | 383.0 | 384.3 | 0.997 | 382.1-388.2 | 384.1-385.8 | false | self: none | against: 0 |
+against_child_best_ns = [769765292, 384105166, 385765458, 384265333], against_slow_children = [0]
+```
+
+Exit 0: a slow child never fails a run.
+
+**Digest gate red** (the same scratch binary with its child digest XOR 1, `--rounds 2`):
+
+```
+perf-bench: DIGEST MISMATCH GOOGLE-PIXEL-7-PRO/PXL_20221204_063131635.dng colour_u16 expected 21dfc243670b020e got 21dfc243670b020f (against round 1)
+perf-bench: DIGEST MISMATCH GOOGLE-PIXEL-7-PRO/PXL_20221204_063131635.dng colour_u16 expected 21dfc243670b020e got 21dfc243670b020f (against round 2)
+perf-bench: DIGEST MISMATCH GOOGLE-PIXEL-7-PRO/PXL_20221204_063131635.dng colour_u16_threaded expected 21dfc243670b020e got 21dfc243670b020f (against round 1)
+perf-bench: DIGEST MISMATCH GOOGLE-PIXEL-7-PRO/PXL_20221204_063131635.dng colour_u16_threaded expected 21dfc243670b020e got 21dfc243670b020f (against round 2)
+EXIT 1
+```
+
+**Mutants** (each a temporary patch in a scratch worktree of the branch, reverted by git;
+script in the notes folder as `spec-113-build-mutants.py.txt`). All 15 red:
+1. threshold 1.15x: `a_child_over_1_20x_the_fastest_is_slow`
+2. `>=` for `>`: `a_child_over_1_20x_the_fastest_is_slow`
+3. ratio against the median: `a_child_over_1_20x_the_fastest_is_slow` (+2 more)
+4. the f64 rule: `a_child_over_1_20x_the_fastest_is_slow`
+5. no cap on replacements: `slow_children_get_at_most_two_replacements`
+6. the statistic over all children: `the_statistic_is_the_median_of_the_non_slow_children` (+2 more)
+7. the first binary not alternating: `the_round_plan_alternates_the_first_binary`
+8. digest compared within a binary only: `a_differing_child_digest_is_a_named_mismatch`
+9. peak of the fastest child: `rounds_fields_and_versus_tables_round_trip`
+10. (extra) ratio inverted: `versus_ratio_ranges_and_disjoint`
+11. (extra) touching ranges disjoint: `versus_ratio_ranges_and_disjoint`
+12. (extra) median index `(len - 1) / 2`: `the_statistic_is_the_median_of_the_non_slow_children`
+13. (extra) load child every round: `the_round_plan_alternates_the_first_binary`
+14. (extra) rounds key in a default file: `a_default_sweep_writes_todays_toml`
+15. (extra) replacement order reversed: `slow_children_get_at_most_two_replacements`
+
+**Gates.** `just test` with the corpus (1,135 passed, 0 failed), `just lint-ci`, `just lint`,
+`just fmt-check`, `just doc-check`, `just lint-no-allow`, `just wasm-check`,
+`just semver-check` (no semver update required), `just validate`, `just cost-audit`,
+`just decisions-audit`: all exit 0. `git diff --stat origin/main -- src/` is empty.
 
 ### Cost self-report
 
-Mirror what you put in the `handback:` front-matter, and say where the number
-came from. **This is the number that lands in the spec** — the orchestrator
-transcribes it via `just handback-sync`, it does not estimate it.
-
-- **Tokens (total):** <real number, or null + why>
-- **Estimated USD:** <number, or null>
-- **Duration (minutes):** <estimate>
-- **Source of the number:** `/cost` | API `usage` | harness report | none available
+- **Tokens (total):** see `handback.tokens_total` (a floor, measured before the commit)
+- **Estimated USD:** see `handback.estimated_usd`
+- **Duration (minutes):** see `handback.duration_minutes`
+- **Source of the number:** this session's transcript, per `docs/cost-tracking.md`
+  "Measuring a cycle" (one line per message.id, largest output_tokens; no subagents).
 
 ### Drift and new artifacts
 
-- **New decisions emitted:**
-  - `DEC-NNN` — <title> (if any)
+- **New decisions emitted:** none (DEC-091 items 7 to 9 stay proposed, accepted at ship).
 - **Deviations from spec:**
-  - [list]
-- **Follow-up work identified:**
-  - [any new specs that should be added to the stage's backlog]
+  - AC9 ran this branch from its own worktree (committed head 8ed436a, clean) rather than a
+    second scratch worktree of the branch; `main` was in its own scratch worktree with its
+    own `target/`, as required.
+  - AC8's missing-path exit 2 is tested through the pure `check_against` plus a local run
+    (exit 2, the usage line), not by running the built example in a test (an example has
+    no `CARGO_BIN_EXE_` path).
+  - The digest gate's reference is this binary's first child, so a perturbed `--against`
+    names every `against` child and never the `self` ones. The spec left the reference open.
+  - Replacement children are labelled `replacement 1`, `replacement 2` (per binary and row)
+    in lines; there is no round number for them.
+  - No CHANGELOG entry: the handoff does not call for one, and nothing in the crate's API
+    changed.
+- **Follow-up work identified:** none required. Cosmetic: the rounds section prints the
+  slow indices, not the rounds they ran in; the `SLOW-CHILD` lines carry the rounds.
 
 ### Reflection (3 questions, short answers)
 
 1. **What was unclear in the spec or handoff that slowed you down?**
-   — <answer>
+   — Which child is the digest reference across binaries; I chose this binary's first, so
+   a bad `--against` is named as the bad side.
 
 2. **Was there a constraint or decision that should have been listed but wasn't?**
-   — <answer>
+   — No. One fact worth knowing: adding a child can only lower a row's fastest, so a child
+   once slow stays slow; the SLOW-CHILD lines are printed once, after the replacements.
 
 3. **If you did this task again, what would you do differently?**
-   — <answer>
+   — Take the AC1 literal from main's writer before writing the test (I did, but only after
+   drafting it from memory of the format).
