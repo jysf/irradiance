@@ -2188,7 +2188,7 @@ signals:
     status: watch
     disposition_at: stage-close
     first_flagged: 2026-11-28
-    last_touched: 2026-12-01
+    last_touched: 2026-12-02
     raised_by: claude
     notes: |
       Recorded at the SPEC-098 ship. Not yet a calibration fix: the earlier PROJ-006 specs
@@ -2277,6 +2277,14 @@ signals:
       first); the verify ran about a quarter over, chasing the path-length bias it found
       (V-1) through copies of the binary at several path lengths. Neither an undershoot nor the several-fold
       kind; stays at N=2.
+      ══ SPEC-114 SHIP, 2026-12-02: an overshoot, an S spec. ══
+      Estimate 70M as a four-cycle sum (design 25M, counting SPEC-113's design too, build
+      22M, verify 18M, ship 5M). Actual: design 20.1M, build 15.2M and verify 11.4M (each a
+      floor from its own transcript), ship 4.2M as a floor, 50.9M in all (37.51 USD),
+      0.73 times the estimate. Every cycle came in under its guess: one function on a map
+      SPEC-112 had already built and tested, rounds that ran in the background on the
+      harness's built-in mode, and a verify with nine hand mutants and one probe. Not an
+      undershoot; stays at N=2. For an S spec that reuses a tested primitive, about 50M.
   - id: single-perf-sweep-cannot-judge-a-thin-time-ceiling
     type: process-debt
     summary: "A pre-registered time ceiling with a margin under about 2 % cannot be judged from one just perf-bench sweep on this laptop: about one child process in five runs 25 to 35 % slow for its whole life and does not reproduce, and runs outside that mode still spread by a few percent. A single sweep under the ceiling can be luck; acceptance should rest on repeated runs of the target rows, or the harness should flag a slow-mode child."
@@ -2370,6 +2378,27 @@ signals:
       same length (a link in one directory, as the harness now does), or use just perf-bench
       --against. If a by-hand comparison is ever needed again, check a self-versus-copy
       control first: it should read 1.00x within the round's spread.
+  - id: single-sweep-sanity-bound-trips-on-load
+    type: process-debt
+    summary: "The 1.10x sanity bound a STAGE-041 spec puts on the build's single full perf-bench sweep (no row over 1.10x its row in the last verify's file) can fail from machine load alone, on rows the change never runs; a row over it should be re-run in rounds against main's binary before it is reported, and both readings reported."
+    evidence: "N=1, SPEC-114 (2026-12-01 and 2026-12-02), raised by both its build (HANDOFF-228) and its verify (HANDOFF-230). The build's single sweep, run while other sessions held the 1-minute load as high as 53, put three untouched M11 rows over 1.10x of reports/perf/spec-112-verify.toml: srgb_plane_f32 1.167x, mix_plane 1.193x, developed_mix 1.197x. None of them runs the colour warp. Five rounds against main read them at 1.005, 0.997 and 0.968 at the build, and at 1.002, 1.000 and 1.001 at the verify (load 2.0 to 3.1), where the branch medians sat at 1.002x to 1.007x of the spec-112-verify file. The build reported the miss without editing the bound, as the spec required."
+    bar: "N=2 same-outcome"
+    status: watch
+    disposition_at: stage-close
+    first_flagged: 2026-12-02
+    last_touched: 2026-12-02
+    raised_by: claude
+    notes: |
+      Recorded at the SPEC-114 ship. The sanity bound is a single sweep, so it inherits what
+      single-perf-sweep-cannot-judge-a-thin-time-ceiling (done) found about one child per
+      row, plus a newer cause: other sessions' builds and tests on the same machine. The
+      bound did its job in the sense that nothing was hidden, but a red line that is only
+      load costs a cycle an investigation and reads like a regression in a handback. Cheap
+      fix, for the spec template's perf AC: a row over the sanity bound is re-run with
+      just perf-bench --rounds 5 --against main's binary before it is reported, and the
+      handback gives both the sweep's reading and the rounds' median ratio; the bound itself
+      is not widened. A second instance, or the STAGE-041 close, decides whether the line
+      goes into the template beside the rounds rule the done signal left for the close.
   - id: parallel-pr-changelog-entries-land-under-the-promoted-version
     type: process-debt
     summary: "A PR that adds CHANGELOG entries under [Unreleased] and merges after a release prep (which renamed [Unreleased] to the version and opened a fresh one) merges cleanly, but its entries land under the released version's heading, and anything else merged before the tag would be in the release."
