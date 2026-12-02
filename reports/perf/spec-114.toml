@@ -1,3 +1,13 @@
+# SPEC-114 build sweep: the full run at the defaults from build commit d583a08,
+# merged to main by PR 423 as 744eb8f (the verify, PR 424, changed no src and ran
+# no full sweep, so this is the measurement of the shipped code). Peaks within
+# 1.0032x of reports/perf/spec-112-verify.toml.
+# Time is NOT judged from this sweep: five alternating rounds against main's
+# binary at the build (HANDOFF-228) and the verify (HANDOFF-230) put the Leica
+# colour rows at 0.77x to 0.82x. Three untouched M11 rows read 1.17x to 1.20x
+# here from machine load alone and about 1.00x in rounds (signal
+# single-sweep-sanity-bound-trips-on-load).
+
 # perf-bench results (SPEC-107, DEC-091). Scalars and digests only.
 
 [machine]

@@ -8,6 +8,6 @@ Cycle prompts live in `prompts/SPEC-114-<cycle>.md`.
 ## Instructions
 
 - [x] **design** — completed 2026-12-01 (one design PR for SPEC-113 and SPEC-114)
-- [ ] **build** — prompt: `prompts/SPEC-114-build.md`; after SPEC-113 ships
-- [ ] **verify**
-- [ ] **ship**
+- [x] **build** — completed 2026-12-01 (HANDOFF-228, branch `feat/spec-114-colour-warp-hoist`, PR 423)
+- [x] **verify** — completed 2026-12-02, approved (HANDOFF-230, PR 424; follow-ups F-1 to F-3, no defect)
+- [x] **ship** — completed 2026-12-02

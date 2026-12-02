@@ -11,7 +11,7 @@ task:
   priority: medium                 # critical | high | medium | low
   complexity: S                    # XS | S | M | L | XL | XXL — the EXPECTED size, set at design
                                    #   (XL/XXL almost certainly means it's a stage, not a spec)
-  complexity_actual: null          # stamped at ship: what it ACTUALLY took, same scale.
+  complexity_actual: S             # stamped at ship: what it ACTUALLY took, same scale.
                                    #   Expected-vs-actual drift is what `just calibration` reads.
   verify_verdict: approved  # approved | punch-list | rejected — the OUTCOME of the verify
                                    #   cycle, stamped by `just advance-cycle` when the spec leaves
@@ -98,10 +98,20 @@ cost:
       duration_minutes: 75
       recorded_at: 2026-12-02
       notes: "Verify in a side session started by the PROJ-006 orchestrator. A FLOOR measured before the handback commit over transcript d321ecc5-831c-446c-8ba6-a4ac17a7b897.jsonl (68 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 135 + cache-creation 173,245 (all 1-hour) + cache-read 11,229,063 + output 44,495, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Duration is the transcript first-to-last timestamp plus the commit; about 33 minutes of it were the AC7 rounds. The PR and CI wait come after."
+    - cycle: ship
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 4223922
+      estimated_usd: 3.72
+      duration_minutes: 30
+      recorded_at: 2026-12-02
+      notes: "Ship in a side session started by the PROJ-006 orchestrator: the DEC-095 item 1 amendment accepted with an acceptance section, a new signal for the single-sweep sanity bound and the estimate note, the follow-ups table, the reflection, the STAGE-041 backlog and the brief, the perf file's header, archive, brag. A FLOOR, measured from transcript ca9ec4eb-3dba-40f3-9aeb-9a4f8dfe07df.jsonl (29 unique message.ids, all claude-opus-5-5, no subagents) before the commit, the PR and the CI watch: input 59 + cache-creation 123,314 (all 1-hour) + cache-read 4,082,615 + output 17,934, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Duration is approximate wall time; the transcript's own timestamps cover only its last few minutes, as at the SPEC-111 to SPEC-113 ships. The build and verify lines are their own floors, as given to the ship (the verify re-summed the build's transcript and found 15,176,854 exactly at its handback commit); not re-summed here."
   totals:
-    tokens_total: 46710061
-    estimated_usd: 33.79
-    session_count: 3
+    tokens_total: 50933983
+    estimated_usd: 37.51
+    session_count: 4
+shipped_at: 2026-12-02
 ---
 
 # SPEC-114: Hoist the colour warp's geometry, output-identical
@@ -412,22 +422,31 @@ at `src/color.rs:1902`) move to the map.
 *Appended during **ship**. Three questions, short answers.*
 
 1. **What would I do differently next time?**
-   — <answer>
+   — Give the colour path a one-pixel `ActiveArea` fixture when it first took a map that
+   has an `m = 0` branch. The design's mutant list was built from the colour pins, and every
+   pin had an area large enough that `m` is never zero, so the verify's V6 (the shortcut
+   removed) stayed green on all of them and only the `RadialMap` unit tests caught it. And
+   gate a cycle's own sanity sweep on rounds, not on one sweep: three untouched M11 rows
+   failed the 1.10x bound from load alone and cost both cycles an investigation.
 
 2. **Does any template, constraint, or decision need updating?**
-   — <answer — if yes but not done this session, record it in
-   `/guidance/signals.yaml`: `type: lesson` (with its N-count) for a recurring
-   coding pattern, `type: process-debt` for tooling/process friction. A close
-   then forces the decision. See `docs/signals.md`.>
+   — `DEC-095` item 1's amendment is accepted, with an "Accepted at the SPEC-114 ship"
+   section (the gather's removed error branch, the fixture gap, the measurements). No
+   template change now. Signals: `single-sweep-sanity-bound-trips-on-load` is new (process
+   debt, watch, N=1): a row over the single-sweep sanity bound is re-run in rounds against
+   `main` before it is reported; the STAGE-041 close decides whether that goes into the
+   spec template's perf AC. `token-estimate-undershoots-corpus-probing-specs` records an
+   overshoot.
 
 3. **Is there a follow-up spec I should write now before I forget?**
-   — <answer>
+   — No spec now. F-1 (the one-pixel ring fixtures) and F-3 (several body and entry pairs
+   per `perf-bench` run) join the existing [XS] harness-edges candidate on STAGE-041.
 
 4. **Where was the worst defect caught?** — one word from a fixed vocabulary so
    the defect-escape distribution is greppable across specs:
    `design` | `build` | `verify` | `ship` | `escaped` (reached prod/runtime) |
    `none` (clean first try).
-   — <one word>
+   — none
    *(Runtime/operational defects — the escape-prone class — only exist once the
    artifact meets its real host. `escaped` here is a signal to strengthen the
    §12 behavioral pre-flight for that surface.)*
@@ -439,4 +458,19 @@ at `src/color.rs:1902`) move to the map.
    `impact` field is transcribed from, and both halves are already written above
    (## Context is the before, ## Goal is the after): confirm the prediction,
    don't reconstruct it from memory.
-   — <answer | none>
+   — Before, the warped colour develop recomputed its warp's plane constants and a `hypot`
+   at every output pixel (Q3 `colour_u16` about 4.0 s single-thread, 560 ms threaded); now
+   it builds the radial map once per develop and the Leica colour rows run at 0.77x to
+   0.82x of `main` (Q3 `colour_u16` about 3.2 s, threaded about 450 ms), every output byte
+   and the peak memory unchanged.
+
+## Follow-ups
+
+Raised in HANDOFF-228 (build) and HANDOFF-230 (verify), numbered as the verify numbered
+them. Nothing in the shipped code is open.
+
+| id | finding | disposition |
+|---|---|---|
+| `F-1` | No colour-path pin has a one-pixel `ActiveArea`, so removing `RadialMap::source`'s `m = 0` shortcut (verify mutant V6) leaves every colour pin green; the `RadialMap` unit tests and the verify's probe catch it | `spec: STAGE-041 candidate line` — folded into the [XS] harness-edges line: a 1 x 1 and a one-pixel-wide ring fixture |
+| `F-2` | The 1.10x single-sweep sanity bound failed from load alone: three untouched M11 rows at 1.17x to 1.20x in the build's sweep, about 1.00x in rounds at the build and the verify | `signal: single-sweep-sanity-bound-trips-on-load` — re-run a row over the bound in rounds before reporting it |
+| `F-3` | `perf-bench` takes one `--body` / `--entry` pair per run; the build ran nine invocations and the verify eight for their rounds | `spec: STAGE-041 candidate line` — folded into the same [XS] harness-edges line |
