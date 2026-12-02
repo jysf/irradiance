@@ -11,7 +11,7 @@ task:
   priority: medium                 # critical | high | medium | low
   complexity: S                    # XS | S | M | L | XL | XXL — the EXPECTED size, set at design
                                    #   (XL/XXL almost certainly means it's a stage, not a spec)
-  complexity_actual: null          # stamped at ship: what it ACTUALLY took, same scale.
+  complexity_actual: S             # stamped at ship: what it ACTUALLY took, same scale.
                                    #   Expected-vs-actual drift is what `just calibration` reads.
   verify_verdict: approved  # approved | punch-list | rejected — the OUTCOME of the verify
                                    #   cycle, stamped by `just advance-cycle` when the spec leaves
@@ -83,25 +83,35 @@ cost:
       agent: claude-opus-5-5
       interface: other
       basis: transcript
-      tokens_total: 9566735
-      estimated_usd: 8.01
-      duration_minutes: 33
+      tokens_total: 13106068
+      estimated_usd: 10.14
+      duration_minutes: 47
       recorded_at: 2026-12-01
-      notes: "A FLOOR measured over transcript 2d6c7581-d463-43da-a55f-f1e8ed2444fd.jsonl just before the handback commit (52 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 108 + cache-creation 183,088 (all 1-hour) + cache-read 9,322,767 + output 60,772, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Duration is first-to-last transcript timestamp plus the commit. The PR, CI watch and report that follow are not counted."
+      notes: "A FLOOR measured over transcript 2d6c7581-d463-43da-a55f-f1e8ed2444fd.jsonl just before the handback commit (52 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 108 + cache-creation 183,088 (all 1-hour) + cache-read 9,322,767 + output 60,772, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Duration is first-to-last transcript timestamp plus the commit. The PR, CI watch and report that follow are not counted. RE-SUMMED AT THE SHIP over the whole transcript (67 unique message.ids, all claude-opus-5-5, no subagents): input 142 + cache-creation 197,410 (all 1-hour) + cache-read 12,838,848 + output 69,668 = 13,106,068, 10.14 USD, same pricing; duration is the transcript first-to-last timestamp. The PR, its CI watch and the report after the floor account for the rise."
     - cycle: verify
       handoff: HANDOFF-229
       agent: claude-opus-5-5
       interface: other
       basis: transcript
-      tokens_total: 13217435
-      estimated_usd: 9.96
-      duration_minutes: 110
+      tokens_total: 17307996
+      estimated_usd: 12.44
+      duration_minutes: 133
       recorded_at: 2026-12-01
-      notes: "Verify in a side session started by the PROJ-006 orchestrator. A FLOOR measured before the handback commit over transcript 73d7c1e4-810b-4180-bae2-5cb05d0bdfb4.jsonl (73 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 148 + cache-creation 191,678 (all 1-hour) + cache-read 12,962,990 + output 62,619, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Duration is the transcript first-to-last timestamp plus the commit. The PR and CI wait come after."
+      notes: "Verify in a side session started by the PROJ-006 orchestrator. A FLOOR measured before the handback commit over transcript 73d7c1e4-810b-4180-bae2-5cb05d0bdfb4.jsonl (73 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 148 + cache-creation 191,678 (all 1-hour) + cache-read 12,962,990 + output 62,619, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Duration is the transcript first-to-last timestamp plus the commit. The PR and CI wait come after. RE-SUMMED AT THE SHIP over the whole transcript (89 unique message.ids, all claude-opus-5-5, no subagents): input 182 + cache-creation 209,130 (all 1-hour) + cache-read 17,025,475 + output 73,209 = 17,307,996, 12.44 USD, same pricing; duration is the transcript first-to-last timestamp. The PR, its CI wait and the report after the floor account for the rise."
+    - cycle: ship
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 4255277
+      estimated_usd: 3.85
+      duration_minutes: 35
+      recorded_at: 2026-12-01
+      notes: "Ship in a side session started by the PROJ-006 orchestrator: re-summing the build and verify transcripts, DEC-091 items 7 to 9 accepted with an acceptance section, three signal changes (the perf-sweep signal done, a new path-length risk, the estimate note), the follow-ups table and a STAGE-041 candidate line, the reflection, the stage backlog and the brief, archive, brag. A FLOOR, measured from transcript f118210b-6472-4972-9bc1-86ebab023443.jsonl (29 unique message.ids, all claude-opus-5-5, no subagents) before the commit, the PR and the CI watch: input 58 + cache-creation 127,113 (all 1-hour) + cache-read 4,106,966 + output 21,140, same pricing. Duration is approximate wall time; the transcript's own timestamps cover only its last few minutes, as at the SPEC-111 and SPEC-112 ships. The design is not counted here: it was one session with SPEC-114 and is counted on SPEC-114's design entry."
   totals:
-    tokens_total: 22784170
-    estimated_usd: 17.97
-    session_count: 3
+    tokens_total: 34669341
+    estimated_usd: 26.43
+    session_count: 4
+shipped_at: 2026-12-01
 ---
 
 # SPEC-113: Perf harness alternating rounds and slow-child re-runs
@@ -377,22 +387,34 @@ default path does not change.
 *Appended during **ship**. Three questions, short answers.*
 
 1. **What would I do differently next time?**
-   — <answer>
+   — Put a self-versus-copy control into any acceptance criterion that times two binaries.
+   AC9 compared this branch with `main`, both the same library code, and its rows came in
+   at 0.995 to 1.001, so it passed; but those rows were not the ones the path length moves,
+   and the binaries happened to sit at paths of similar length. The verify found the bias
+   only because it timed a byte-identical copy of the binary against itself and got 0.954x,
+   disjoint. A design that names every input of the measurement (here, where each binary is
+   started from) would have listed the path and asked for that control.
 
 2. **Does any template, constraint, or decision need updating?**
-   — <answer — if yes but not done this session, record it in
-   `/guidance/signals.yaml`: `type: lesson` (with its N-count) for a recurring
-   coding pattern, `type: process-debt` for tooling/process friction. A close
-   then forces the decision. See `docs/signals.md`.>
+   — `DEC-091` items 7 to 9 are accepted, with the verify's sentence in item 7 (both binaries
+   start from links of equal path length) and a section recording the build's and verify's
+   measurements and the two open edges. No template change now. Signals:
+   `single-perf-sweep-cannot-judge-a-thin-time-ceiling` is done (the harness has rounds
+   mode; whether the spec template's perf AC names it is left to the STAGE-041 close);
+   `worktree-path-length-biases-a-cross-binary-timing` is new (a risk, watch), naming the
+   earlier STAGE-041 time judgements the bias could reach; `token-estimate-undershoots-corpus-probing-specs`
+   records that this estimate held.
 
 3. **Is there a follow-up spec I should write now before I forget?**
-   — <answer>
+   — No spec now. The verify's two XS edges (FU-1, FU-2 below) share one STAGE-041
+   candidate line, to be taken with the next harness change. SPEC-114 is next and judges
+   its ceilings with this mode.
 
 4. **Where was the worst defect caught?** — one word from a fixed vocabulary so
    the defect-escape distribution is greppable across specs:
    `design` | `build` | `verify` | `ship` | `escaped` (reached prod/runtime) |
    `none` (clean first try).
-   — <one word>
+   — verify
    *(Runtime/operational defects — the escape-prone class — only exist once the
    artifact meets its real host. `escaped` here is a signal to strengthen the
    §12 behavioral pre-flight for that surface.)*
@@ -404,4 +426,22 @@ default path does not change.
    `impact` field is transcribed from, and both halves are already written above
    (## Context is the before, ## Goal is the after): confirm the prediction,
    don't reconstruct it from memory.
-   — <answer | none>
+   — Before, a thin time ceiling was judged by a hand-written shell loop over `perf-bench`
+   and hand-computed medians in every cycle, and one sweep could not tell a slow-mode child
+   (25 to 35 % slow for its whole life) from a real cost; now
+   `just perf-bench --rounds 5 --against <main's perf-bench>` alternates the two binaries,
+   flags and re-runs any child over 1.20x its row's fastest, checks every child's digest
+   across both, and prints each row's median ratio, ranges and whether they are disjoint,
+   with `main` against itself reading 0.995x to 1.001x.
+
+## Follow-ups
+
+Raised in HANDOFF-227 (build) and HANDOFF-229 (verify), numbered here. The verify's fix
+and tests are in PR 419, merged as `e6502ac`.
+
+| id | finding | disposition |
+|---|---|---|
+| `FU-1` | `check_against` accepts an existing file that is not executable: the run then spends this binary's children of the first row and every `against` child fails (exit status 126), exit 1 instead of the usage error (exit 2) up front | `spec: STAGE-041 candidate line` — the harness's two edges, [XS] |
+| `FU-2` | A row with `self` children but no `against` ones (the `against` binary refuses the row) prints `no children` in the rounds table, which reads as if neither binary ran | `spec: STAGE-041 candidate line` — the same line as FU-1 |
+| `FU-3` | `--entry` is a substring match, so `--entry develop` also selects the `developed_mix` rows and `--entry colour_u16` the threaded form (as before SPEC-113) | `closed` — existing behaviour, noted for SPEC-114's runs in HANDOFF-227 and HANDOFF-229 |
+| `FU-4` | With `--against`, the ratio carried a bias of about 5 % on some rows from the binaries' path lengths (verify V-1) | `fixed` — PR 419, equal-length links, `DEC-091` item 7; the by-hand hazard is `signal: worktree-path-length-biases-a-cross-binary-timing` |

@@ -21,7 +21,7 @@ repo:
 created_at: 2026-11-28
 supersedes: null
 superseded_by: null
-status: accepted                   # items 7 to 9 proposed by SPEC-113's design (2026-12-01), accepted at its ship. Items 1 to 6: at the SPEC-107 ship, 2026-11-29 (verify HANDOFF-216 approved it); jysf accepts by merging the ship PR
+status: accepted                   # items 7 to 9 at the SPEC-113 ship, 2026-12-01 (proposed by its design; verify HANDOFF-229 approved them). Items 1 to 6: at the SPEC-107 ship, 2026-11-29 (verify HANDOFF-216 approved it); jysf accepts by merging the ship PR
 deciders: [claude, jysf]
 
 affected_scope:
@@ -84,7 +84,7 @@ Every time and memory number in STAGE-041 comes from `just perf-bench`
    measures on the same machine with the same command. When the machine changes, it
    re-runs the baseline at main first and records both.
 
-7. **Repeated rounds** (*proposed by SPEC-113's design, 2026-12-01; accepted at its ship*).
+7. **Repeated rounds** (*proposed by SPEC-113's design, 2026-12-01; accepted at its ship, 2026-12-01*).
    `--rounds N` runs N children per applicable row; `--against PATH` names another
    `perf-bench` executable (say `main`'s, built in its own worktree) whose children run
    with the same `--child` arguments. Rounds are outermost; within a round each row runs
@@ -172,6 +172,34 @@ SPEC-107's design probe (2026-11-28, Apple M4 Pro) showed the following:
 - Revisit if two runs of the same commit on the same machine differ by more than 10 % in
   best time. That would mean best of 5 is too noisy and N should rise. Revisit also if an
   optimisation's win shows in footprint but not in RSS, or the other way round.
+
+## Accepted at the SPEC-113 ship (2026-12-01)
+
+Items 7 to 9: design PR 417 (shared with SPEC-114), build PR 418 (merged as `3f10925`),
+verify PR 419 (approved, merged as `e6502ac`).
+
+- **The equal-length start paths are part of item 7.** The verify found that, with
+  `--against`, a binary's start path length alone moved some rows by about 5 %:
+  byte-identical copies at path lengths 198 and 202 read Pixel `colour_f32` at 0.942x to
+  0.953x, disjoint on every repeat, while lengths 206 to 262 read 0.993x to 1.006x. The path
+  sits on the child's initial stack (`argv[0]` and the executable path), so it shifts stack
+  alignment, and the bias follows the binary, which alternation cannot cancel. Both binaries
+  now start from links of equal length in one temporary directory, removed after the run; a
+  link of this binary's path length to the copy that read 0.946x read 0.998x to 1.001x. The
+  same hazard applies to any by-hand main-versus-branch timing run from worktrees whose
+  paths differ in length (signal `worktree-path-length-biases-a-cross-binary-timing`).
+- **Measured.** At the build, main against main on the Q2 `develop` rows and Pixel
+  `colour_u16` (five rounds, load 3.1 to 4.0): every ratio 0.995 to 1.001, ranges
+  overlapping, no slow child. A forced slow child (2.004x) was flagged and re-run with exit
+  0; a perturbed digest gave four named mismatch lines and exit 1. At the verify, after the
+  fix: AC9 rows 0.998 to 1.000, and Q3 and Pixel rows 0.973 to 1.011 at load 4.6 to 6.7. A
+  default sweep spawns the same 63 children in the same order and writes the same keys and
+  digests as before; every committed report still reads.
+- **Two small edges left open** (SPEC-113 FU-1, FU-2): an `--against` path that is an
+  existing but non-executable file passes the pre-check, so every `against` child fails
+  (exit 1) after this binary's children have run, where exit 2 up front was meant; and a row
+  where only this binary has children prints `no children` in the versus section. Neither
+  changes a measured number.
 
 ## References
 
