@@ -2444,7 +2444,7 @@ mod tests {
     ) -> Vec<i32> {
         assert_eq!(samples.len(), cols * rows, "samples must be cols*rows");
         assert!(
-            restart_interval == 0 || restart_interval % cols == 0,
+            restart_interval.is_multiple_of(cols),
             "T.81 H.1.1: a restart interval is whole rows (DEC-096)"
         );
         let pt = point_transform;
@@ -2631,7 +2631,7 @@ mod tests {
             "samples must be 2*x_per_comp*rows"
         );
         assert!(
-            restart_interval == 0 || restart_interval % x_per_comp == 0,
+            restart_interval.is_multiple_of(x_per_comp),
             "T.81 H.1.1: a restart interval is whole MCU-rows (DEC-096)"
         );
         let pt = point_transform;
@@ -5042,11 +5042,14 @@ mod tests {
         spec115_assert_samples(&out, &SPEC115_T_SAMPLES, "fixture T, dense");
     }
 
+    /// One window case: (stream, frame plane width, plane stride, plane rows,
+    /// window, expected frame samples, fixture name).
+    type Spec115WindowCase<'a> = (&'a [u8], usize, usize, usize, Window, &'a [u16], &'a str);
+
     #[test]
     fn restart_interval_first_row_through_a_window() {
         const SENTINEL: u16 = 0xFFFF;
-        // (stream, frame plane width, plane stride, plane rows, window, samples)
-        let cases: [(&[u8], usize, usize, usize, Window, &[u16], &str); 2] = [
+        let cases: [Spec115WindowCase<'_>; 2] = [
             (
                 &SPEC115_S,
                 3,

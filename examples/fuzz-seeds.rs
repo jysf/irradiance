@@ -1281,7 +1281,7 @@ fn lj_encode(
 ) -> Vec<u8> {
     assert_eq!(samples.len(), cols * rows, "samples must be cols*rows");
     assert!(
-        restart_interval == 0 || restart_interval % cols == 0,
+        restart_interval.is_multiple_of(cols),
         "T.81 H.1.1: a restart interval is whole rows (DEC-096)"
     );
     let pt = point_transform;
