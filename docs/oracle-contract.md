@@ -145,19 +145,27 @@ conv=swab` route, reimplemented as `parse_raw_pixel_pgm` +
 `locate_first_difference`) rather than left as "digests differ" — the surface
 `SPEC-014` will use to debug a 47-megapixel plane against this oracle.
 
-### ⚠ Rows that are not a whole number of bytes are unsettled — `SPEC-057`, 2026-11-11
+### Rows that are not a whole number of bytes — settled for strips by `DEC-097` (`SPEC-116`, 2026-12-02)
 
-A sub-byte plane whose row is not a whole number of bytes (e.g. 14-bit × 6
-columns = 84 bits) has **no agreed layout**. TIFF 6.0 says Compression 1 pads
-each row to a byte boundary; irradiance's reader (`DEC-008`, `src/plane.rs`)
-reads each strip as one continuous bitstream; and in the SPEC-057 design probe
-dnglab 0.7.2 matched **neither** — the continuous stream came back with rows 1
-and 3 zero, the row-padded one garbled. No held corpus file has such rows, so
-nothing is broken today and nothing here settles it. The test-only DNG writer
-(`tests/support/dng_writer.rs`) therefore **refuses** them with
-`WriteError::RowNotWholeBytes` rather than encode one guess as a fixture. If a
-real file ever needs this, it gets its own spec and DEC, with a fixture whose
-checksum dnglab can be made to agree with.
+A sub-byte plane whose row is not a whole number of bytes (e.g. 14-bit × 5
+columns = 70 bits) starts every row on a byte, as TIFF 6.0 §3 says for
+Compression 1: the row's last byte carries the unused bits, and a strip of
+`rows` rows is `rows × ceil(width × bits / 8)` bytes. `SPEC-057`'s design probe
+(2026-11-11) had left this unsettled: irradiance then read each strip as one
+continuous bitstream, and dnglab 0.7.2 matched neither form. `SPEC-116` settled
+it for strips (`DEC-097`): its four fixtures are packed by hand from bit strings,
+and Adobe `dng_validate` 1.7.1 (a local cross-check, never in CI) decodes them to
+the hand values and reads the continuous form by the row-padded rule or refuses
+it. Since dnglab 0.7.2 matched neither form in `SPEC-057`'s probe, no
+`--raw-checksum` pin covers such a plane; the hand fixtures in
+`tests/plane_row_padding.rs` are its oracle. No held corpus file
+has such rows.
+
+Still refused: a **tile** row that is not whole bytes
+(`Error::UnsupportedTileRowBits`; TIFF 6.0 §15 makes `TileWidth` a multiple of
+16, so a conforming tile row always is), and the test-only DNG writer
+(`tests/support/dng_writer.rs`) still refuses such rows with
+`WriteError::RowNotWholeBytes`. Lifting either is its own spec.
 
 ## ⚠ This oracle is single-sourced
 

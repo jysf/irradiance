@@ -399,7 +399,10 @@ fn plane_seeds() -> Vec<(&'static str, Vec<u8>)> {
 }
 
 /// `SPEC-068` (`DEC-063`): seeds for the plane target's units differential,
-/// one per unit kind. The target takes `max_band_rows = 1 + (last byte % 64)`,
+/// one per unit kind: strip bands with whole-byte rows, strip bands whose rows
+/// are not whole bytes (each row padded to a byte, `DEC-097`; there is no
+/// uncompressed whole-strip unit), and tile rows. The target takes
+/// `max_band_rows = 1 + (last byte % 64)`,
 /// so each seed ends in one byte past every strip or tile that picks its band.
 fn unit_seeds() -> Vec<(&'static str, Vec<u8>)> {
     use dng_writer::{write_dng, DngDescription, DngMeta, IfdLayout, Organisation, Payload};
@@ -414,10 +417,10 @@ fn unit_seeds() -> Vec<(&'static str, Vec<u8>)> {
     let mut banded = strips_seed(4, 7, 12, 3, &ramp(4 * 7, 12));
     banded.push(0x01);
     // A 12-bit 5 x 6 plane in strips of 2 rows: rows of 60 bits are NOT whole
-    // bytes, so each strip is one unit whatever the band (the trailing 0x00
-    // asks for bands of 1 row).
-    let mut whole_strips = strips_seed(5, 6, 12, 2, &ramp(5 * 6, 12));
-    whole_strips.push(0x00);
+    // bytes, so each row is padded to 8 bytes (DEC-097) and each strip still
+    // splits into bands (the trailing 0x00 asks for bands of 1 row).
+    let mut odd_bands = strips_seed(5, 6, 12, 2, &ramp(5 * 6, 12));
+    odd_bands.push(0x00);
     // An 8-bit 16 x 10 plane in 8 x 4 tiles: three tile rows, the last one
     // clipped to 2 rows.
     let mut tile_rows = write_dng(&DngDescription {
@@ -442,14 +445,14 @@ fn unit_seeds() -> Vec<(&'static str, Vec<u8>)> {
     tile_rows.push(0x02);
     vec![
         ("units-strip-bands-12bit-short-last", banded),
-        ("units-whole-strips-12bit-odd-width", whole_strips),
+        ("units-strip-bands-12bit-odd-width", odd_bands),
         ("units-tile-rows-partial-last", tile_rows),
     ]
 }
 
 /// A one-IFD, little-endian, uncompressed `width x height` plane at `bits`
-/// (12 here: an MSB-first bitstream per strip, each strip's last byte padded,
-/// `DEC-008`), cut into strips of `rows_per_strip` rows. The strip arrays live
+/// (12 here: an MSB-first bitstream per row, each row's last byte padded,
+/// `DEC-008`, `DEC-097`), cut into strips of `rows_per_strip` rows. The strip arrays live
 /// at 256 and 384; the payload starts at 512.
 fn strips_seed(width: u32, height: u32, bits: u32, rows_per_strip: u32, plane: &[u16]) -> Vec<u8> {
     let order = tiff::Order::Little;
@@ -469,9 +472,11 @@ fn strips_seed(width: u32, height: u32, bits: u32, rows_per_strip: u32, plane: &
         }
         out
     };
+    // Each row packed on its own (TIFF 6.0 §3); a strip is its rows
+    // concatenated.
     let strips: Vec<Vec<u8>> = plane
         .chunks((rows_per_strip * width) as usize)
-        .map(pack)
+        .map(|strip| strip.chunks(width as usize).flat_map(pack).collect())
         .collect();
     let count = strips.len() as u32;
     let mut entries = vec![
