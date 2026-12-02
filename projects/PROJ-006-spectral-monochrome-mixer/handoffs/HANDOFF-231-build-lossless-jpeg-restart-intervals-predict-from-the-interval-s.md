@@ -59,7 +59,7 @@ handback:
   completed_at: 2026-12-02         # YYYY-MM-DD
   notes: "Build in a side session started by the PROJ-006 orchestrator. A FLOOR measured just before the handback commit over transcript 23de5c89-d302-4719-96a8-46e1530bdc2e.jsonl (71 unique message.ids, all claude-opus-5-5, no subagents): input 144 + cache-creation 197,493 (all 1-hour) + cache-read 12,952,257 + output 53,421, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The CI wait and final report that follow are not counted; the ship re-sums the whole transcript."
                                    # if unusual; double-quote it — an unquoted " #" starts a YAML comment
-  synced_at: null                  # stamped by `just handback-sync` — do not edit
+  synced_at: 2026-12-02
 ---
 
 # HANDOFF-231: lossless-JPEG restart intervals predict from the interval's first row

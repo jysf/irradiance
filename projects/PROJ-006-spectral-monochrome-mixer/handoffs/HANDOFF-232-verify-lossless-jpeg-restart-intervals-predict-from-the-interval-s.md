@@ -55,10 +55,10 @@ handback:
   estimated_usd: 9.73              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
   duration_minutes: 15
   branch: verify/spec-115-restart-first-row
-  pr: null
+  pr: 429
   completed_at: 2026-12-02         # YYYY-MM-DD
   notes: "Verify in a side session started by the PROJ-006 orchestrator. A FLOOR measured before the handback commit over transcript fb05214f-bc21-458d-944a-cc6f2c955f17.jsonl (72 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 154 + cache-creation 188,911 (all 1-hour) + cache-read 13,329,806 + output 47,116, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Duration is the transcript first-to-last timestamp plus the commit. The PR and CI wait come after." # if unusual; double-quote it — an unquoted " #" starts a YAML comment
-  synced_at: null                  # stamped by `just handback-sync` — do not edit
+  synced_at: 2026-12-02
 ---
 
 # HANDOFF-232: Lossless-JPEG restart intervals predict from the interval's first row
@@ -122,7 +122,7 @@ section, set both statuses to `completed`, and return the verdict.
 
 ### Execution notes
 
-- **Branch / PR:** `verify/spec-115-restart-first-row` (stacked on `fix/spec-115-restart-first-row`), PR_LINK
+- **Branch / PR:** `verify/spec-115-restart-first-row` (stacked on `fix/spec-115-restart-first-row`), https://github.com/jysf/irradiance/pull/429
 - **Completed at:** 2026-12-02
 - **All acceptance criteria met?** yes, AC1 to AC12, each checked with my own evidence below.
 - **For `verify`:** ✅ APPROVED at build head `360469c`, with two non-blocking follow-ups (F-1, F-2). No `src/` change.

@@ -6,19 +6,19 @@
 task:
   id: SPEC-115
   type: story                      # epic | story | task | bug | chore
-  cycle: build  # frame | design | build | verify | ship
+  cycle: ship  # frame | design | build | verify | ship
   blocked: false
   priority: high                   # critical | high | medium | low
   complexity: S                    # XS | S | M | L | XL | XXL — the EXPECTED size, set at design
                                    #   (XL/XXL almost certainly means it's a stage, not a spec)
   complexity_actual: null          # stamped at ship: what it ACTUALLY took, same scale.
                                    #   Expected-vs-actual drift is what `just calibration` reads.
-  verify_verdict: null             # approved | punch-list | rejected — the OUTCOME of the verify
+  verify_verdict: approved  # approved | punch-list | rejected — the OUTCOME of the verify
                                    #   cycle, stamped by `just advance-cycle` when the spec leaves
                                    #   verify (same three verdicts Prompt 4 already returns).
                                    #   Recorded in front-matter, not just prose, so "verify never
                                    #   rejects anything" stops being a hunch and becomes a number.
-  verify_rounds: []                # every verify outcome, oldest first, appended by
+  verify_rounds: [approved]  # every verify outcome, oldest first, appended by
                                    #   `just advance-cycle` each time the spec leaves verify.
                                    #   verify_verdict keeps only the LAST one, so a spec sent
                                    #   back and then approved read as "approved": irradiance's
@@ -78,10 +78,30 @@ cost:
       duration_minutes: 16
       recorded_at: 2026-12-02
       notes: "Design in a side session started by the PROJ-006 orchestrator: T.81 read from the W3C PDF (H.1.1, H.1.2.1, H.2.1, Table B.7), two lossless-JPEG streams hand-encoded and decoded on main 319051b in a scratch worktree (no repo source edited), the same streams cross-checked with Adobe dng_validate 1.7.1, a mid-row restart probe, a DRI scan of the 17-file corpus, DEC-096, this design, HANDOFF-231 and the build prompt. A FLOOR measured just before the commit over transcript 19bfb347-0e71-45d1-9b5a-3045a030687e.jsonl (70 unique message.ids, all claude-opus-5-5): input 142 + cache-creation 216,826 (all 1-hour) + cache-read 13,137,976 + output 75,015, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x; plus one claude-haiku-5-5 web-fetch subagent of 82,102 tokens (about 0.06 USD at 1 and 5 USD per million). Duration is the main transcript's first-to-last timestamp. The PR and CI watch that follow are not counted; the ship re-sums the whole transcript."
+    - cycle: build
+      handoff: HANDOFF-231
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 13203315
+      estimated_usd: 9.79
+      duration_minutes: 32
+      recorded_at: 2026-12-02
+      notes: "Build in a side session started by the PROJ-006 orchestrator. A FLOOR measured just before the handback commit over transcript 23de5c89-d302-4719-96a8-46e1530bdc2e.jsonl (71 unique message.ids, all claude-opus-5-5, no subagents): input 144 + cache-creation 197,493 (all 1-hour) + cache-read 12,952,257 + output 53,421, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The CI wait and final report that follow are not counted; the ship re-sums the whole transcript."
+    - cycle: verify
+      handoff: HANDOFF-232
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 13565987
+      estimated_usd: 9.73
+      duration_minutes: 15
+      recorded_at: 2026-12-02
+      notes: "Verify in a side session started by the PROJ-006 orchestrator. A FLOOR measured before the handback commit over transcript fb05214f-bc21-458d-944a-cc6f2c955f17.jsonl (72 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 154 + cache-creation 188,911 (all 1-hour) + cache-read 13,329,806 + output 47,116, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Duration is the transcript first-to-last timestamp plus the commit. The PR and CI wait come after."
   totals:
-    tokens_total: 0
-    estimated_usd: 0
-    session_count: 0
+    tokens_total: 40281363
+    estimated_usd: 30.19
+    session_count: 3
 ---
 
 
