@@ -18,7 +18,7 @@ handoff:
   from_role: architect
   to_role: implementer             # implementer | verifier
   created_at: 2026-12-02
-  status: pending                  # pending | accepted | completed | rejected
+  status: completed                # pending | accepted | completed | rejected
 
 task:
   spec_id: SPEC-115
@@ -46,18 +46,19 @@ repo:
 # write why in `notes` — then set `cost.metering_source: none` in
 # .repo-context.yaml so the gate stops asking. Do not invent a number.
 handback:
-  status: null                     # completed | blocked | rejected
-  agent: null                      # the model that ACTUALLY ran (message.model) —
+  status: completed                # completed | blocked | rejected
+  agent: claude-opus-5-5           # the model that ACTUALLY ran (message.model) —
                                    #   to_agent above is a prediction from tier_map
   verdict: null                    # verify handoffs: approved | punch-list | rejected
-  basis: null                      # transcript | agent-result | slash-cost | api-usage | estimate
-  tokens_total: null               # REAL combined count — what cost-audit reads
-  estimated_usd: null              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
-  duration_minutes: null
-  branch: null
-  pr: null
-  completed_at: null               # YYYY-MM-DD
-  notes: null                      # if unusual; double-quote it — an unquoted " #" starts a YAML comment
+  basis: transcript                # transcript | agent-result | slash-cost | api-usage | estimate
+  tokens_total: 13203315           # REAL combined count — what cost-audit reads
+  estimated_usd: 9.79              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
+  duration_minutes: 32
+  branch: fix/spec-115-restart-first-row
+  pr: https://github.com/jysf/irradiance/pull/428
+  completed_at: 2026-12-02         # YYYY-MM-DD
+  notes: "Build in a side session started by the PROJ-006 orchestrator. A FLOOR measured just before the handback commit over transcript 23de5c89-d302-4719-96a8-46e1530bdc2e.jsonl (71 unique message.ids, all claude-opus-5-5, no subagents): input 144 + cache-creation 197,493 (all 1-hour) + cache-read 12,952,257 + output 53,421, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The CI wait and final report that follow are not counted; the ship re-sums the whole transcript."
+                                   # if unusual; double-quote it — an unquoted " #" starts a YAML comment
   synced_at: null                  # stamped by `just handback-sync` — do not edit
 ---
 
@@ -186,43 +187,70 @@ If you cannot complete the task:
 
 ## Handback
 
-*Filled in by the receiving agent. The orchestrator does not reconstruct any of
-this — it transcribes it. The reflection questions are part of completion.*
-
 ### Execution notes
 
-- **Branch / PR:** [link]
-- **Completed at:** YYYY-MM-DD
-- **All acceptance criteria met?** yes/no (if no, explain)
-- **For `verify`:** the verdict — ✅ APPROVED (at commit SHA) / ⚠ PUNCH LIST / ❌ REJECTED
+- **Branch / PR:** `fix/spec-115-restart-first-row`, https://github.com/jysf/irradiance/pull/428
+- **Completed at:** 2026-12-02
+- **All acceptance criteria met?** yes. AC1 to AC12 as the PR lists them.
+  - **Red first:** with the difference helpers and the new tests on the old rule, five
+    tests were red exactly as the spec predicted: S index 7 (105 against 60), T index 10
+    (105 against 70), the S window at frame row 2 (105 against 60), S's row-2
+    differences (−35 and −60 against +10 and +10), and the 3 × 2 `Ri = 2` stream parsed
+    `Ok`. `restart_interval_error_surface` needs the variant, so it was added first.
+  - **Mutants:** all ten red in a scratch copy, the named test among each one's failures
+    (M1 one-component and window; M2 two-component and window; M3 one-component; M4
+    two-component; M5 refusal, seed replay, `two_component_restart_is_pinned`; M6
+    `two_component_interleaved_decodes_bit_exact` and the refusal test; M7
+    one-component; M8 one-component; M9 `lj92_differences_match_t81_by_hand` and the
+    round trips; M10 `decode_into_is_unchanged_on_lj92_streams_with_restarts`). None
+    equivalent. Script and output in the notes folder
+    (`spec-115-build-mutants.py.txt`, `spec-115-build-mutants-output.txt`).
+  - **`just test`** with `IRRADIANCE_CORPUS_DIR` set: 1,152 passed, 0 failed, 1 ignored
+    (the existing SB-1 test), 17/17 corpus files present, no tier-B test skipped.
+  - **Seeds:** `cargo run --example fuzz-seeds` added exactly `valid-restart-pred2-p8` and
+    `restart-not-whole-rows`; no existing seed changed. `ljpeg` fuzz 11,995,415 runs and
+    `plane` 6,841,262 runs, 611 s each, zero crashes.
+  - **Gates:** `lint-ci`, `fmt-check`, `doc-check`, `lint-no-allow`, `wasm-check`,
+    `validate`, `cost-audit` and `decisions-audit` pass; `decisions-index` left
+    `INDEX.md` unchanged.
+  - **Maintainer answers (both YES):** `DEVELOP_VERSION` goes to `"9"` here, and an
+    interval that is not whole rows is refused at `parse_headers`. Recorded in the spec's
+    `DEVELOP_VERSION` section and the timeline. DEC-096 stays `proposed`; ship accepts it.
 
 ### Cost self-report
 
-Mirror what you put in the `handback:` front-matter, and say where the number
-came from. **This is the number that lands in the spec** — the orchestrator
-transcribes it via `just handback-sync`, it does not estimate it.
-
-- **Tokens (total):** <real number, or null + why>
-- **Estimated USD:** <number, or null>
-- **Duration (minutes):** <estimate>
-- **Source of the number:** `/cost` | API `usage` | harness report | none available
+- **Tokens (total):** 13,203,315 (a floor, measured before this commit)
+- **Estimated USD:** 9.79
+- **Duration (minutes):** 32
+- **Source of the number:** this session's transcript, per `docs/cost-tracking.md`
+  "Measuring a cycle" (deduplicated by `message.id`, largest `output_tokens`).
 
 ### Drift and new artifacts
 
-- **New decisions emitted:**
-  - `DEC-NNN` — <title> (if any)
+- **New decisions emitted:** none. DEC-051's tally line gains one sentence for the new
+  variant (84 variants, Corrupt 34), as `tests/error_kind.rs` requires.
 - **Deviations from spec:**
-  - [list]
-- **Follow-up work identified:**
-  - [any new specs that should be added to the stage's backlog]
+  - `DEVELOP_VERSION` is pinned in seven asserts across six test files, not five in four:
+    `tests/warp_alpha.rs:340` and `tests/orientation_tiles.rs:302` also pin it. All seven
+    moved to `"9"` naming DEC-096.
+  - The new variant also needed an entry in `tests/error_kind.rs` (and its counts) and
+    DEC-051's tally line; neither is in the spec's Outputs.
+  - `two_component_restart_is_pinned` round-trips `ri` {4, 8} under predictors 1 and 7
+    (not only 1), so the pin sees the first-row rule; {1, 2, 3} are asserted refused.
+  - The `Ri = 0` accepted case is checked at `parse_headers` (S patched to 0), since S's
+    entropy carries an `RST0`.
+- **Follow-up work identified:** none new; STAGE-042's other findings stay on its
+  backlog.
 
 ### Reflection (3 questions, short answers)
 
 1. **What was unclear in the spec or handoff that slowed you down?**
-   — <answer>
+   — Little. The `DEVELOP_VERSION` pin list was short by two files, and the
+   `tests/error_kind.rs` table and DEC-051 count were not listed.
 
 2. **Was there a constraint or decision that should have been listed but wasn't?**
-   — <answer>
+   — DEC-051: every new `Error` variant updates its classification table and count.
 
 3. **If you did this task again, what would you do differently?**
-   — <answer>
+   — Grep every `DEVELOP_VERSION` and `Error` variant registry up front, and run
+   `lint-ci` before the long gates (clippy's `is_multiple_of` cost a second commit).

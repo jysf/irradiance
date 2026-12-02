@@ -8,6 +8,6 @@ Cycle prompts live in `prompts/SPEC-115-<cycle>.md`.
 ## Instructions
 
 - [x] **design** — completed 2026-12-02
-- [~] **build** — prompt: `prompts/SPEC-115-build.md` (in progress 2026-12-02; maintainer answered both design questions YES: bump to `"9"`, refuse non-whole-row intervals)
+- [x] **build** — completed 2026-12-02 (PR 428; maintainer answered both design questions YES: bump to `"9"`, refuse non-whole-row intervals)
 - [ ] **verify** — prompt: pending (waiting on build)
 - [ ] **ship** — prompt: pending (waiting on verify)
