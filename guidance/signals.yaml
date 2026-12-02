@@ -2269,12 +2269,20 @@ signals:
       2,836-line sweep and two fuzz targets for ten minutes each. Like SPEC-108 (1.20x), not
       the several-fold kind, so stays at N=2. For an M spec with four changes, price the
       build and verify at about 40M and 30M.
+      ══ SPEC-113 SHIP, 2026-12-01: on the estimate, an S tooling spec. ══
+      Estimate 36M as a three-cycle sum (build 18M, verify 14M, ship 4M; the design was one
+      session with SPEC-114 and is counted there). Actual, re-summed from the transcripts:
+      build 13.1M, verify 17.3M, ship 4.3M as a floor, 34.7M in all (26.43 USD), 0.96
+      times the estimate. The build came in under (no library change, pure helpers
+      first); the verify ran about a quarter over, chasing the path-length bias it found
+      (V-1) through copies of the binary at several path lengths. Neither an undershoot nor the several-fold
+      kind; stays at N=2.
   - id: single-perf-sweep-cannot-judge-a-thin-time-ceiling
     type: process-debt
     summary: "A pre-registered time ceiling with a margin under about 2 % cannot be judged from one just perf-bench sweep on this laptop: about one child process in five runs 25 to 35 % slow for its whole life and does not reproduce, and runs outside that mode still spread by a few percent. A single sweep under the ceiling can be luck; acceptance should rest on repeated runs of the target rows, or the harness should flag a slow-mode child."
     evidence: "N=1, STAGE-041 2026-11-30. SPEC-110's build (HANDOFF-221) passed its 0.88x ceiling in one full sweep with SL3 mix_plane at 2,163 ms against 2,172 (0.4 % margin), Q3 at 0.87x and Q2 at 0.87x. Its verify (HANDOFF-222) re-ran the build head seven to twelve times a row: SL3 mix_plane 2,141 to 2,197 ms, over its ceiling in 5 of 12 runs; Q3 over in 3 of 12; Q2 over in 2 of 7. The same verify saw about one child in five run 25 to 35 % slow as a whole process (Q2 srgb_plane_u16 1,907 to 1,937 ms against 1,496 to 1,507 a minute later, same binary), with either binary, never reproducing back to back, on a machine with Safari holding 0.5 to 1 core at load 2.8 to 5.4. The verify then fixed the cause (V-1, the saturating tap index) and the rows moved to 0.76x to 0.80x, so the ship was not at risk; the build's pass itself was not evidence."
     bar: "N=2 same-outcome"
-    status: watch
+    status: done
     disposition_at: stage-close
     first_flagged: 2026-11-30
     last_touched: 2026-12-01
@@ -2312,6 +2320,56 @@ signals:
       at 0.988x: the noise this signal describes, again told apart by the rounds. Two specs
       now judge time this way without a mis-call; still N=1 for the failure itself, and the
       STAGE-041 close can codify fix (1) in the spec template's perf AC.
+      ══ SPEC-113 SHIP, 2026-12-01: DONE, fix (2) built into the harness. ══
+      just perf-bench now has --rounds N and --against PATH (DEC-091 items 7 to 9, accepted
+      at this ship; build PR 418, verify PR 419): alternating rounds of two binaries, one
+      child of each per row per round, the first binary alternating; a child whose best is
+      more than 1.20 times its row's fastest (integer rule) prints a SLOW-CHILD line, is left
+      out of the row's median and gets a replacement after the last round, at most two per
+      binary and row; each row reports both medians, the ratio, both ranges and whether they
+      are disjoint; every child of both binaries must give the same digest. A single sweep
+      still cannot see slow mode (one child per row has nothing to compare with), so thin
+      ceilings are judged on rounds, which is fix (1) as practice. SPEC-114 is the first spec
+      to judge its ceilings with the built-in mode. Its verify found that the ratio itself
+      carried a bias from the binaries' path lengths, fixed before merge and recorded as
+      worktree-path-length-biases-a-cross-binary-timing. Whether the spec template's perf AC
+      should name the rounds mode is left to the STAGE-041 close.
+  - id: worktree-path-length-biases-a-cross-binary-timing
+    type: risk
+    summary: "Two byte-identical perf-bench binaries started from paths of different length can time some rows about 5 % apart, every repeat, because the start path sits on the child's initial stack and shifts its alignment; any main-versus-branch timing run from worktrees whose paths differ in length can carry that bias, and alternating the order cannot cancel it."
+    evidence: "N=1, SPEC-113 verify (HANDOFF-229 V-1, 2026-12-01). A self-versus-copy run (cp of the same binary) read Pixel colour_f32 at 0.954x, disjoint, in both spawn positions; copies at path lengths 198 and 202 read 0.942x to 0.953x on every repeat, lengths 206 to 262 read 0.993x to 1.006x, and a symlink of the original's length (143) to the copy that read 0.946x read 0.998x to 1.001x. Before the fix a 20-row colour run of branch against main put Pixel colour_f32 at 0.981x and every other row at 0.996x to 1.005x, so the size depends on the row. Fixed in the harness before merge: with --against both binaries start from links of equal length in one directory (DEC-091 item 7)."
+    bar: null
+    status: watch
+    disposition_at: stage-close
+    first_flagged: 2026-12-01
+    last_touched: 2026-12-01
+    raised_by: claude
+    notes: |
+      Recorded at the SPEC-113 ship. The built-in rounds mode is safe; the hazard is in
+      timing by hand. Every earlier STAGE-041 time judgement compared binaries from two
+      worktrees (a scratch main worktree and the spec's own) whose paths need not have been
+      the same length, so any of them could carry a bias of up to about 5 % on some rows.
+      Which judgements that could touch:
+      - Unaffected in conclusion: the gains of 20 % or more, judged against ceilings with
+        several percent to spare: SPEC-108's threading (Q3 4.3 s to 0.61 s), SPEC-110's CA
+        step (0.76x to 0.80x against 0.88x), SPEC-112's developed mix (0.777x to 0.803x
+        against 0.82x and 0.86x) and mono develop (0.647x to 0.658x against 0.72x), and
+        SPEC-114's design rounds (0.818x to 0.841x against 0.87x and 0.88x, about 4 % of
+        margin, which SPEC-114's build and verify re-judge with the fixed harness). Peak
+        memory is read from the OS per child and is not a timing, so every memory judgement
+        (SPEC-109, SPEC-111, SPEC-112) stands.
+      - Within reach of the bias: the near-1.00x guards and the small differences read as
+        real. SPEC-111's 14 target rows at 0.983x to 1.021x against 1.04x, and its reading
+        that the M11 mix_plane's 1.013x to 1.028x is about 2 % real because the ranges were
+        disjoint (that is the shape the bias makes, so it may be the path, not the code).
+        SPEC-112's untouched mix_plane at 0.977x and 1.002x and the M11 developed_mix at
+        0.982x against 1.01x. SPEC-114's design guard rows (Pixel 0.956x to 1.002x, M11
+        0.998x and 1.003x against 1.04x). None of these changes a shipped output (the digest
+        gate is unaffected), and none is re-measured here.
+      Falsifier and fix for anything timed by hand: start both binaries from paths of the
+      same length (a link in one directory, as the harness now does), or use just perf-bench
+      --against. If a by-hand comparison is ever needed again, check a self-versus-copy
+      control first: it should read 1.00x within the round's spread.
   - id: parallel-pr-changelog-entries-land-under-the-promoted-version
     type: process-debt
     summary: "A PR that adds CHANGELOG entries under [Unreleased] and merges after a release prep (which renamed [Unreleased] to the version and opened a fresh one) merges cleanly, but its entries land under the released version's heading, and anything else merged before the tag would be in the release."
