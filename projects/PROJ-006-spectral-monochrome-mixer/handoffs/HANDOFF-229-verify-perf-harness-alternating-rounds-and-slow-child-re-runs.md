@@ -55,10 +55,10 @@ handback:
   estimated_usd: 9.96              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
   duration_minutes: 110
   branch: verify/spec-113-perf-rounds
-  pr: null
+  pr: 419
   completed_at: 2026-12-01               # YYYY-MM-DD
   notes: "Verify in a side session started by the PROJ-006 orchestrator. A FLOOR measured before the handback commit over transcript 73d7c1e4-810b-4180-bae2-5cb05d0bdfb4.jsonl (73 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 148 + cache-creation 191,678 (all 1-hour) + cache-read 12,962,990 + output 62,619, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Duration is the transcript first-to-last timestamp plus the commit. The PR and CI wait come after."                      # if unusual; double-quote it — an unquoted " #" starts a YAML comment
-  synced_at: null                  # stamped by `just handback-sync` — do not edit
+  synced_at: 2026-12-01
 ---
 
 # HANDOFF-229: Perf harness alternating rounds and slow-child re-runs
@@ -143,7 +143,7 @@ If you cannot complete the task:
 
 ### Execution notes
 
-- **Branch / PR:** `verify/spec-113-perf-rounds`, PR_LINK (base `feat/spec-113-perf-rounds`, PR 418)
+- **Branch / PR:** `verify/spec-113-perf-rounds`, https://github.com/jysf/irradiance/pull/419 (base `feat/spec-113-perf-rounds`, PR 418)
 - **Completed at:** 2026-12-01
 - **All acceptance criteria met?** yes, AC1 to AC10, each checked independently. One defect
   outside the ACs was found and fixed on this branch (V-1 below).
