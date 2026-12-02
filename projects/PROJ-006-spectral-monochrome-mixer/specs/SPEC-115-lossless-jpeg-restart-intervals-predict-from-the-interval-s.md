@@ -223,6 +223,13 @@ and this is that spec. So `DEVELOP_VERSION` goes `"8"` → `"9"` here (DEC-096).
 and 3 ride on it if they change output. This is an open question for the maintainer: the
 alternative reading is "held files only", under which this spec would not bump.
 
+**Answered at build (2026-12-02):** the maintainer answered both design questions YES.
+(1) This spec bumps `DEVELOP_VERSION` `"8"` → `"9"`, STAGE-042's one bump, though no held
+file's output changes; the CHANGELOG says so. (2) A restart interval that is not a whole
+multiple of the MCUs per row is refused in `parse_headers` with
+`LjpegRestartIntervalNotWholeRows { restart_interval, mcus_per_row }`, `Corrupt`, before
+any write, as DEC-096 says.
+
 ## Goal
 
 A SOF-3 restart interval's first row predicts from the left, and its first sample from

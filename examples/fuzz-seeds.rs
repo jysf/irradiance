@@ -1268,7 +1268,8 @@ fn lj_encode_scan(diffs: &[i32], restart_interval: usize) -> Vec<u8> {
 /// The round-trip LJ92 encoder: final `u16` samples (row-major, `cols*rows`) in,
 /// a complete single-component SOF-3 stream out. Prediction mirrors
 /// `reconstruct` exactly, computing each difference in the point-transformed
-/// domain.
+/// domain. A restart interval must be whole rows (T.81 H.1.1, `DEC-096`), and
+/// the first row of each interval predicts from the left (H.1.2.1, `SPEC-115`).
 fn lj_encode(
     samples: &[u16],
     cols: usize,
@@ -1279,6 +1280,10 @@ fn lj_encode(
     restart_interval: usize,
 ) -> Vec<u8> {
     assert_eq!(samples.len(), cols * rows, "samples must be cols*rows");
+    assert!(
+        restart_interval.is_multiple_of(cols),
+        "T.81 H.1.1: a restart interval is whole rows (DEC-096)"
+    );
     let pt = point_transform;
     let v: Vec<i32> = samples.iter().map(|&s| i32::from(s >> pt)).collect();
     let initial = {
@@ -1292,14 +1297,15 @@ fn lj_encode(
     let mut diffs: Vec<i32> = Vec::with_capacity(samples.len());
     let mut idx = 0usize;
     let mut count = 0usize;
-    for r in 0..rows {
+    for _row in 0..rows {
         for c in 0..cols {
             if restart_interval > 0 && count == restart_interval {
                 count = 0;
             }
+            // The first row of the scan or of a restart interval: Ra.
             let px = if count == 0 {
                 initial
-            } else if r == 0 {
+            } else if count < cols {
                 v[idx - 1]
             } else if c == 0 {
                 v[idx - cols]
@@ -1367,6 +1373,9 @@ fn ljpeg_seeds() -> Vec<(&'static str, Vec<u8>)> {
         ("valid-pred7-p16", 4, 3, 16, 7, 0, 0),
         ("valid-pt2-p12", 4, 3, 12, 1, 2, 0),
         ("valid-restart-p8", 4, 4, 8, 1, 0, 4),
+        // SPEC-115: predictor 2 over two-row intervals, where the interval's
+        // first row (Ra) and the sample above (Rb) differ.
+        ("valid-restart-pred2-p8", 4, 4, 8, 2, 0, 8),
     ];
     for &(name, cols, rows, precision, predictor, pt, ri) in valid {
         let samples = lj_gen_samples(cols * rows, precision, pt, 0x1357 ^ u32::from(predictor));
@@ -1375,6 +1384,24 @@ fn ljpeg_seeds() -> Vec<(&'static str, Vec<u8>)> {
             lj_encode(&samples, cols, rows, precision, predictor, pt, ri),
         ));
     }
+
+    // Hostile (SPEC-115, DEC-096): `valid-restart-p8` with its `Ri` patched
+    // 4 -> 6, an interval that ends mid-row. parse_headers →
+    // LjpegRestartIntervalNotWholeRows { restart_interval: 6, mcus_per_row: 4 }.
+    seeds.push(("restart-not-whole-rows", {
+        let mut d = seeds
+            .iter()
+            .find(|(name, _)| *name == "valid-restart-p8")
+            .map(|(_, bytes)| bytes.clone())
+            .expect("valid-restart-p8 is built above");
+        let dri = d
+            .windows(2)
+            .position(|w| w == [0xFF, LJ_MARKER_DRI])
+            .expect("valid-restart-p8 carries a DRI");
+        assert_eq!(&d[dri + 4..dri + 6], &[0x00, 0x04], "Ri is 4");
+        d[dri + 5] = 0x06;
+        d
+    }));
 
     let (flat_bits, flat_huffval) = lj_flat_table_bytes();
 

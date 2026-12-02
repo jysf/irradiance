@@ -194,6 +194,14 @@ use core::fmt;
 /// and runs the `NeutralToXY` illuminant weight to convergence. Colour output
 /// changes on every dual-illuminant file; mono output does not.
 ///
+/// `"9"`: SPEC-115 (`DEC-096`) corrects the first-row prediction of a
+/// lossless-JPEG restart interval: the first row of each interval predicts
+/// from the left, as T.81 H.1.2.1 says, where it predicted from the row above.
+/// The develop output changes only for a SOF-3 plane with a nonzero restart
+/// interval and a predictor from 2 to 7; no held file is one. A stream whose
+/// interval is not whole rows is now refused
+/// ([`Error::LjpegRestartIntervalNotWholeRows`]). This is STAGE-042's one bump.
+///
 /// **The developed mix** (`SPEC-093`, `DEC-084` item 8,
 /// [`develop::DevelopOptions::mono_mix`]) is fixed by the pair
 /// (`DEVELOP_VERSION`, [`color::MONO_MIX_VERSION`]) and the options, weights
@@ -201,7 +209,7 @@ use core::fmt;
 /// routing's output or to the opcode set it applies bumps this; a change to
 /// the mixer's own arithmetic bumps `MONO_MIX_VERSION`. `SPEC-093` added the
 /// option without a bump: no existing output changed.
-pub const DEVELOP_VERSION: &str = "8";
+pub const DEVELOP_VERSION: &str = "9";
 
 /// libFuzzer entry for the SOF-3 lossless-JPEG decoder (`ljpeg::decode_into`,
 /// one- or two-component — `SPEC-046`) — `SPEC-038`, `DEC-036`.
@@ -1060,6 +1068,21 @@ pub enum Error {
         precision: u8,
     },
 
+    /// `SPEC-115` (`DEC-096`). The SOF-3 stream's restart interval `Ri` (the
+    /// DRI segment) is not zero and not a whole multiple of the MCUs in one
+    /// MCU-row. ITU-T T.81 H.1.1 requires a lossless restart interval to be "an
+    /// integer multiple of the number of MCU in an MCU-row" (H.2.1 applies it
+    /// to decoders, Table B.7 gives `n × MCUR`), and defines no prediction for
+    /// an interval that starts mid-row, so the stream is refused at header
+    /// parse, before any sample is written. With `H = V = 1` enforced, the MCUs
+    /// per row is the frame's `samples_per_line` for one and two components.
+    LjpegRestartIntervalNotWholeRows {
+        /// The `Ri` (restart interval, in MCUs) value found.
+        restart_interval: u16,
+        /// The MCUs in one MCU-row (`samples_per_line`) it must be a multiple of.
+        mcus_per_row: u16,
+    },
+
     /// `SPEC-036`. A DHT (define-Huffman-table) segment is internally
     /// inconsistent: its `BITS` counts do not sum to the `HUFFVAL` length the
     /// segment length allows, or the code lengths over-subscribe the 16-bit
@@ -1800,6 +1823,15 @@ impl fmt::Display for Error {
                     "lossless JPEG: point transform {point_transform} is not below the sample precision {precision} (Pt < P)"
                 )
             }
+            Error::LjpegRestartIntervalNotWholeRows {
+                restart_interval,
+                mcus_per_row,
+            } => {
+                write!(
+                    f,
+                    "lossless JPEG: restart interval {restart_interval} is not a whole multiple of the {mcus_per_row} MCUs per row (T.81 H.1.1)"
+                )
+            }
             Error::LjpegInvalidHuffmanTable => f.write_str(
                 "lossless JPEG: malformed Huffman table (BITS/HUFFVAL length mismatch, a code \
                  that overruns 16 bits, or a symbol out of range)",
@@ -2106,6 +2138,7 @@ impl Error {
             | Error::InvalidBlackLevelPattern { .. }
             | Error::MalformedOpcodeParams { .. }
             | Error::LjpegInvalidPointTransform { .. }
+            | Error::LjpegRestartIntervalNotWholeRows { .. }
             | Error::LjpegInvalidHuffmanTable
             | Error::LjpegMissingMarker { .. }
             | Error::LjpegUnexpectedMarker { .. }

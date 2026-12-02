@@ -245,6 +245,28 @@ the patch lane files fixes here (`[Unreleased] → Fixed`), and a release spec
   same error. No file that decoded before changes output, and neither
   `DEVELOP_VERSION` nor `MONO_MIX_VERSION` changes.
 
+### Fixed
+
+- **A lossless-JPEG restart interval's first row now predicts from the left**
+  (SPEC-115, STAGE-042, PROJ-006, DEC-096). T.81 H.1.2.1 uses the horizontal
+  predictor `Ra` for the first line of the scan and of each restart interval; the
+  SOF-3 decoder used it only for the image's first row, so the first row of every
+  later interval predicted from the row above. **Decoded pixels change** for a
+  `Compression 7` plane with a nonzero restart interval and a predictor from 2 to 7
+  (predictor 1 uses `Ra` either way), on the strip, tile and window paths and for
+  one and two components. No held corpus file is one: all use predictor 1 and no
+  restart interval.
+- **A lossless-JPEG restart interval that is not whole rows is refused** (SPEC-115,
+  DEC-096). T.81 H.1.1 says a lossless restart interval "shall be an integer
+  multiple of the number of MCU in an MCU-row" and defines no prediction otherwise.
+  Such a stream, which decoded `Ok` before, now fails at header parse, before any
+  write, with the new `Error::LjpegRestartIntervalNotWholeRows { restart_interval,
+  mcus_per_row }` (`ErrorKind::Corrupt`). `Error` is `#[non_exhaustive]`, so the
+  variant is additive.
+- **`DEVELOP_VERSION` is `"9"`** (DEC-096). This is STAGE-042's one bump, made by
+  its first output-changing spec even though no held file's output changes: a
+  downstream cache could hold a restart-interval file's old pixels.
+
 ## [0.2.7] - 2026-11-25
 
 irradiance can now write DNG: the opt-in `write` feature adds `irradiance::dng::write`,

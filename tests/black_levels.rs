@@ -262,8 +262,8 @@ fn default_is_first_value_and_pins_hold() {
     );
     assert_eq!(BlackLevels::default(), BlackLevels::FirstValue);
     assert_eq!(
-        DEVELOP_VERSION, "8",
-        "DEC-070 bumps DEVELOP_VERSION to 7, DEC-076 to 8"
+        DEVELOP_VERSION, "9",
+        "DEC-070 bumps DEVELOP_VERSION to 7, DEC-076 to 8, DEC-096 to 9"
     );
 
     // On a tier-A plane with a real pattern, `develop_into` is the
