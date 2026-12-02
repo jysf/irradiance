@@ -5184,6 +5184,65 @@ mod tests {
         }
     }
 
+    /// A zero-width frame (`X = 0`, which `parse_frame_header` accepts) has no
+    /// whole multiple of its zero MCUs per row, so any nonzero `Ri` is refused
+    /// with `mcus_per_row: 0`, where `main` before `SPEC-115` returned an empty
+    /// `Ok`; `Ri = 0` still parses. Pinned at the SPEC-115 ship (verify F-1,
+    /// mutant V3: drop the `Ri != 0` guard), recorded in `DEC-096`.
+    #[test]
+    fn restart_interval_on_a_zero_width_frame() {
+        // Fixture S with its SOF3 `X` (bytes 9 and 10) patched to zero.
+        let mut zero_width = SPEC115_S;
+        assert_eq!(&zero_width[2..4], &[0xFF, 0xC3], "the patch must hit SOF3");
+        zero_width[9] = 0;
+        zero_width[10] = 0;
+        let refused = parse_headers(&zero_width).map(|(frame, _, _)| frame);
+        assert!(
+            matches!(
+                refused,
+                Err(Error::LjpegRestartIntervalNotWholeRows {
+                    restart_interval: 6,
+                    mcus_per_row: 0,
+                })
+            ),
+            "X = 0 with Ri 6 gave {refused:?}"
+        );
+        let mut out = [0xA5A5u16; 4];
+        let dense = decode_into(&zero_width, &mut out);
+        assert!(
+            matches!(
+                dense,
+                Err(Error::LjpegRestartIntervalNotWholeRows {
+                    restart_interval: 6,
+                    mcus_per_row: 0,
+                })
+            ),
+            "decode_into gave {dense:?}"
+        );
+        assert!(out.iter().all(|&s| s == 0xA5A5), "out was written");
+
+        let (frame, _, _) = parse_headers(&spec115_patch_ri(&zero_width, SPEC115_S_RI_AT, 0))
+            .expect("X = 0 with Ri 0 is accepted");
+        assert_eq!((frame.samples_per_line, frame.restart_interval), (0, 0));
+    }
+
+    /// The test-local reference decoders carry the first-row rule too, but
+    /// every other test drives them at `Ri = 0`. Fixtures S and T (restarts,
+    /// predictors 2 and 7, worked by hand from T.81) make a regression there
+    /// visible. Added at the SPEC-115 ship (verify F-2, mutants V11 and V12).
+    #[test]
+    fn reference_decoders_follow_the_first_row_rule_on_restarts() {
+        let mut s = [0u16; 12];
+        reference_decode(&SPEC115_S, &mut s, &honest_predict);
+        assert_eq!(s, SPEC115_S_SAMPLES, "reference_decode on fixture S");
+        let mut t = [0u16; 16];
+        reference_decode_two_component(&SPEC115_T, &mut t, &honest_predict, false);
+        assert_eq!(
+            t, SPEC115_T_SAMPLES,
+            "reference_decode_two_component on fixture T"
+        );
+    }
+
     #[test]
     fn restart_interval_error_surface() {
         let e = Error::LjpegRestartIntervalNotWholeRows {

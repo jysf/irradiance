@@ -161,14 +161,14 @@ reopened.
 
 Ordered by risk of silent wrong output, then by size.
 
-- [ ] SPEC-115 [S] — lossless-JPEG restart intervals predict from the interval's first row (finding 1). Design PR (DEC-096 proposed; HANDOFF-231 build); refuses intervals that are not whole rows; bumps DEVELOP_VERSION to 9
+- [x] SPEC-115 [S] — lossless-JPEG restart intervals predict from the interval's first row (finding 1; shipped on 2026-12-02). Design PR 427, build PR 428, verify PR 429; DEC-096 accepted; refuses intervals that are not whole rows; bumped DEVELOP_VERSION to 9 (the stage's one bump); 58.8M tokens, 43.66 USD against 45M
 - [ ] (not yet written) [M] — packed rows pad to a byte per TIFF 6.0 (finding 2)
 - [ ] (not yet written) [S] — a pre-1.1 DNG's category-16 code decodes by its convention or refuses (finding 3)
 - [ ] (not yet written) [S] — the writer's versions cover every mandatory opcode (finding 4)
 - [ ] PATCH (not a spec; `just new-patch`) — the package check inspects the archive it built (finding 5)
 - [ ] (not yet written) [M] — reshaped JPEG frames: support or documented refusal (finding 6)
 
-**Count:** 0 shipped / 1 active / 4 pending (plus one patch)
+**Count:** 1 shipped / 0 active / 4 pending (plus one patch)
 
 ## Design Notes
 

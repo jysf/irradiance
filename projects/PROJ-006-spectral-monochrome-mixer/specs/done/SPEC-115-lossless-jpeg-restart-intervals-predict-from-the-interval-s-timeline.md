@@ -10,4 +10,4 @@ Cycle prompts live in `prompts/SPEC-115-<cycle>.md`.
 - [x] **design** — completed 2026-12-02
 - [x] **build** — completed 2026-12-02 (PR 428; maintainer answered both design questions YES: bump to `"9"`, refuse non-whole-row intervals)
 - [x] **verify** — completed 2026-12-02 (PR 429, HANDOFF-232; approved at 360469c, follow-ups F-1 and F-2 for ship)
-- [ ] **ship** — prompt: pending (waiting on verify)
+- [x] **ship** — completed 2026-12-02 (DEC-096 accepted; F-1 pinned and documented, F-2 fixed; costs re-summed)

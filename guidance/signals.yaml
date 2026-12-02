@@ -2285,6 +2285,14 @@ signals:
       SPEC-112 had already built and tested, rounds that ran in the background on the
       harness's built-in mode, and a verify with nine hand mutants and one probe. Not an
       undershoot; stays at N=2. For an S spec that reuses a tested primitive, about 50M.
+      ══ SPEC-115 SHIP, 2026-12-02: a mild undershoot, an S spec, about 1.31 times. ══
+      Estimate 45M as a four-cycle sum (design 15M, build 16M, verify 10M, ship 4M); actual,
+      re-summed from the transcripts: design 16.9M, build 15.4M, verify 20.2M, ship 6.3M
+      as a floor, 58.8M in all (43.66 USD). Design and build landed; the verify doubled
+      its guess, writing its own T.81 encoder and decoder, 300 random streams, 58 SDK runs,
+      a corpus digest pass on both trees and 13 hand mutants. A verify that builds its own
+      independent oracle should be priced like SPEC-114's at about 20M, not 10M. Not the
+      several-fold kind; stays at N=2.
   - id: single-perf-sweep-cannot-judge-a-thin-time-ceiling
     type: process-debt
     summary: "A pre-registered time ceiling with a margin under about 2 % cannot be judged from one just perf-bench sweep on this laptop: about one child process in five runs 25 to 35 % slow for its whole life and does not reproduce, and runs outside that mode still spread by a few percent. A single sweep under the ceiling can be luck; acceptance should rest on repeated runs of the target rows, or the harness should flag a slow-mode child."
