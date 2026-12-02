@@ -55,10 +55,10 @@ handback:
   estimated_usd: 8.46              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
   duration_minutes: 75
   branch: verify/spec-114-colour-warp-hoist
-  pr: null
+  pr: 424
   completed_at: 2026-12-02         # YYYY-MM-DD
   notes: "Verify in a side session started by the PROJ-006 orchestrator. A FLOOR measured before the handback commit over transcript d321ecc5-831c-446c-8ba6-a4ac17a7b897.jsonl (68 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 135 + cache-creation 173,245 (all 1-hour) + cache-read 11,229,063 + output 44,495, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Duration is the transcript first-to-last timestamp plus the commit; about 33 minutes of it were the AC7 rounds. The PR and CI wait come after." # if unusual; double-quote it — an unquoted " #" starts a YAML comment
-  synced_at: null                  # stamped by `just handback-sync` — do not edit
+  synced_at: 2026-12-02
 ---
 
 # HANDOFF-230: Hoist the colour warp's geometry, output-identical
@@ -121,7 +121,7 @@ incomplete cycle, and `just handback-sync` will tell the orchestrator so.
 
 ### Execution notes
 
-- **Branch / PR:** `verify/spec-114-colour-warp-hoist`, PR_LINK (base `feat/spec-114-colour-warp-hoist`, PR 423)
+- **Branch / PR:** `verify/spec-114-colour-warp-hoist`, https://github.com/jysf/irradiance/pull/424 (base `feat/spec-114-colour-warp-hoist`, PR 423)
 - **Completed at:** 2026-12-02
 - **All acceptance criteria met?** yes, AC1 to AC8, each checked independently. No defect
   found; nothing in `src/` changed on this branch.
