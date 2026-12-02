@@ -262,7 +262,9 @@ the patch lane files fixes here (`[Unreleased] → Fixed`), and a release spec
   Such a stream, which decoded `Ok` before, now fails at header parse, before any
   write, with the new `Error::LjpegRestartIntervalNotWholeRows { restart_interval,
   mcus_per_row }` (`ErrorKind::Corrupt`). `Error` is `#[non_exhaustive]`, so the
-  variant is additive.
+  variant is additive. A zero-width frame (`X = 0`) with a nonzero restart interval
+  is refused the same way, with `mcus_per_row: 0`, where it returned an empty `Ok`
+  before.
 - **`DEVELOP_VERSION` is `"9"`** (DEC-096). This is STAGE-042's one bump, made by
   its first output-changing spec even though no held file's output changes: a
   downstream cache could hold a restart-interval file's old pixels.

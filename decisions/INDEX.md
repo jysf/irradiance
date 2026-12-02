@@ -102,7 +102,7 @@ Regenerate after adding or superseding one; `just decisions-index --check` fails
 | [DEC-093](DEC-093-the-warped-colour-develop-streams-each-band-of-crop-rows-through-its-own-camera-row-ring-and-a-four-row-green-ring.md) | the warped colour develop streams each band of crop rows through its own camera-row ring and a four-row green ring | 0.75 | accepted | PROJ-006 | — |
 | [DEC-094](DEC-094-every-colour-caller-keeps-its-finalised-green-in-the-four-row-ring.md) | every colour caller keeps its finalised green in the four-row ring | 0.85 | accepted | PROJ-006 | — |
 | [DEC-095](DEC-095-the-developed-mix-warps-straight-into-its-frame-through-a-hoisted-radial-map-in-one-strip.md) | the developed mix warps straight into its frame through a hoisted radial map, in one strip | 0.85 | accepted | PROJ-006 | — |
-| [DEC-096](DEC-096-a-lossless-jpeg-restart-interval-is-whole-mcu-rows-and-its-first-row-predicts-from-the-left.md) | A lossless-JPEG restart interval is whole MCU-rows, and its first row predicts from the left | 0.9 | proposed | PROJ-006 | — |
+| [DEC-096](DEC-096-a-lossless-jpeg-restart-interval-is-whole-mcu-rows-and-its-first-row-predicts-from-the-left.md) | A lossless-JPEG restart interval is whole MCU-rows, and its first row predicts from the left | 0.9 | accepted | PROJ-006 | — |
 
 ## Superseded
 

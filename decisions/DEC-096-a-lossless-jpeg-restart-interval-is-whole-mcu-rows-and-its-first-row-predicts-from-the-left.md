@@ -21,7 +21,7 @@ repo:
 created_at: 2026-12-02
 supersedes: null
 superseded_by: null
-status: proposed                   # proposed by SPEC-115's design (2026-12-02); accepted at the SPEC-115 ship
+status: accepted                   # proposed by SPEC-115's design (2026-12-02); accepted at the SPEC-115 ship, 2026-12-02 (verify HANDOFF-232 approved it); jysf accepts by merging the ship PR
 deciders: [claude, jysf]
 
 affected_scope:
@@ -140,6 +140,25 @@ would supply the oracle that Option B lacks.
 restart interval. The develop output changes only for a SOF-3 plane with a nonzero
 restart interval and a predictor from 2 to 7. A stream whose interval is not whole rows
 is now refused.
+
+## Accepted at the SPEC-115 ship (2026-12-02)
+
+Design PR 427, build PR 428 (merged as `c762ffc`), verify PR 429 (approved, merged as
+`109d8cd`).
+
+- **A zero-width frame is refused too.** `parse_frame_header` accepts `X = 0`. No `Ri`
+  is a whole multiple of zero MCUs, so a zero-width frame with a nonzero `Ri` is refused
+  as `LjpegRestartIntervalNotWholeRows { restart_interval, mcus_per_row: 0 }`, where
+  `main` before SPEC-115 returned an empty `Ok`; with `Ri = 0` it still parses. This is
+  consistent with H.1.1 and is pinned by `restart_interval_on_a_zero_width_frame` (the
+  verify's F-1, its mutant V3).
+- **Measured.** The verify's own T.81 encoder wrote 300 random streams (`Nf` 1 and 2,
+  `P` 2 to 16, `Pt` 0 to 2, predictors 1 to 7, `Ri = kX`): the build decodes all 300,
+  dense and windowed, and `main` differs on exactly the 146 the rule predicts. Adobe
+  `dng_validate` 1.7.1 agrees on 58 of 58 restart-bearing streams. The 17 corpus files'
+  unpack and develop digests are identical on `main` and the build.
+- **The test-local reference decoders** now run on the hand-encoded fixtures S and T as
+  well (`reference_decoders_follow_the_first_row_rule_on_restarts`, the verify's F-2).
 
 ## References
 

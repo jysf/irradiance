@@ -11,7 +11,7 @@ task:
   priority: high                   # critical | high | medium | low
   complexity: S                    # XS | S | M | L | XL | XXL — the EXPECTED size, set at design
                                    #   (XL/XXL almost certainly means it's a stage, not a spec)
-  complexity_actual: null          # stamped at ship: what it ACTUALLY took, same scale.
+  complexity_actual: S             # stamped at ship: what it ACTUALLY took, same scale.
                                    #   Expected-vs-actual drift is what `just calibration` reads.
   verify_verdict: approved  # approved | punch-list | rejected — the OUTCOME of the verify
                                    #   cycle, stamped by `just advance-cycle` when the spec leaves
@@ -73,35 +73,45 @@ cost:
       agent: claude-opus-5-5
       interface: other
       basis: transcript
-      tokens_total: 13512061
-      estimated_usd: 10.67
-      duration_minutes: 16
+      tokens_total: 16861579
+      estimated_usd: 12.67
+      duration_minutes: 25
       recorded_at: 2026-12-02
-      notes: "Design in a side session started by the PROJ-006 orchestrator: T.81 read from the W3C PDF (H.1.1, H.1.2.1, H.2.1, Table B.7), two lossless-JPEG streams hand-encoded and decoded on main 319051b in a scratch worktree (no repo source edited), the same streams cross-checked with Adobe dng_validate 1.7.1, a mid-row restart probe, a DRI scan of the 17-file corpus, DEC-096, this design, HANDOFF-231 and the build prompt. A FLOOR measured just before the commit over transcript 19bfb347-0e71-45d1-9b5a-3045a030687e.jsonl (70 unique message.ids, all claude-opus-5-5): input 142 + cache-creation 216,826 (all 1-hour) + cache-read 13,137,976 + output 75,015, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x; plus one claude-haiku-5-5 web-fetch subagent of 82,102 tokens (about 0.06 USD at 1 and 5 USD per million). Duration is the main transcript's first-to-last timestamp. The PR and CI watch that follow are not counted; the ship re-sums the whole transcript."
+      notes: "Design in a side session started by the PROJ-006 orchestrator: T.81 read from the W3C PDF (H.1.1, H.1.2.1, H.2.1, Table B.7), two lossless-JPEG streams hand-encoded and decoded on main 319051b in a scratch worktree (no repo source edited), the same streams cross-checked with Adobe dng_validate 1.7.1, a mid-row restart probe, a DRI scan of the 17-file corpus, DEC-096, this design, HANDOFF-231 and the build prompt. A FLOOR measured just before the commit over transcript 19bfb347-0e71-45d1-9b5a-3045a030687e.jsonl (70 unique message.ids, all claude-opus-5-5): input 142 + cache-creation 216,826 (all 1-hour) + cache-read 13,137,976 + output 75,015, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x; plus one claude-haiku-5-5 web-fetch subagent of 82,102 tokens (about 0.06 USD at 1 and 5 USD per million). Duration is the main transcript's first-to-last timestamp. Re-summed at the SPEC-115 ship over the whole transcript, the PR and CI watch included (82 unique message.ids, all claude-opus-5-5): input 170 + cache-creation 228,740 (all 1-hour) + cache-read 16,466,903 + output 83,664 = 16,779,477 tokens, 12.61 USD, plus the same haiku subagent of 82,102 tokens (0.06 USD); 25 minutes first to last timestamp. The floor above was 13,512,061 / 10.67 USD."
     - cycle: build
       handoff: HANDOFF-231
       agent: claude-opus-5-5
       interface: other
       basis: transcript
-      tokens_total: 13203315
-      estimated_usd: 9.79
-      duration_minutes: 32
+      tokens_total: 15431036
+      estimated_usd: 11.17
+      duration_minutes: 43
       recorded_at: 2026-12-02
-      notes: "Build in a side session started by the PROJ-006 orchestrator. A FLOOR measured just before the handback commit over transcript 23de5c89-d302-4719-96a8-46e1530bdc2e.jsonl (71 unique message.ids, all claude-opus-5-5, no subagents): input 144 + cache-creation 197,493 (all 1-hour) + cache-read 12,952,257 + output 53,421, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The CI wait and final report that follow are not counted; the ship re-sums the whole transcript."
+      notes: "Build in a side session started by the PROJ-006 orchestrator. A FLOOR measured just before the handback commit over transcript 23de5c89-d302-4719-96a8-46e1530bdc2e.jsonl (71 unique message.ids, all claude-opus-5-5, no subagents): input 144 + cache-creation 197,493 (all 1-hour) + cache-read 12,952,257 + output 53,421, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The CI wait and final report that follow are not counted; the ship re-sums the whole transcript. Re-summed at the SPEC-115 ship over the whole transcript (80 unique message.ids, all claude-opus-5-5, no subagents): input 164 + cache-creation 207,040 (all 1-hour) + cache-read 15,163,034 + output 60,798 = 15,431,036 tokens, 11.17 USD; 43 minutes first to last timestamp. The floor above was 13,203,315 / 9.79 USD."
     - cycle: verify
       handoff: HANDOFF-232
       agent: claude-opus-5-5
       interface: other
       basis: transcript
-      tokens_total: 13565987
-      estimated_usd: 9.73
-      duration_minutes: 15
+      tokens_total: 20208018
+      estimated_usd: 13.57
+      duration_minutes: 28
       recorded_at: 2026-12-02
-      notes: "Verify in a side session started by the PROJ-006 orchestrator. A FLOOR measured before the handback commit over transcript fb05214f-bc21-458d-944a-cc6f2c955f17.jsonl (72 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 154 + cache-creation 188,911 (all 1-hour) + cache-read 13,329,806 + output 47,116, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Duration is the transcript first-to-last timestamp plus the commit. The PR and CI wait come after."
+      notes: "Verify in a side session started by the PROJ-006 orchestrator. A FLOOR measured before the handback commit over transcript fb05214f-bc21-458d-944a-cc6f2c955f17.jsonl (72 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 154 + cache-creation 188,911 (all 1-hour) + cache-read 13,329,806 + output 47,116, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Duration is the transcript first-to-last timestamp plus the commit. The PR and CI wait come after. Re-summed at the SPEC-115 ship over the whole transcript, the PR and CI wait included (98 unique message.ids, all claude-opus-5-5, no subagents): input 212 + cache-creation 209,303 (all 1-hour) + cache-read 19,938,350 + output 60,153 = 20,208,018 tokens, 13.57 USD; 28 minutes first to last timestamp. The floor above was 13,565,987 / 9.73 USD."
+    - cycle: ship
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 6263261
+      estimated_usd: 6.25
+      duration_minutes: 30
+      recorded_at: 2026-12-02
+      notes: "Ship in a side session started by the PROJ-006 orchestrator: DEC-096 accepted with an acceptance section, verify F-1 pinned (a zero-width frame test, red on mutant V3) and documented in DEC-096 and the CHANGELOG, F-2 fixed (the two reference decoders driven on fixtures S and T, red on mutants V11 and V12), the design, build and verify transcripts re-summed whole, the follow-ups table, the reflection, the estimate signal note, the STAGE-042 backlog, archive, brag. A FLOOR measured before the final commit over transcript 4d6b5bf9-d36b-4a66-a608-94a2cc063e27.jsonl (42 unique message.ids, all claude-opus-5-5 apart from one zero-usage synthetic message, no subagents; the 30 minutes leave out a stall of about three and a half hours on an expired login token), priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The PR and CI wait are not counted."
   totals:
-    tokens_total: 40281363
-    estimated_usd: 30.19
-    session_count: 3
+    tokens_total: 58763894
+    estimated_usd: 43.66
+    session_count: 4
+shipped_at: 2026-12-02
 ---
 
 
@@ -468,3 +478,54 @@ assertion, because both readings agree under it.
   `main`), then the fix, then the moves, then the seeds.
 - The SDK cross-check is done. Do not add it to any test or CI job.
 - No `-PB` file or pixel derived from one, anywhere.
+
+## Reflection
+
+*Appended during **ship**. Three questions, short answers.*
+
+1. **What would I do differently next time?**
+   — Write the test encoders from the standard, not from the decoder. The bug hid for as
+   long as it did because `encode_lj92` made the same absolute-row mistake, so every restart
+   round trip agreed with itself; and nearly every fixture used predictor 1, which cannot
+   see the rule. Hand-encoded fixtures with a predictor from 2 to 7 found it at once. A new
+   decoder rule should come with at least one fixture whose bytes no code in the crate
+   produced.
+
+2. **Does any template, constraint, or decision need updating?**
+   — `DEC-096` is accepted, with an "Accepted at the SPEC-115 ship" section: the zero-width
+   refusal, the verify's measurements and the reference-decoder test. No template or
+   constraint change. The estimate signal
+   (`token-estimate-undershoots-corpus-probing-specs`) records a mild undershoot: the verify
+   built its own T.81 oracle and doubled its guess.
+
+3. **Is there a follow-up spec I should write now before I forget?**
+   — No. STAGE-042's other five findings are already its backlog. Both verify follow-ups
+   were closed here.
+
+4. **Where was the worst defect caught?** — one word from a fixed vocabulary so
+   the defect-escape distribution is greppable across specs:
+   `design` | `build` | `verify` | `ship` | `escaped` (reached prod/runtime) |
+   `none` (clean first try).
+   — design
+   *(The defect itself escaped into `main` and was found by an external review; within
+   this spec's cycles the design reproduced and pinned it, and nothing worse turned up
+   later.)*
+
+5. **What can a user do now that they couldn't before?** — one sentence,
+   before → after; quote the confirming number if one exists, name the outcome
+   if not.
+   — Before, a lossless-JPEG DNG plane with restart intervals and a predictor from 2 to 7
+   decoded with the wrong pixels from the second interval on (146 of the verify's 300
+   random streams), and a non-conforming mid-row interval decoded `Ok` to values no other
+   decoder agrees with; now all 300 decode as T.81 says, `dng_validate` agrees on 58 of 58,
+   a mid-row interval is refused as `Corrupt`, and no held file's output moves.
+
+## Follow-ups
+
+Raised in HANDOFF-232 (verify), numbered as the verify numbered them. HANDOFF-231 (build)
+raised none. Nothing in the shipped code is open.
+
+| id | finding | disposition |
+|---|---|---|
+| `F-1` | A zero-width frame (`X = 0`) with a nonzero `Ri` is now refused as `LjpegRestartIntervalNotWholeRows { mcus_per_row: 0 }` where `main` returned an empty `Ok`; consistent with T.81 but undocumented and unpinned (mutant V3 survived) | `fixed` — `src/ljpeg.rs` `restart_interval_on_a_zero_width_frame` (red on V3), a sentence in DEC-096's acceptance section and the CHANGELOG entry; behaviour kept, no code change |
+| `F-2` | `reference_decode` and `reference_decode_two_component` carry the new rule but run only at `Ri = 0`, so mutants V11 and V12 were equivalent in use | `fixed` — `src/ljpeg.rs` `reference_decoders_follow_the_first_row_rule_on_restarts` drives both on fixtures S and T (red on V11 and V12) |
