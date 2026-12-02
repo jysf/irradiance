@@ -5,7 +5,7 @@
 
 stage:
   id: STAGE-042                     # stable, zero-padded, continuous across the repo
-  status: proposed                  # proposed | active | shipped | cancelled | on_hold
+  status: active                    # proposed | active | shipped | cancelled | on_hold
   priority: high                    # critical | high | medium | low
   target_complete: null             # optional: YYYY-MM-DD
 
@@ -161,14 +161,14 @@ reopened.
 
 Ordered by risk of silent wrong output, then by size.
 
-- [ ] (not yet written) [S] — lossless-JPEG restart intervals predict from the interval's first row (finding 1)
+- [ ] SPEC-115 [S] — lossless-JPEG restart intervals predict from the interval's first row (finding 1). Design PR (DEC-096 proposed; HANDOFF-231 build); refuses intervals that are not whole rows; bumps DEVELOP_VERSION to 9
 - [ ] (not yet written) [M] — packed rows pad to a byte per TIFF 6.0 (finding 2)
 - [ ] (not yet written) [S] — a pre-1.1 DNG's category-16 code decodes by its convention or refuses (finding 3)
 - [ ] (not yet written) [S] — the writer's versions cover every mandatory opcode (finding 4)
 - [ ] PATCH (not a spec; `just new-patch`) — the package check inspects the archive it built (finding 5)
 - [ ] (not yet written) [M] — reshaped JPEG frames: support or documented refusal (finding 6)
 
-**Count:** 0 shipped / 0 active / 5 pending (plus one patch)
+**Count:** 0 shipped / 1 active / 4 pending (plus one patch)
 
 ## Design Notes
 
