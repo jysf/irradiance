@@ -21,7 +21,7 @@ repo:
 created_at: 2026-12-03
 supersedes: null
 superseded_by: null
-status: proposed                   # proposed by SPEC-118's design (2026-12-03); accepted at build on the maintainer's answers to Q1 to Q5
+status: accepted                   # jysf, 2026-12-03: Q1 to Q5 answered as recommended; accepted at the SPEC-118 build
 
 deciders: [claude, jysf]
 
@@ -159,8 +159,8 @@ have applied its warp anyway.
 - **A new `Error` variant for the writer's ceiling** (for example one that also names
   the list). Rejected in favour of reuse: the fact is the same one the reader refuses,
   `UnsupportedOpcodeVersion { id, version }`, `Unsupported`. It would have been the
-  85th variant, `Unsupported`, leaving the 34 `Corrupt` unchanged. Open as Q3 in
-  SPEC-118.
+  85th variant, `Unsupported`, leaving the 34 `Corrupt` unchanged. The maintainer
+  chose reuse (SPEC-118 Q3, 2026-12-03).
 - **Copy a malformed list 2 or 3 verbatim, as today.** Rejected. Without its headers
   the writer cannot know the version the list needs, so it cannot write a correct
   `DNGBackwardVersion`.
@@ -182,7 +182,9 @@ have applied its warp anyway.
     `DEC-075`'s agreement with onyx (`monorail-000/DEC-078` §5) says "full sensor
     always stays available". That now holds only for well-formed lists irradiance can
     read. A source with either defect also fails irradiance's own develop, so
-    `mono-core` could not have shown it. SPEC-118's Q4 asks to tell onyx.
+    `mono-core` could not have shown it. The maintainer accepted this on 2026-12-03
+    (SPEC-118 Q4): DEC-075's full-sensor-always-available promise is broken for
+    these two inputs, and the CHANGELOG says so to downstream consumers (onyx).
   - Mono pins that carry a mandatory opcode of 1.4.0.0 or later move. These are the
     oracle-2 "three lists" MD5 and `backward_version_follows_opcode_lists`'s list-3
     case, listed in SPEC-118's "Moved assertions". A malformed list 2 or 3 that used to

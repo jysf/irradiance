@@ -300,6 +300,27 @@ the patch lane files fixes here (`[Unreleased] → Fixed`), and a release spec
   one pre-1.1 file is uncompressed, and no held table codes category 16), so no held
   output changes. This changes output under `DEVELOP_VERSION` `"9"`, which is not
   bumped again.
+- **The DNG writer's version tags now cover every mandatory opcode it writes**
+  (SPEC-118, STAGE-042, PROJ-006, DEC-099, amending DEC-075 §3). DNG 1.7.1.0
+  Appendix A issue 7 says a writer should not set `DNGBackwardVersion` below the
+  version of any opcode not marked optional; `irradiance::dng::write` wrote 1.3.0.0
+  with any opcode list, whatever the opcodes declared. It now walks the headers of
+  all three opcode lists at every framing and writes `DNGBackwardVersion` as the
+  highest of 1.1.0.0, 1.3.0.0 with any list, and every mandatory opcode's version,
+  and `DNGVersion` as the higher of 1.4.0.0 and that. Optional opcodes (flags bit 0)
+  raise neither. **Written tags change, never pixels**: a held Q2 Monochrom re-write
+  now says `DNGBackwardVersion` 1.4.0.0 (its mandatory `WarpRectilinear` declares
+  1.4.0.0; the camera wrote 1.3.0.0), one byte, and a mandatory `WarpRectilinear2`
+  gives 1.6.0.0 for both tags. Two inputs that were written are now refused, at
+  every framing: a malformed `OpcodeList2` or `OpcodeList3` (or `OpcodeList1` at
+  full sensor) as `InvalidWriteInput(MalformedOpcodeList { list })`, and a
+  mandatory opcode declaring a version newer than 1.7.1.0 as the existing
+  `Error::UnsupportedOpcodeVersion { id, version }` (`ErrorKind::Unsupported`), whose
+  message now says "irradiance" rather than "this reader". No public item or `Error`
+  variant is added, and `DEVELOP_VERSION` is unaffected. **Note for downstream
+  consumers (onyx):** DEC-075 promised that full sensor is always available; it is
+  now refused for those two inputs, both of which irradiance's own develop also
+  refuses.
 
 ## [0.2.7] - 2026-11-25
 

@@ -1555,7 +1555,8 @@ fn write_seeds(
 /// (`tests/support/dng_write_fuzz.rs`): one per framing, one with each opcode
 /// list, and one per refusal that is cheap to reach; SPEC-081 adds one with
 /// every metadata field set and one per metadata refusal; SPEC-082 adds one
-/// with a preview (and one gray) and one per preview refusal.
+/// with a preview (and one gray) and one per preview refusal; SPEC-118 adds
+/// two opcode-version cases and two opcode refusals.
 fn dng_write_seeds() -> Vec<(&'static str, Vec<u8>)> {
     use dng_write_fuzz::{baseline, encode, with_all_metadata, with_preview, Case};
     let with = |f: &dyn Fn(&mut Case)| {
@@ -1577,6 +1578,11 @@ fn dng_write_seeds() -> Vec<(&'static str, Vec<u8>)> {
     let fix_bad_pixels_list =
         opcode::opcode_list(&[opcode::raw_opcode(5, 0x0103_0000, 0, &[0; 8])]);
     let optional = opcode::opcode_list(&[opcode::raw_opcode(99, 0x0103_0000, 1, &[1, 2, 3])]);
+    // A `WarpRectilinear2` (ID 14) of N = 1, 176 parameter bytes, declaring
+    // `version` with `flags`: 196 bytes, inside the one-byte list length.
+    let warp_2 = |version: u32, flags: u32| {
+        opcode::opcode_list(&[opcode::raw_opcode(14, version, flags, &[0; 176])])
+    };
     vec![
         (
             "full-sensor",
@@ -1653,6 +1659,26 @@ fn dng_write_seeds() -> Vec<(&'static str, Vec<u8>)> {
         (
             "refuse-empty-opcode-list",
             with(&|c| c.lists[1] = Some(Vec::new())),
+        ),
+        // SPEC-118: a mandatory WarpRectilinear2 (1.6.0.0) raises both
+        // versions; an optional opcode declaring 1.8.0.0 is copied and raises
+        // nothing; a mandatory one declaring 1.8.0.0 is refused; and a
+        // malformed list 3 is refused now that every list is walked.
+        (
+            "opcode-version-1-6",
+            with(&|c| c.lists[2] = Some(warp_2(0x0106_0000, 0))),
+        ),
+        (
+            "opcode-optional-1-8",
+            with(&|c| c.lists[2] = Some(warp_2(0x0108_0000, 1))),
+        ),
+        (
+            "refuse-opcode-version",
+            with(&|c| c.lists[2] = Some(warp_2(0x0108_0000, 0))),
+        ),
+        (
+            "refuse-malformed-list-3",
+            with(&|c| c.lists[2] = Some(vec![0xFF])),
         ),
         // SPEC-081 §6: every metadata field set, and one seed per new refusal.
         ("all-metadata", encode(&with_all_metadata())),

@@ -6,19 +6,19 @@
 task:
   id: SPEC-118
   type: story                      # epic | story | task | bug | chore
-  cycle: design                    # frame | design | build | verify | ship
+  cycle: ship  # frame | design | build | verify | ship
   blocked: false
   priority: high                   # critical | high | medium | low
   complexity: S                    # XS | S | M | L | XL | XXL — the EXPECTED size, set at design
                                    #   (XL/XXL almost certainly means it's a stage, not a spec)
   complexity_actual: null          # stamped at ship: what it ACTUALLY took, same scale.
                                    #   Expected-vs-actual drift is what `just calibration` reads.
-  verify_verdict: null             # approved | punch-list | rejected — the OUTCOME of the verify
+  verify_verdict: approved  # approved | punch-list | rejected — the OUTCOME of the verify
                                    #   cycle, stamped by `just advance-cycle` when the spec leaves
                                    #   verify (same three verdicts Prompt 4 already returns).
                                    #   Recorded in front-matter, not just prose, so "verify never
                                    #   rejects anything" stops being a hunch and becomes a number.
-  verify_rounds: []                # every verify outcome, oldest first, appended by
+  verify_rounds: [approved]  # every verify outcome, oldest first, appended by
                                    #   `just advance-cycle` each time the spec leaves verify.
                                    #   verify_verdict keeps only the LAST one, so a spec sent
                                    #   back and then approved read as "approved": irradiance's
@@ -78,10 +78,30 @@ cost:
       duration_minutes: 16
       recorded_at: 2026-12-03
       notes: "Design in a side session started by the PROJ-006 orchestrator. A scratch probe crate on the public writer wrote hand-built opcode lists (R1 to R10) and read the version tags from IFD0's raw bytes. The same files went through Adobe dng_validate 1.7.1, as written and with the tags hand-patched, comparing stage-3 renders. The SDK writer, opcode list and reader sources were read for the version rule. A 16-DNG corpus opcode-header scan, and the six held mono files re-written on main and on a prototype, compared byte for byte. A scratch prototype with a full suite run, corpus and dng_validate set: 1,142 passed, the 6 pre-approved moves. Then DEC-099, this design, HANDOFF-237 and the build prompt. No repo source edited. A FLOOR measured just before the commit over transcript 38a253d8-863d-4cba-bf66-858a9149f446.jsonl (83 unique message.ids, all claude-opus-5-5, no subagents): input 165 + cache-creation 267,997 (all 1-hour) + cache-read 17,534,840 + output 83,231, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The commit, PR and CI wait come after; the ship re-sums the whole transcript."
+    - cycle: build
+      handoff: HANDOFF-237
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 12125060
+      estimated_usd: 9.07
+      duration_minutes: 21
+      recorded_at: 2026-12-03
+      notes: "A FLOOR measured before the handback commit over transcript f466867e-1f18-443a-9294-d750796f5cc0.jsonl (61 unique message.ids, all claude-opus-5-5, no subagents): input 123 + cache-creation 191,758 (all 1-hour) + cache-read 11,884,784 + output 48,395, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The handback commit, push, PR and CI wait come after; the ship re-sums the whole transcript."
+    - cycle: verify
+      handoff: HANDOFF-238
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 13201180
+      estimated_usd: 9.47
+      duration_minutes: 22
+      recorded_at: 2026-12-03
+      notes: "Verify in a side session started by the PROJ-006 orchestrator. A FLOOR measured before the handback commit over transcript 9f136f5c-3e5a-49de-81c2-5e263942bb71.jsonl (72 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 150 + cache-creation 184,260 (all 1-hour) + cache-read 12,970,979 + output 45,791, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The PR and CI wait come after."
   totals:
-    tokens_total: 0
-    estimated_usd: 0
-    session_count: 0
+    tokens_total: 43212473
+    estimated_usd: 32.07
+    session_count: 3
 ---
 
 # SPEC-118: the writer's versions cover every mandatory opcode
@@ -252,6 +272,21 @@ here and in the timeline.
   build's base", and its "versions stay as `DEC-075` §3" to "as `DEC-099`", before
   SPEC-102's build? The design recommends yes, and recommends that this spec land
   first.
+
+**Answered at build (2026-12-03):** the maintainer answered all five as the design
+recommends. (Q1) Raise: `DNGBackwardVersion` is the highest of `DEC-075`'s floor and
+every mandatory opcode's version across all three lists, and `DNGVersion` the higher of
+1.4.0.0 and that. Optional opcodes raise neither. The ceiling is 1.7.1.0, and a mandatory
+opcode above it is refused. (Q2) The Q2 Monochrom re-write's backward version becomes
+1.4.0.0, not the camera's 1.3.0.0. (Q3) The ceiling reuses
+`Error::UnsupportedOpcodeVersion` (`Unsupported`), its message saying "irradiance"
+rather than "this reader"; no new variant, so `DEC-051`'s table is unchanged. (Q4)
+Full-sensor writes can now be refused (a malformed list, or a mandatory opcode above
+1.7.1.0), breaking `DEC-075`'s full-sensor-always-available promise; `DEC-099` and the
+CHANGELOG say so plainly for downstream consumers (onyx). (Q5) This spec edits no
+PROJ-007 file: SPEC-102's AC1 and its versions line become stale, and that is recorded
+as a signal at this spec's ship. `DEC-099` is accepted at build on these answers, and
+`DEC-075` item 3 carries its amended-by line.
 
 ## Goal
 

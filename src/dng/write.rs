@@ -27,10 +27,13 @@
 //! # What is written
 //!
 //! The raw plane is IFD0 (`NewSubFileType` 0), stored as one strip of
-//! little-endian `u16` samples (`DEC-075` §1, §2). `DNGVersion` is 1.4.0.0;
-//! `DNGBackwardVersion` is 1.3.0.0 when any opcode list is written, otherwise
-//! 1.1.0.0 (§3). `Orientation`, `WhiteLevel`, `DefaultCropOrigin`/`Size` and
-//! `UniqueCameraModel` are always written; `BlackLevel`,
+//! little-endian `u16` samples (`DEC-075` §1, §2). `DNGBackwardVersion` is
+//! the highest of 1.1.0.0, 1.3.0.0 when any opcode list is written, and the
+//! version every mandatory opcode (flags bit 0 clear) declares, in any of the
+//! three lists; `DNGVersion` is the higher of 1.4.0.0 and that (`DEC-099`,
+//! amending `DEC-075` §3). Optional opcodes raise neither. `Orientation`,
+//! `WhiteLevel`, `DefaultCropOrigin`/`Size` and `UniqueCameraModel` are
+//! always written; `BlackLevel`,
 //! `BlackLevelRepeatDim`, `ActiveArea`, `MaskedAreas` and the three opcode
 //! lists when the options carry them and the framing keeps them.
 //!
@@ -80,7 +83,11 @@
 //! | `FullActiveArea` | the active area | omitted | the whole active area | refused |
 //! | `StandardCrop` | the active area | omitted | the caller's, or the whole active area | refused |
 //!
-//! Opcode lists are copied verbatim, never applied or edited. Under the two
+//! Opcode lists are copied verbatim, never applied or edited. Every list's
+//! opcode headers (id, version, flags, size) are walked under every framing,
+//! for the versions above; a list whose headers do not add up to its length
+//! is refused, and so is a mandatory opcode declaring a version newer than
+//! 1.7.1.0, the newest irradiance knows (`DEC-099` §4). Under the two
 //! framings that cut, `OpcodeList1` (which works on stored-plane coordinates)
 //! is accepted only when every opcode in it is position-independent: today
 //! only `FixBadPixelsConstant` (id 4, `DEC-075` §5).
@@ -97,12 +104,14 @@
 //! rendering hints in tag order, the EXIF block's IFD offsets (at least one,
 //! each even and leaving room for its entry count inside the block), the XMP
 //! packet (not empty), the preview (its bytes start `FF D8`, then each
-//! dimension is 1 to 65535), the opcode lists (none empty, then
-//! `OpcodeList1`'s walk under a cut), the output size. Every
-//! refusal is [`Error::InvalidWriteInput`] with a [`WriteInputError`] reason
-//! (`ErrorKind::CallerError`), except an `OpcodeList1` opcode a cut would
-//! shift, which is [`Error::UnsupportedOpcodeForFraming`]
-//! (`ErrorKind::Unsupported`).
+//! dimension is 1 to 65535), the opcode lists (none empty; then the walk of
+//! lists 1, 2 and 3, each well-formed; then no mandatory opcode newer than
+//! 1.7.1.0; then `OpcodeList1`'s allow-list under a cut), the output size.
+//! Every refusal is [`Error::InvalidWriteInput`] with a [`WriteInputError`]
+//! reason (`ErrorKind::CallerError`), except a mandatory opcode newer than
+//! 1.7.1.0, which is [`Error::UnsupportedOpcodeVersion`], and an
+//! `OpcodeList1` opcode a cut would shift, which is
+//! [`Error::UnsupportedOpcodeForFraming`] (both `ErrorKind::Unsupported`).
 //!
 //! # Allocation and determinism
 //!
@@ -112,7 +121,8 @@
 //!
 //! **Provenance** (`docs/provenance-ledger.md`): TIFF 6.0 §2 and §8, the Adobe
 //! DNG Specification 1.7.1 (tag set and placement, the opcode-list header
-//! layout, `DNGBackwardVersion` 1.3 for opcode lists, tags 50709 and 50730 to
+//! layout and flags, Appendix A issues 7 and 16 for `DNGBackwardVersion`
+//! against mandatory opcodes, tags 50709 and 50730 to
 //! 50735), Exif 2.32 §4.6.3 (the `ExifIFD` and `GPSInfo` pointers), XMP
 //! Specification Part 3 §1.1.4 (tag 700), TIFF Technical Note 2 and TIFF/EP
 //! (the JPEG preview subfile), ITU-T T.81 (the SOI marker only), `DEC-072`,
@@ -129,6 +139,7 @@ use crate::ifd::{
     TAG_OPCODE_LIST_3, TAG_ORIENTATION, TAG_PHOTOMETRIC, TAG_ROWS_PER_STRIP, TAG_SAMPLES_PER_PIXEL,
     TAG_STRIP_BYTE_COUNTS, TAG_STRIP_OFFSETS, TAG_SUB_IFDS, TAG_WHITE_LEVEL,
 };
+use crate::opcode::{FLAG_OPTIONAL, MAX_SUPPORTED_OPCODE_VERSION};
 use crate::Error;
 
 pub use crate::write_types::{Framing, WriteInputError};
@@ -452,9 +463,14 @@ const TYPE_SRATIONAL: u16 = 10;
 /// DNG `LinearRaw`.
 const PHOTOMETRIC_LINEAR_RAW: u16 = 34892;
 
+/// The lowest `DNGVersion` written (`DEC-075` §3). It is raised to
+/// `DNGBackwardVersion` when that is higher (`DEC-099` §3).
 const DNG_VERSION: [u8; 4] = [1, 4, 0, 0];
-/// Opcode lists are a DNG 1.3 feature (`DEC-075` §3).
+/// The lowest `DNGBackwardVersion` with any opcode list: opcode lists are a
+/// DNG 1.3 feature (`DEC-075` §3). Raised by every mandatory opcode's version
+/// (`DEC-099` §2).
 const BACKWARD_WITH_OPCODES: [u8; 4] = [1, 3, 0, 0];
+/// The `DNGBackwardVersion` with no opcode list (`DEC-075` §3).
 const BACKWARD_WITHOUT_OPCODES: [u8; 4] = [1, 1, 0, 0];
 
 /// The JPEG start-of-image marker (ITU T.81 B.2.1), the only preview bytes
@@ -852,17 +868,31 @@ fn plan<'a>(
             return Err(invalid(WriteInputError::EmptyOpcodeList { list }));
         }
     }
-    // Only list 1 works on stored-plane coordinates, so only list 1 is
-    // walked, and only when the cut can move them.
+    // Every list's headers are walked under every framing (DEC-099 §1, §5):
+    // all three to completion first, so a malformed list is reported before
+    // anything an earlier list holds; then a mandatory opcode newer than
+    // irradiance knows; then, under a cut, list 1's allow-list (DEC-075 §5),
+    // since only list 1 works on stored-plane coordinates.
+    let mut walks = [ListWalk::default(); 3];
+    for (walk, (list, bytes, allowed)) in walks.iter_mut().zip([
+        (1, options.opcode_list_1, &LIST_1_POSITION_INDEPENDENT[..]),
+        (2, options.opcode_list_2, &[][..]),
+        (3, options.opcode_list_3, &[][..]),
+    ]) {
+        if let Some(bytes) = bytes {
+            *walk = walk_list(bytes, list, allowed)?;
+        }
+    }
+    if let Some((id, version)) = walks.iter().find_map(|w| w.first_too_new) {
+        return Err(Error::UnsupportedOpcodeVersion { id, version });
+    }
     if framing != Framing::FullSensor {
-        if let Some(list) = options.opcode_list_1 {
-            if let Some(opcode_id) = walk_list_1(list)? {
-                return Err(Error::UnsupportedOpcodeForFraming {
-                    list: 1,
-                    opcode_id,
-                    framing,
-                });
-            }
+        if let Some(opcode_id) = walks[0].first_unlisted {
+            return Err(Error::UnsupportedOpcodeForFraming {
+                list: 1,
+                opcode_id,
+                framing,
+            });
         }
     }
 
@@ -899,11 +929,20 @@ fn plan<'a>(
     let any_opcodes = options.opcode_list_1.is_some()
         || options.opcode_list_2.is_some()
         || options.opcode_list_3.is_some();
-    let backward = if any_opcodes {
+    // DEC-099 §2, §3: the backward version covers every mandatory opcode,
+    // above DEC-075's floors, and DNGVersion is never below it. Versions
+    // compare as big-endian u32s, so all four tiers count.
+    let floor = if any_opcodes {
         BACKWARD_WITH_OPCODES
     } else {
         BACKWARD_WITHOUT_OPCODES
     };
+    let backward = walks
+        .iter()
+        .map(|w| w.mandatory_max)
+        .fold(u32::from_be_bytes(floor), u32::max);
+    let dng_version = u32::from_be_bytes(DNG_VERSION).max(backward).to_be_bytes();
+    let backward = backward.to_be_bytes();
 
     // The EXIF block sits at the base, then one pad byte when its length is
     // odd, then IFD0 (DEC-072). Its pointers are the base plus the caller's
@@ -956,7 +995,7 @@ fn plan<'a>(
         o(TAG_COPYRIGHT, ascii(options.copyright)),
         o(TAG_EXIF_IFD, exif_pointer),
         o(TAG_GPS_INFO, gps_pointer),
-        e(TAG_DNG_VERSION, Value::Bytes4(DNG_VERSION)),
+        e(TAG_DNG_VERSION, Value::Bytes4(dng_version)),
         e(TAG_DNG_BACKWARD_VERSION, Value::Bytes4(backward)),
         e(TAG_UNIQUE_CAMERA_MODEL, Value::Ascii(model_bytes(options))),
         o(
@@ -1150,17 +1189,31 @@ fn align2(n: u64) -> Result<u64, Error> {
     n.checked_add(n % 2).ok_or_else(too_large)
 }
 
-/// Walk `OpcodeList1`'s opcode headers (DNG 1.7.1 ch. 6: big-endian whatever
-/// the file's byte order; a 4-byte count, then per opcode its id, version,
-/// flags and parameter byte count, 4 bytes each, and that many parameter
-/// bytes). Reads nothing else.
+/// What one walk of an opcode list's headers found. Fixed-size, so the walk
+/// allocates nothing (`DEC-075` §9).
+#[derive(Debug, Clone, Copy, Default)]
+struct ListWalk {
+    /// The first opcode ID outside the walk's allow-list.
+    first_unlisted: Option<u32>,
+    /// The highest version any mandatory opcode declares, 0 with none.
+    mandatory_max: u32,
+    /// The first mandatory opcode declaring a version newer than
+    /// irradiance knows, as `(id, version)`.
+    first_too_new: Option<(u32, u32)>,
+}
+
+/// Walk one opcode list's headers (DNG 1.7.1 ch. 7: big-endian whatever the
+/// file's byte order; a 4-byte count, then per opcode its id, version, flags
+/// and parameter byte count, 4 bytes each, and that many parameter bytes).
+/// Reads nothing else. `list` is the list's number, for the error; `allowed`
+/// is the allow-list `first_unlisted` is judged against.
 ///
-/// `Ok(Some(id))` names the first opcode outside the position-independent
-/// allow-list; `Ok(None)` means every opcode is on it. The whole list is
-/// walked before an opcode is reported, so a list that is both malformed and
-/// holds an unlisted opcode is always reported as malformed.
-fn walk_list_1(list: &[u8]) -> Result<Option<u32>, Error> {
-    let malformed = || invalid(WriteInputError::MalformedOpcodeList { list: 1 });
+/// An opcode is mandatory when flags bit 0 (`FLAG_OPTIONAL`) is clear; bit 1
+/// does not make it optional. The whole list is walked before anything is
+/// reported, so a list that is malformed is always reported as malformed
+/// (`DEC-099` §5).
+fn walk_list(list: &[u8], number: u8, allowed: &[u32]) -> Result<ListWalk, Error> {
+    let malformed = || invalid(WriteInputError::MalformedOpcodeList { list: number });
     let be_u32 = |at: usize| -> Result<u32, Error> {
         let end = at.checked_add(4).ok_or_else(malformed)?;
         let bytes = list.get(at..end).ok_or_else(malformed)?;
@@ -1168,15 +1221,17 @@ fn walk_list_1(list: &[u8]) -> Result<Option<u32>, Error> {
         copy(&mut word, bytes);
         Ok(u32::from_be_bytes(word))
     };
+    let at = |pos: usize, offset: usize| pos.checked_add(offset).ok_or_else(malformed);
     let count = be_u32(0)?;
     let mut pos: usize = 4;
-    let mut first_unlisted = None;
+    let mut walk = ListWalk::default();
     // Each opcode takes at least 16 bytes, so a hostile count ends the loop at
     // the list's end, not after `count` iterations.
     for _ in 0..count {
         let id = be_u32(pos)?;
-        let params = pos.checked_add(12).ok_or_else(malformed)?;
-        let size = usize::try_from(be_u32(params)?).map_err(|_| malformed())?;
+        let version = be_u32(at(pos, 4)?)?;
+        let flags = be_u32(at(pos, 8)?)?;
+        let size = usize::try_from(be_u32(at(pos, 12)?)?).map_err(|_| malformed())?;
         pos = pos
             .checked_add(16)
             .and_then(|p| p.checked_add(size))
@@ -1184,14 +1239,20 @@ fn walk_list_1(list: &[u8]) -> Result<Option<u32>, Error> {
         if pos > list.len() {
             return Err(malformed());
         }
-        if first_unlisted.is_none() && !LIST_1_POSITION_INDEPENDENT.contains(&id) {
-            first_unlisted = Some(id);
+        if walk.first_unlisted.is_none() && !allowed.contains(&id) {
+            walk.first_unlisted = Some(id);
+        }
+        if flags & FLAG_OPTIONAL == 0 {
+            walk.mandatory_max = walk.mandatory_max.max(version);
+            if walk.first_too_new.is_none() && version > MAX_SUPPORTED_OPCODE_VERSION {
+                walk.first_too_new = Some((id, version));
+            }
         }
     }
     if pos != list.len() {
         return Err(malformed());
     }
-    Ok(first_unlisted)
+    Ok(walk)
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
