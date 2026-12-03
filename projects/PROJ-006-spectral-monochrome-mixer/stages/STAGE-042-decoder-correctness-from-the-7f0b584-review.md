@@ -165,10 +165,10 @@ Ordered by risk of silent wrong output, then by size.
 - [x] SPEC-116 [M] — uncompressed packed rows pad to a byte per TIFF 6.0 (finding 2; shipped on 2026-12-02). Design PR 432, build PR 433, verify PR 434; DEC-097 accepted; the continuous strip form is never valid; reuses PackedSizeMismatch and SPEC-115's DEVELOP_VERSION 9; no held file changes; 59.0M tokens, 42.57 USD against 70M
 - [x] SPEC-117 [S] — a pre-1.1 DNG's category-16 code decodes by its own convention (finding 3; shipped on 2026-12-03). Design PR 437, build PR 438, verify PR 439; DEC-098 accepted: decode the pre-1.1 convention, chosen by `DNGVersion`; a versionless or malformed version follows T.81; no held file changes; rides DEVELOP_VERSION 9; 68.0M tokens, 47.75 USD against 50M
 - [x] SPEC-118 [S] — the writer's versions cover every mandatory opcode (finding 4; shipped on 2026-12-03). Design PR 442, build PR 443, verify PR 444; DEC-099 accepted, amending DEC-075 item 3: `DNGBackwardVersion` covers every mandatory opcode in all three lists and `DNGVersion` at least that, a mandatory opcode newer than 1.7.1.0 is refused with the existing `UnsupportedOpcodeVersion`; only the Q2 Monochrom re-writes change, in one byte; no pixel, no `DEVELOP_VERSION` change; 48.6M tokens, 36.56 USD against 62M
-- [ ] PATCH (not a spec; `just new-patch`) — the package check inspects the archive it built (finding 5)
+- [x] PATCH-005 (not a spec; `just new-patch`) — the package check inspects the archive it built (finding 5; shipped on 2026-12-03). Patch PR 446, verify PR 447 (approved, notes N-1 to N-4 closed at ship); tooling only, no `src/` or pixel change; `cargo package --target-dir` into the run's own temp dir, five-scenario red-proof in CI; 16.2M tokens, 13.53 USD
 - [ ] (not yet written) [M] — reshaped JPEG frames: support or documented refusal (finding 6)
 
-**Count:** 4 shipped / 0 active / 1 pending (plus one patch)
+**Count:** 4 shipped / 0 active / 1 pending (plus PATCH-005, shipped)
 
 ## Design Notes
 

@@ -321,6 +321,19 @@ the patch lane files fixes here (`[Unreleased] → Fixed`), and a release spec
   consumers (onyx):** DEC-075 promised that full sensor is always available; it is
   now refused for those two inputs, both of which irradiance's own develop also
   refuses.
+- **The package check inspects the archive it built** (PATCH-005, STAGE-042
+  finding 5, PROJ-006). `scripts/package-targets-check.sh` (`just
+  package-targets-check`, DEC-048) read the `cargo package` archive from a
+  hard-coded `target/package/`, but cargo writes it under whatever target dir it
+  was given. With `CARGO_TARGET_DIR`, `CARGO_BUILD_TARGET_DIR` or a cargo
+  config's `build.target-dir` pointed elsewhere, the check reported a missing
+  archive on a clean tree, or judged a stale archive of the same version left in
+  `target/package/`: a false red, or a false green over a package that cannot
+  build. It now packages into a temp dir of its own with `--target-dir` and
+  inspects that archive, and a failed build names the step that failed. A
+  five-scenario red-proof (`just package-targets-check-red-proof`, CI job
+  `package-surface-red-proof`) covers all three target-dir sources. Tooling only:
+  no library or pixel change.
 
 ## [0.2.7] - 2026-11-25
 

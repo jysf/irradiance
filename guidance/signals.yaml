@@ -2500,3 +2500,19 @@ signals:
       plane, where they are valid; its own dng_validate corpus pass is where this should
       come out clean. If a mono re-write of a colour file is ever offered to a consumer, the
       writer would need to check a list's plane count against the plane it writes.
+  - id: handback-sync-does-not-take-a-patch
+    type: process-debt
+    summary: "just handback-sync accepts only a SPEC-NNN id, so a patch's verify handback (cost and verdict) is transcribed into the patch's cost.sessions by hand and its synced_at stays null."
+    evidence: "N=1, PATCH-005 ship (2026-12-03): just handback-sync PATCH-005 exits 1 with 'Unknown argument: PATCH-005'. HANDOFF-239's verify cost (3,044,088 tokens, 3.03 USD) was copied into PATCH-005's cost.sessions by the ship session. The patch template's Ship section says to append the verify session but names no tool for it."
+    bar: null
+    status: open
+    disposition_at: stage-close
+    first_flagged: 2026-12-03
+    last_touched: 2026-12-03
+    raised_by: claude
+    notes: |
+      Recorded at the PATCH-005 ship. Either handback-sync takes a PATCH-NNN (find_spec
+      already resolves patches for new-handoff), or the patch template's Ship section
+      says the verify session is copied by hand and synced_at is left null. Until one
+      lands, a patch ship can forget the verify session with nothing to catch it unless
+      cost-audit requires it.
