@@ -9,5 +9,5 @@ Cycle prompts live in `prompts/SPEC-117-<cycle>.md`.
 
 - [x] **design** — completed 2026-12-02 (open questions Q1 to Q4 await the maintainer before build)
 - [x] **build** — completed 2026-12-02, `prompts/SPEC-117-build.md`, HANDOFF-235 (maintainer answered Q1 to Q4 as recommended: decode the pre-1.1 convention, a versionless input follows T.81, ride `DEVELOP_VERSION` `"9"`, trust the label)
-- [ ] **verify**
+- [x] **verify** — completed 2026-12-03 (PR 439, HANDOFF-236; approved at 20c3ae5 with notes N-1 to N-3 for ship)
 - [ ] **ship**
