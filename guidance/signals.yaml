@@ -284,7 +284,7 @@ signals:
       (all eleven pinned) and NOT of the ACCEPTANCE direction the same spec added
       alongside it: adding TAG_DEFAULT_CROP_ORIGIN to is_structural_tag() stays
       green, while TAG_BLACK_LEVEL and TAG_DEFAULT_CROP_SIZE go red — one of the
-      three legally-RATIONAL DNG tags the predicate's own doc comment names.
+      three legally-1.36NAL DNG tags the predicate's own doc comment names.
       Written by the orchestrator, in a spec whose whole subject is a guard being
       one point wide, four days after landing the rule in §16.
       NOT re-opened: the rule as codified is right and instance 6 is evidence FOR
@@ -2303,6 +2303,16 @@ signals:
       and 17 hand mutants in 16.6M. An M spec whose verify builds its own oracle landed
       near SPEC-115's S; about 60M is the better guess for this shape. Not an undershoot;
       stays at N=2.
+      ══ SPEC-117 SHIP, 2026-12-03: a mild undershoot, an S spec, about 1.36 times ══
+      Estimate 50M as a four-cycle sum (design 18M, build 13M, verify 14M, ship 5M); actual,
+      re-summed from the transcripts: design 23.5M, build 21.9M, verify 14.7M, ship 7.9M
+      as a floor, 68.0M in all (47.75 USD). The verify landed; the design ran over
+      (six hand-encoded streams, an SDK cross-check with its source read, a corpus header
+      scan and a prototype suite run), and the build ran well over its 13M on an S diff
+      (ten mutants, a 17-file digest pass on both trees, two 10-minute fuzz runs). The
+      three STAGE-042 specs so far landed at 58.8M, 59.0M and 68.0M whatever their size
+      letter: for a decoder-correctness spec with hand fixtures, an SDK cross-check and its
+      own mutants, about 60M is the floor, S or M. Not the several-fold kind; stays at N=2.
   - id: single-perf-sweep-cannot-judge-a-thin-time-ceiling
     type: process-debt
     summary: "A pre-registered time ceiling with a margin under about 2 % cannot be judged from one just perf-bench sweep on this laptop: about one child process in five runs 25 to 35 % slow for its whole life and does not reproduce, and runs outside that mode still spread by a few percent. A single sweep under the ceiling can be luck; acceptance should rest on repeated runs of the target rows, or the harness should flag a slow-mode child."

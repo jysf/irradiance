@@ -388,6 +388,10 @@ fn plane_seeds() -> Vec<(&'static str, Vec<u8>)> {
             aliased_strips_seed(),
         ),
     ];
+    // SPEC-117 (DEC-098): a DNG 1.0 Compression-7 strip whose scan carries
+    // category-16 codes, so the plane target reaches the legacy arms of both
+    // entropy paths (no other seed is a DNG before 1.1 with a SOF-3 plane).
+    seeds.push(("compression7-dng10-category16", dng10_category16_seed()));
     // SPEC-097 (DEC-085): a SOF-3 precision below BitsPerSample now gets past
     // the precision check into the decode, on a strip and on a tile.
     seeds.extend(precision_below_bps_seeds());
@@ -396,6 +400,46 @@ fn plane_seeds() -> Vec<(&'static str, Vec<u8>)> {
     // SPEC-068: one seed per unit kind the differential must reach.
     seeds.extend(unit_seeds());
     seeds
+}
+
+/// `SPEC-117` (`DEC-098`): a VALID 4 x 2 monochrome `LinearRaw` DNG 1.0.0.0
+/// whose one Compression-7 strip is SPEC-117's hand-encoded B-LEGACY stream
+/// (16-bit, predictor 1, three category-16 codes each followed by the legacy
+/// `0x7FFF`), copied from `tests/ljpeg_category16.rs`, which decodes it to `0 5
+/// 32773 32770 / 32768 100 101 65535`. Encoded by hand from T.81 and the
+/// pre-1.1 rule, not by any encoder here and not from any corpus file
+/// (`DEC-003`).
+fn dng10_category16_seed() -> Vec<u8> {
+    #[rustfmt::skip]
+    const B_LEGACY: [u8; 71] = [
+        0xFF, 0xD8,
+        0xFF, 0xC3, 0x00, 0x0B, 0x10, 0x00, 0x02, 0x00, 0x04, 0x01, 0x01, 0x11, 0x00,
+        0xFF, 0xC4, 0x00, 0x1A, 0x00,
+        0x00, 0x02, 0x03, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x10, 0x0E, 0x01, 0x02, 0x03, 0x07, 0x0F,
+        0xFF, 0xDA, 0x00, 0x08, 0x01, 0x01, 0x00, 0x01, 0x00, 0x00,
+        0x1F, 0xFF, 0x00, 0xF5, 0x1F, 0xFF, 0x00, 0xE8, 0x3F, 0xFF, 0x00, 0xF8, 0x03, 0x1C, 0xF1,
+        0x9F,
+        0xFF, 0xD9,
+    ];
+    const DNG_VERSION: u16 = 50706;
+    const STREAM_AT: u32 = 256;
+    let order = tiff::Order::Little;
+    let mut entries = tiff::compression7_entries(order, 4, 2, 16);
+    entries.extend([
+        tiff::long(tiff::STRIP_OFFSETS, STREAM_AT),
+        tiff::long(tiff::STRIP_BYTE_COUNTS, B_LEGACY.len() as u32),
+        tiff::inline_bytes(DNG_VERSION, [1, 0, 0, 0], 4, order),
+    ]);
+    entries.sort_by_key(|e| e.tag); // TIFF 6.0 §2: ascending tag order
+    let mut data = tiff::tiff(order, 8, &[tiff::Ifd::new(8, entries, 0)]);
+    assert!(
+        data.len() <= STREAM_AT as usize,
+        "the IFD overran the stream"
+    );
+    data.resize(STREAM_AT as usize, 0);
+    data.extend_from_slice(&B_LEGACY);
+    data
 }
 
 /// `SPEC-068` (`DEC-063`): seeds for the plane target's units differential,

@@ -67,6 +67,12 @@ Adobe's own reader decodes.
 
 **A versionless input follows T.81.** It is the standard. The legacy convention belongs
 to Adobe's DNG 1.0 encoder, and nothing but a DNG version can say a stream used it.
+Here irradiance and Adobe's SDK part ways on one shape, by choice: the SDK only warns on
+a `DNGVersion` of the wrong type or count and reads its bytes anyway (SDK 1.7.1,
+`dng_shared.cpp` around line 2072), so a malformed tag saying 1.0 decodes by the legacy
+rule there, while irradiance treats a malformed tag as absent (`DEC-077`, `DEC-012`) and
+follows T.81, as the maintainer's SPEC-117 Q2 answer has it; no held file has a
+malformed `DNGVersion` (SPEC-117's verify, note N-1).
 
 **How the two decode paths carry it** (constrains the build, not its names):
 

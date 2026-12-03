@@ -11,7 +11,7 @@ task:
   priority: high                   # critical | high | medium | low
   complexity: S                    # XS | S | M | L | XL | XXL — the EXPECTED size, set at design
                                    #   (XL/XXL almost certainly means it's a stage, not a spec)
-  complexity_actual: null          # stamped at ship: what it ACTUALLY took, same scale.
+  complexity_actual: S             # stamped at ship: what it ACTUALLY took, same scale.
                                    #   Expected-vs-actual drift is what `just calibration` reads.
   verify_verdict: approved  # approved | punch-list | rejected — the OUTCOME of the verify
                                    #   cycle, stamped by `just advance-cycle` when the spec leaves
@@ -73,35 +73,45 @@ cost:
       agent: claude-opus-5-5
       interface: other
       basis: transcript
-      tokens_total: 17965108
-      estimated_usd: 13.54
-      duration_minutes: 17
+      tokens_total: 23482391
+      estimated_usd: 16.70
+      duration_minutes: 30
       recorded_at: 2026-12-02
-      notes: "Design in a side session started by the PROJ-006 orchestrator: three 16-bit lossless-JPEG fixtures and a payload fixture and a truncated one encoded by hand from T.81 and the pre-1.1 rule, wrapped as DNG 1.0, 1.1 and 1.4 strips and a tile, decoded on main ad2e467 through unpack_into and the units (a scratch probe crate, no repo source edited), the same files cross-checked with Adobe dng_validate 1.7.1 and its source read for the version gate, a 17-file corpus header scan for DNGVersion and SSSS 16, a scratch prototype of the fix with a full suite run with the corpus (1,136 passed, nothing moved), DEC-098, this design, HANDOFF-235 and the build prompt. A FLOOR measured just before the commit over transcript 4f18578e-82fe-4a61-ac8c-d0f38bc4704b.jsonl (85 unique message.ids, all claude-opus-5-5, no subagents): input 169 + cache-creation 248,935 (all 1-hour) + cache-read 17,626,532 + output 89,472, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The commit, PR and CI wait come after; the ship re-sums the whole transcript."
+      notes: "Design in a side session started by the PROJ-006 orchestrator: three 16-bit lossless-JPEG fixtures and a payload fixture and a truncated one encoded by hand from T.81 and the pre-1.1 rule, wrapped as DNG 1.0, 1.1 and 1.4 strips and a tile, decoded on main ad2e467 through unpack_into and the units (a scratch probe crate, no repo source edited), the same files cross-checked with Adobe dng_validate 1.7.1 and its source read for the version gate, a 17-file corpus header scan for DNGVersion and SSSS 16, a scratch prototype of the fix with a full suite run with the corpus (1,136 passed, nothing moved), DEC-098, this design, HANDOFF-235 and the build prompt. A FLOOR measured just before the commit over transcript 4f18578e-82fe-4a61-ac8c-d0f38bc4704b.jsonl (85 unique message.ids, all claude-opus-5-5, no subagents): input 169 + cache-creation 248,935 (all 1-hour) + cache-read 17,626,532 + output 89,472, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The commit, PR and CI wait come after; the ship re-sums the whole transcript. Re-summed at the SPEC-117 ship over the whole transcript, the commit, PR and CI wait included (103 unique message.ids, all claude-opus-5-5, no subagents): input 211 + cache-creation 265,472 (all 1-hour) + cache-read 23,117,357 + output 99,351 = 23,482,391 tokens, 16.70 USD; 30 minutes first to last timestamp. The floor above was 17,965,108 / 13.54 USD."
     - cycle: build
       handoff: HANDOFF-235
       agent: claude-opus-5-5
       interface: other
       basis: transcript
-      tokens_total: 18246982
-      estimated_usd: 12.39
-      duration_minutes: 27
+      tokens_total: 21896754
+      estimated_usd: 14.47
+      duration_minutes: 40
       recorded_at: 2026-12-03
-      notes: "A FLOOR measured just before the handback commit over transcript 779d41a3-0060-4023-a9c1-65ab177ad629.jsonl (89 unique message.ids, all claude-opus-5-5, no subagents): input 184 + cache-creation 210,706 (all 1-hour) + cache-read 17,984,557 + output 51,535, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x; 27 minutes first to last timestamp. The push, PR, CI wait and report come after; the ship re-sums the whole transcript. Maintainer answered Q1 to Q4 as recommended. Nothing moved; mutants M1 to M10 red; corpus digests identical."
+      notes: "A FLOOR measured just before the handback commit over transcript 779d41a3-0060-4023-a9c1-65ab177ad629.jsonl (89 unique message.ids, all claude-opus-5-5, no subagents): input 184 + cache-creation 210,706 (all 1-hour) + cache-read 17,984,557 + output 51,535, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x; 27 minutes first to last timestamp. The push, PR, CI wait and report come after; the ship re-sums the whole transcript. Maintainer answered Q1 to Q4 as recommended. Nothing moved; mutants M1 to M10 red; corpus digests identical. Re-summed at the SPEC-117 ship over the whole transcript, the push, PR, CI wait and report included (103 unique message.ids, all claude-opus-5-5, no subagents): input 218 + cache-creation 221,126 (all 1-hour) + cache-read 21,617,584 + output 57,826 = 21,896,754 tokens, 14.47 USD; 40 minutes first to last timestamp. The floor above was 18,246,982 / 12.39 USD."
     - cycle: verify
       handoff: HANDOFF-236
       agent: claude-opus-5-5
       interface: other
       basis: transcript
-      tokens_total: 11157703
-      estimated_usd: 8.17
+      tokens_total: 14663976
+      estimated_usd: 10.26
+      duration_minutes: 21
+      recorded_at: 2026-12-03
+      notes: "Verify in a side session started by the PROJ-006 orchestrator. A FLOOR measured before the handback commit over transcript e6b1dc5f-527b-4916-8c3a-46c8891de441.jsonl (62 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 127 + cache-creation 179,235 (all 1-hour) + cache-read 10,941,995 + output 36,346, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The PR and CI wait come after. Re-summed at the SPEC-117 ship over the whole transcript, the PR and CI wait included (77 unique message.ids, all claude-opus-5-5, no subagents): input 159 + cache-creation 190,693 (all 1-hour) + cache-read 14,427,631 + output 45,493 = 14,663,976 tokens, 10.26 USD; 21 minutes first to last timestamp. The floor above was 11,157,703 / 8.17 USD."
+    - cycle: ship
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 7938663
+      estimated_usd: 6.32
       duration_minutes: 15
       recorded_at: 2026-12-03
-      notes: "Verify in a side session started by the PROJ-006 orchestrator. A FLOOR measured before the handback commit over transcript e6b1dc5f-527b-4916-8c3a-46c8891de441.jsonl (62 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 127 + cache-creation 179,235 (all 1-hour) + cache-read 10,941,995 + output 36,346, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The PR and CI wait come after."
+      notes: "Ship in a side session started by the PROJ-006 orchestrator: the verify's N-1 closed by a sentence in DEC-098 on the SDK reading a malformed DNGVersion, N-2 by a hand-encoded DNG 1.0 B-LEGACY seed for the plane fuzz target (fuzz-seeds example, regenerated; nothing else moved), N-3 by B-T81 labelled 1.0 in the AC7 test and a new legacy restart-interval test with its T.81 control (hand-worked, cross-checked locally with dng_validate), the two-component case recorded as a follow-up; the design, build and verify transcripts re-summed whole, the reflection, follow-ups, the estimate signal, the STAGE-042 backlog, archive, brag. A FLOOR measured before the final commit over transcript 90f2faa6-ad17-4889-8cd6-f954c08874fc.jsonl (46 unique message.ids, all claude-opus-5-5, no subagents): input 93 + cache-creation 162,964 (all 1-hour) + cache-read 7,742,871 + output 32,735, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The PR and CI wait are not counted."
   totals:
-    tokens_total: 47369793
-    estimated_usd: 34.10
-    session_count: 3
+    tokens_total: 60043121
+    estimated_usd: 41.43
+    session_count: 4
+shipped_at: 2026-12-03
 ---
 
 # SPEC-117: a pre-1.1 DNG's category-16 code decodes by its own convention
@@ -551,22 +561,32 @@ assertion that must move, it stops and reports it; none is pre-approved.
 *Appended during **ship**. Three questions, short answers.*
 
 1. **What would I do differently next time?**
-   — <answer>
+   — Read the oracle's tag parser, not only its decoder, before writing "set by the version
+   alone": the SDK takes a malformed `DNGVersion` that irradiance treats as absent (N-1).
+   And seed the fuzz targets with the hand fixtures in the build, since the stock seeds
+   could not reach the new arms (N-2). As in SPEC-115 and SPEC-116, the bug hid because
+   the test encoder wrote the reader's own rule; the hand-encoded streams found it at once.
 
 2. **Does any template, constraint, or decision need updating?**
-   — <answer — if yes but not done this session, record it in
-   `/guidance/signals.yaml`: `type: lesson` (with its N-count) for a recurring
-   coding pattern, `type: process-debt` for tooling/process friction. A close
-   then forces the decision. See `docs/signals.md`.>
+   — `DEC-098` gains one sentence recording that Adobe's SDK reads a malformed
+   `DNGVersion` anyway, so a malformed tag saying 1.0 decodes by the legacy rule there,
+   while irradiance follows T.81 for it (Q2). No template or constraint change. The
+   estimate signal (`token-estimate-undershoots-corpus-probing-specs`) records this
+   spec's result.
 
 3. **Is there a follow-up spec I should write now before I forget?**
-   — <answer>
+   — No spec. A two-component legacy strip (N-3's remaining case) is recorded below as an
+   optional test-only follow-up; it shares the reader with the single-component path and
+   no held file is two-component and pre-1.1.
 
 4. **Where was the worst defect caught?** — one word from a fixed vocabulary so
    the defect-escape distribution is greppable across specs:
    `design` | `build` | `verify` | `ship` | `escaped` (reached prod/runtime) |
    `none` (clean first try).
-   — <one word>
+   — design
+   *(The defect itself escaped into `main` and was found by an external review; within
+   this spec's cycles the design reproduced and pinned it. The build and verify found no
+   defect in the fix; the verify's notes were documentation and coverage.)*
    *(Runtime/operational defects — the escape-prone class — only exist once the
    artifact meets its real host. `escaped` here is a signal to strengthen the
    §12 behavioral pre-flight for that surface.)*
@@ -578,4 +598,19 @@ assertion that must move, it stops and reports it; none is pre-approved.
    `impact` field is transcribed from, and both halves are already written above
    (## Context is the before, ## Goal is the after): confirm the prediction,
    don't reconstruct it from memory.
-   — <answer | none>
+   — Before, a DNG before 1.1 whose lossless-JPEG plane codes a category-16 difference
+   decoded to silently wrong pixels or a false `LjpegInvalidHuffmanTable`, depending on
+   its Huffman table; now it decodes as Adobe's SDK decodes it, on strips, tiles and
+   restart intervals, matching `dng_validate` on every hand fixture, and no held file's
+   output moves (17 of 17 corpus digests identical).
+
+## Follow-ups
+
+Raised in HANDOFF-236 (verify), numbered as the verify numbered them. HANDOFF-235 (build)
+raised none. Nothing in the shipped code is open.
+
+| id | finding | disposition |
+|---|---|---|
+| `N-1` | Adobe's SDK only warns on a `DNGVersion` of the wrong type or count and reads it anyway, so a malformed tag saying 1.0 decodes by the legacy rule there; irradiance follows T.81 (Q2), and DEC-098 did not say they differ | `fixed` — DEC-098's "A versionless input follows T.81" paragraph records the divergence and that no held file has a malformed `DNGVersion`; the decisions index is unchanged by it |
+| `N-2` | The fuzz runs could not reach the new arms: `ljpeg` is T.81-only, and no `plane` seed was a DNG before 1.1 with a SOF-3 plane | `fixed` — `examples/fuzz-seeds.rs` adds `compression7-dng10-category16`, SPEC-117's hand-encoded B-LEGACY as the strip of a DNG 1.0.0.0, regenerated into `fuzz/seeds/plane/` (no other seed changed); it decodes to C, and a 121-second `plane` run from the seeds (3,024,931 runs) found no crash |
+| `N-3` | Untested: table B's T.81 stream labelled 1.0; a two-component or restart-interval legacy stream | `fixed` in part — B-T81 labelled 1.0 joins the AC7 test (worked by hand: 21665, 21538, 30656, then a 16-bit payload cut by EOI, a typed `LjpegUnexpectedMarker`); a new test, `a_legacy_restart_interval_decodes_in_a_dng_1_0_strip`, decodes a hand-encoded legacy stream with a one-row restart interval in a DNG 1.0 and its T.81 control in a DNG 1.1, both to `0 5 32773 32770` per row. `dng_validate` agreed with every value locally. The two-component legacy strip is `deferred`: it needs a new interleaved hand encoding, it shares the reader with the tested path, and no held file is two-component and pre-1.1 |
