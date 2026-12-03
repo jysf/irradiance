@@ -18,7 +18,7 @@ handoff:
   from_role: architect
   to_role: implementer             # implementer | verifier
   created_at: 2026-12-02
-  status: pending                  # pending | accepted | completed | rejected
+  status: completed                # pending | accepted | completed | rejected
 
 task:
   spec_id: SPEC-117
@@ -46,18 +46,18 @@ repo:
 # write why in `notes` — then set `cost.metering_source: none` in
 # .repo-context.yaml so the gate stops asking. Do not invent a number.
 handback:
-  status: null                     # completed | blocked | rejected
-  agent: null                      # the model that ACTUALLY ran (message.model) —
+  status: completed                # completed | blocked | rejected
+  agent: claude-opus-5-5           # the model that ACTUALLY ran (message.model) —
                                    #   to_agent above is a prediction from tier_map
   verdict: null                    # verify handoffs: approved | punch-list | rejected
-  basis: null                      # transcript | agent-result | slash-cost | api-usage | estimate
-  tokens_total: null               # REAL combined count — what cost-audit reads
-  estimated_usd: null              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
-  duration_minutes: null
-  branch: null
+  basis: transcript                # transcript | agent-result | slash-cost | api-usage | estimate
+  tokens_total: 18246982           # REAL combined count — what cost-audit reads
+  estimated_usd: 12.39             # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
+  duration_minutes: 27
+  branch: fix/spec-117-category-16-pre-dng-1-1
   pr: null
-  completed_at: null               # YYYY-MM-DD
-  notes: null                      # if unusual; double-quote it — an unquoted " #" starts a YAML comment
+  completed_at: 2026-12-02         # YYYY-MM-DD
+  notes: "A FLOOR measured just before the handback commit over transcript 779d41a3-0060-4023-a9c1-65ab177ad629.jsonl (89 unique message.ids, all claude-opus-5-5, no subagents): input 184 + cache-creation 210,706 (all 1-hour) + cache-read 17,984,557 + output 51,535, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x; 27 minutes first to last timestamp. The push, PR, CI wait and report come after; the ship re-sums the whole transcript. Maintainer answered Q1 to Q4 as recommended. Nothing moved; mutants M1 to M10 red; corpus digests identical." # if unusual; double-quote it — an unquoted " #" starts a YAML comment
   synced_at: null                  # stamped by `just handback-sync` — do not edit
 ---
 
@@ -212,38 +212,78 @@ this — it transcribes it. The reflection questions are part of completion.*
 
 ### Execution notes
 
-- **Branch / PR:** [link]
-- **Completed at:** YYYY-MM-DD
-- **All acceptance criteria met?** yes/no (if no, explain)
-- **For `verify`:** the verdict — ✅ APPROVED (at commit SHA) / ⚠ PUNCH LIST / ❌ REJECTED
+- **Branch / PR:** `fix/spec-117-category-16-pre-dng-1-1`, PR __PR__
+- **Completed at:** 2026-12-02
+- **All acceptance criteria met?** yes. The maintainer answered Q1 to Q4 as the design
+  recommends (decode, versionless follows T.81, ride `"9"`, trust the label); the
+  answers are recorded in the spec.
+- **Red on `main` (e78123c), before the fix:** `tests/ljpeg_category16.rs`, 8 tests: 6
+  red and 2 green controls, exactly as the spec's "On `main`" notes say.
+  - `legacy_category16_decodes_in_a_dng_1_0_strip`: B-LEGACY `unpack_into` gave
+    `0 16383 16388 49156 / 16383 16380 49148 65531` against C.
+  - `legacy_category16_decodes_all_16_payload_bits`: X gave
+    `0 32768 0 32768 / 32768 0 32768 0` against `32769 1 0 4661 / 1 43982 60367 43983`.
+  - `legacy_category16_decodes_in_a_dng_1_0_tile`: as the strip.
+  - `dng_version_compares_as_a_version`: 1.0.255.255 gave the T.81 misreading.
+  - `a_truncated_legacy_payload_is_a_typed_error`: `Ok([0])`.
+  - `a_t81_stream_labelled_dng_1_0_is_read_by_the_legacy_rule`: `Ok` with C.
+  - `category16_follows_t81_from_dng_1_1`, `versionless_category16_follows_t81`: green.
+  - The three AC8 unit tests need the new type, so they do not compile on `main`; M2,
+    M5 and M10 show them red instead.
+- **Green on the branch:** all 8 DNG-level tests and the 3 unit tests, both byte orders,
+  through `unpack_into` and `units` at band 1 and `u32::MAX`.
+- **Mutants (AC11):** M1 to M10 each red in a scratch copy of the tree (never on the
+  branch; script `spec-117-build-mutants.py.txt`, output `-mutants-output.txt` in the
+  notes folder). Each turned its registered test red: M1 B-LEGACY strip (and 6 more),
+  M2 the long-code and payload unit tests and AC6, M3 X, M4 X and B-LEGACY, M5
+  B-LEGACY and every legacy test, M6 `category16_follows_t81_from_dng_1_1`, M7
+  `versionless_category16_follows_t81`, M8 every strip test, M9 the tile test, M10 AC6
+  and the random agreement test. None is equivalent.
+- **AC9, corpus:** `IRRADIANCE_CORPUS_DIR=… just test`: 1,170 passed, 0 failed, 1
+  ignored (the existing SB-1); 17/17 corpus files present, no tier-B test skipped. The
+  `unpack_into` FNV-1a digests of all 17 corpus files are identical on `main` e78123c
+  and the branch (the six non-`-PB` SOF-3 rows and the rest are in
+  `spec-117-build-digests-non-PB.txt`). No held file's output changes.
+- **Gates (AC12):** `fmt-check`, `lint-ci`, `doc-check`, `lint-no-allow`, `wasm-check`,
+  `validate`, `cost-audit`, `decisions-audit` all exit 0. Fuzz: `ljpeg` 13,338,646 runs and `plane` 12,416,582 runs, 601 s each, zero crashes (scratch corpora, seeded from `fuzz/seeds`).
 
 ### Cost self-report
 
-Mirror what you put in the `handback:` front-matter, and say where the number
-came from. **This is the number that lands in the spec** — the orchestrator
-transcribes it via `just handback-sync`, it does not estimate it.
-
-- **Tokens (total):** <real number, or null + why>
-- **Estimated USD:** <number, or null>
-- **Duration (minutes):** <estimate>
-- **Source of the number:** `/cost` | API `usage` | harness report | none available
+- **Tokens (total):** 18,246,982 (a floor; see `notes`)
+- **Estimated USD:** 12.39
+- **Duration (minutes):** 27
+- **Source of the number:** this session's transcript, deduplicated by `message.id`
+  per `docs/cost-tracking.md` (basis: transcript)
 
 ### Drift and new artifacts
 
-- **New decisions emitted:**
-  - `DEC-NNN` — <title> (if any)
+- **New decisions emitted:** none. DEC-098 is marked **accepted** here, not at ship, as
+  the orchestrator instructed on the maintainer's answers; DEC-065 gains its
+  amended-by-DEC-098 line; `decisions/INDEX.md` regenerated.
 - **Deviations from spec:**
-  - [list]
-- **Follow-up work identified:**
-  - [any new specs that should be added to the stage's backlog]
+  - The spec says ten SOF-3 corpus files, seven not `-PB`. The digest run finds nine
+    (Typ 246, K-3 III DNG, Pixel 3a, 4a and 7 Pro, M10, and the three `-PB` files), so
+    six are recorded. Its own list in Context names nine; "ten" is a miscount.
+  - DEC-098 accepted at build rather than ship (the handoff said ship; the
+    orchestrator's brief said build).
+  - The spec's `task.cycle` moved to `verify` with `just advance-cycle` (the last few
+    builds left it at `design` for the ship to move).
+  - AC8's payload test appends a `0x80` byte after each payload and reads it back, to
+    pin that exactly 16 bits were consumed; the random test forces `SSSS` 16 into
+    every table and adds a small legacy stream encoder local to that test (an internal
+    two-path check, not a value oracle, as the spec says).
+- **Follow-up work identified:** none.
 
 ### Reflection (3 questions, short answers)
 
 1. **What was unclear in the spec or handoff that slowed you down?**
-   — <answer>
+   — Little. The handoff and the orchestrator disagreed on when DEC-098 is accepted;
+   I followed the orchestrator. The SOF-3 file count was off by one.
 
 2. **Was there a constraint or decision that should have been listed but wasn't?**
-   — <answer>
+   — No.
 
 3. **If you did this task again, what would you do differently?**
-   — <answer>
+   — Nothing material: the design's prototype and hand fixtures made the build
+   mechanical. I would count the corpus SOF-3 files from the digest run before
+   quoting the spec's number.
