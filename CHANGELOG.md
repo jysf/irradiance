@@ -285,6 +285,21 @@ the patch lane files fixes here (`[Unreleased] → Fixed`), and a release spec
   has such rows, so no held output changes. This changes output under
   `DEVELOP_VERSION` `"9"`, which is not bumped again: SPEC-115's `"9"` is
   unreleased.
+- **A pre-1.1 DNG's lossless-JPEG category-16 code is read with its 16 extra bits**
+  (SPEC-117, STAGE-042, PROJ-006, DEC-098). T.81 H.1.2.2 appends no bits to a
+  difference of category 16, but Adobe's encoder before DNG 1.1 appended 16, and
+  Adobe's DNG SDK reads them for a file whose `DNGVersion` is below 1.1.0.0. The
+  SOF-3 decoder read every stream by T.81, so such a plane lost sync after its first
+  category-16 code: silently wrong pixels, or a typed error, depending on its Huffman
+  table. **Decoded pixels change** for a `Compression 7` plane, strip or tile, in a
+  DNG before 1.1 whose table codes category 16: it now reads `RECEIVE(16)` then
+  `EXTEND`, as the SDK does. A T.81 stream labelled DNG 1.0 is now read the same way,
+  as the SDK reads it, which usually ends in `LjpegUnexpectedMarker`. A DNG 1.1 or
+  later, a file with no or a malformed `DNGVersion`, and a bare stream follow T.81 as
+  before. No public item or `Error` variant is added. No held corpus file is one (the
+  one pre-1.1 file is uncompressed, and no held table codes category 16), so no held
+  output changes. This changes output under `DEVELOP_VERSION` `"9"`, which is not
+  bumped again.
 
 ## [0.2.7] - 2026-11-25
 

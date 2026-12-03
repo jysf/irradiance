@@ -1801,8 +1801,11 @@ fn decode_unit(
             // Every malformed / truncated strip returns a typed `Error`, never
             // a panic (inherited from SPEC-037/038). The scan completes on
             // sample count; a missing trailing EOI is not an error (`DEC-050`
-            // §4).
-            crate::ljpeg::decode_parsed_into(strip, &frame, &tables, entropy_at, band)
+            // §4). A DNG before 1.1 codes a category-16 difference with 16
+            // extra bits, so the scan reads it by the file's own `DNGVersion`
+            // (`SPEC-117`, `DEC-098`).
+            let category16 = crate::ljpeg::Category16::for_dng_version(sensor.dng_version);
+            crate::ljpeg::decode_parsed_into(strip, &frame, &tables, entropy_at, band, category16)
         }
         (UnitSource::TileRow { tile_row }, Plan::Tiles { grid, .. }, _) => {
             decode_tile_row(sensor, grid, kind, byte_order, file, tile_row, unit, band)
@@ -1939,8 +1942,11 @@ fn decode_tile_row(
                     visible_width: span.visible_width,
                     visible_height: span.visible_height,
                 };
+                // A tile's category-16 convention is the file's, as a strip's
+                // is (`SPEC-117`, `DEC-098`).
+                let category16 = crate::ljpeg::Category16::for_dng_version(sensor.dng_version);
                 crate::ljpeg::decode_parsed_window_into(
-                    tile, &frame, &tables, entropy_at, band, window,
+                    tile, &frame, &tables, entropy_at, band, window, category16,
                 )?;
             }
         }
