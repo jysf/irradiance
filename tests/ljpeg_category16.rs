@@ -137,7 +137,49 @@ const T_TRUNCATED: [u8; 57] = [
     0xFF, 0xD9,
 ];
 
-/// The samples C every stream but X and T codes.
+/// RST-LEGACY (added at the SPEC-117 ship, verify note N-3): table A with a
+/// restart interval of 4 MCUs, one row (`DRI` `FF DD 00 04 00 04` before the
+/// SOS, whole rows per DEC-096). Both rows hold `0 5 32773 32770`, and each
+/// row starts an interval, so each predicts its first sample from 2^15: the
+/// differences are 32768, +5, 32768, −3 in both. Legacy row bits: `00
+/// 0111111111111111 100 101 00 0111111111111111 011 00` (47 bits) and one
+/// pad 1, so `1F FF 00 E5 1F FF 00 D9`, then `RST0` and the same row again.
+#[rustfmt::skip]
+const RST_LEGACY: [u8; 78] = [
+    0xFF, 0xD8,
+    0xFF, 0xC3, 0x00, 0x0B, 0x10, 0x00, 0x02, 0x00, 0x04, 0x01, 0x01, 0x11, 0x00,
+    0xFF, 0xC4, 0x00, 0x19, 0x00,
+    0x00, 0x01, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x10, 0x01, 0x02, 0x03, 0x07, 0x0F,
+    0xFF, 0xDD, 0x00, 0x04, 0x00, 0x04,
+    0xFF, 0xDA, 0x00, 0x08, 0x01, 0x01, 0x00, 0x01, 0x00, 0x00,
+    0x1F, 0xFF, 0x00, 0xE5, 0x1F, 0xFF, 0x00, 0xD9,
+    0xFF, 0xD0,
+    0x1F, 0xFF, 0x00, 0xE5, 0x1F, 0xFF, 0x00, 0xD9,
+    0xFF, 0xD9,
+];
+
+/// RST-T81: RST-LEGACY's samples and restart interval by T.81. Row bits: `00
+/// 100101 00 01100` (15 bits) and one pad 1, so `25 19` per row.
+#[rustfmt::skip]
+const RST_T81: [u8; 66] = [
+    0xFF, 0xD8,
+    0xFF, 0xC3, 0x00, 0x0B, 0x10, 0x00, 0x02, 0x00, 0x04, 0x01, 0x01, 0x11, 0x00,
+    0xFF, 0xC4, 0x00, 0x19, 0x00,
+    0x00, 0x01, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x10, 0x01, 0x02, 0x03, 0x07, 0x0F,
+    0xFF, 0xDD, 0x00, 0x04, 0x00, 0x04,
+    0xFF, 0xDA, 0x00, 0x08, 0x01, 0x01, 0x00, 0x01, 0x00, 0x00,
+    0x25, 0x19,
+    0xFF, 0xD0,
+    0x25, 0x19,
+    0xFF, 0xD9,
+];
+
+/// The samples RST-LEGACY and RST-T81 code.
+const R: [u16; 8] = [0, 5, 32773, 32770, 0, 5, 32773, 32770];
+
+/// The samples C every stream but X, T and the restart streams codes.
 const C: [u16; 8] = [0, 5, 32773, 32770, 32768, 100, 101, 65535];
 
 /// X's samples, from the predictions of the frame (2^15 first, `Ra` along a
@@ -423,16 +465,40 @@ fn a_truncated_legacy_payload_is_a_typed_error() {
 /// reads it (Q4: the label is trusted). Worked by hand: A-T81's first code
 /// `00` takes the next 16 bits `1001010001100001` (0x9461, +37985) as its
 /// payload, and the misread stream runs into EOI. On `main` it is `Ok` with C.
+///
+/// B-T81 too (added at the SPEC-117 ship, verify note N-3), worked by hand:
+/// its first code `00` takes `1101010010100001` (0xD4A1, +54433), giving
+/// 21665; then `1110` (7) with `0000000` (−127), 21538; then `01` (14) with
+/// `10001110011110` (+9118), 30656; then `00` (16), whose 16 payload bits run
+/// into EOI after 9. Adobe `dng_validate` gives the same three samples, then
+/// pads.
 #[test]
 fn a_t81_stream_labelled_dng_1_0_is_read_by_the_legacy_rule() {
     for order in ORDERS {
-        let a = dng(order, FRAME, &A_T81, V1_0, false);
-        assert_fails(
-            "A-T81, DNG 1.0",
-            &a,
-            order,
-            "LjpegUnexpectedMarker { marker: 0xD9 }",
-            is_unexpected_eoi,
-        );
+        for (name, stream) in [("A-T81", &A_T81), ("B-T81", &B_T81)] {
+            let file = dng(order, FRAME, stream, V1_0, false);
+            assert_fails(
+                &format!("{name}, DNG 1.0"),
+                &file,
+                order,
+                "LjpegUnexpectedMarker { marker: 0xD9 }",
+                is_unexpected_eoi,
+            );
+        }
+    }
+}
+
+/// A restart interval under the legacy convention (added at the SPEC-117
+/// ship, verify note N-3). RST-LEGACY in a DNG 1.0 decodes to R: the reader
+/// keeps the convention across `RST0`, and each interval's first category-16
+/// code reads its 16 bits. RST-T81 in a DNG 1.1 is the T.81 control. Adobe
+/// `dng_validate` gives R for both.
+#[test]
+fn a_legacy_restart_interval_decodes_in_a_dng_1_0_strip() {
+    for order in ORDERS {
+        let legacy = dng(order, FRAME, &RST_LEGACY, V1_0, false);
+        assert_decodes("RST-LEGACY strip, DNG 1.0", &legacy, order, &R);
+        let t81 = dng(order, FRAME, &RST_T81, V1_1, false);
+        assert_decodes("RST-T81 strip, DNG 1.1", &t81, order, &R);
     }
 }
