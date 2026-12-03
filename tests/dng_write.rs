@@ -2795,6 +2795,35 @@ fn the_highest_mandatory_version_wins() {
     );
 }
 
+/// HANDOFF-238 N-2: two mandatory versions in one list that differ in more
+/// than one tier, in opposite directions. 1.4.0.1 is higher in the last tier
+/// and 1.5.0.0 in the second, so a compare that reads the four bytes in the
+/// wrong order (as a little-endian word) keeps 1.4.0.1. Every other case
+/// here differs in one tier only, which is why that slip survived the suite.
+#[test]
+fn the_highest_mandatory_version_wins_by_its_leading_tier() {
+    check_versions(
+        Framing::FullSensor,
+        vec![
+            // Issue 7 compares whole versions, most significant tier first:
+            // 1.5.0.0 is above 1.4.0.1.
+            (
+                "list 3 [m ID 1 v1.4.0.1, m ID 14 v1.5.0.0]",
+                lists(
+                    None,
+                    None,
+                    Some(opcode_list(&[
+                        op(1, 0x0104_0001, MANDATORY),
+                        op(14, 0x0105_0000, MANDATORY),
+                    ])),
+                ),
+                [1, 5, 0, 0],
+                [1, 5, 0, 0],
+            ),
+        ],
+    );
+}
+
 /// AC3: V5, V6, R4, R9.
 #[test]
 fn only_flags_bit_0_makes_an_opcode_optional() {

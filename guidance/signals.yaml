@@ -2188,7 +2188,7 @@ signals:
     status: watch
     disposition_at: stage-close
     first_flagged: 2026-11-28
-    last_touched: 2026-12-02
+    last_touched: 2026-12-03
     raised_by: claude
     notes: |
       Recorded at the SPEC-098 ship. Not yet a calibration fix: the earlier PROJ-006 specs
@@ -2313,6 +2313,13 @@ signals:
       three STAGE-042 specs so far landed at 58.8M, 59.0M and 68.0M whatever their size
       letter: for a decoder-correctness spec with hand fixtures, an SDK cross-check and its
       own mutants, about 60M is the floor, S or M. Not the several-fold kind; stays at N=2.
+      ══ SPEC-118 SHIP, 2026-12-03: an overestimate, an S spec, about 0.78 times ══
+      Estimate 62M as a four-cycle sum (design 20M, build 18M, verify 16M, ship 8M); actual
+      48.6M (36.56 USD): design 17.9M, build 12.1M and verify 13.2M as their own recorded
+      floors, ship 5.4M as a floor. Every cycle came in under its guess. A writer-tag spec
+      with no decoder pixels to digest and a six-file corpus comparison needed less than the
+      decoder-correctness specs' 60M; the floor-of-60M reading above was sized from those.
+      Not an undershoot; stays at N=2.
   - id: single-perf-sweep-cannot-judge-a-thin-time-ceiling
     type: process-debt
     summary: "A pre-registered time ceiling with a margin under about 2 % cannot be judged from one just perf-bench sweep on this laptop: about one child process in five runs 25 to 35 % slow for its whole life and does not reproduce, and runs outside that mode still spread by a few percent. A single sweep under the ceiling can be luck; acceptance should rest on repeated runs of the target rows, or the harness should flag a slow-mode child."
@@ -2442,3 +2449,54 @@ signals:
       names the tag's commit by SHA (never "main"), and the prep's handback lists open PRs
       that touch CHANGELOG.md so they rebase their entries into the new [Unreleased].
       ══ PROJ-005 CLOSE, 2026-11-25: DONE: projects/_templates/release-spec.md's two-phase section now says to tag the Phase-1 merge by SHA and to rebase open PRs' CHANGELOG entries into the fresh [Unreleased] after the prep merges. ══
+  - id: spec-102-pins-stale-after-dec-099
+    type: risk
+    summary: "PROJ-007's SPEC-102 (CFA plane core, design merged in PR 384, build not started) still says a mono write is byte-identical to 0.2.7's and that the versions stay as DEC-075 §3, but DEC-099 (SPEC-118) amended DEC-075 item 3, so a mono write carrying a mandatory opcode above 1.3.0.0 (every held Q2 Monochrom re-write, and SPEC-081's oracle-2 three-lists output) no longer matches 0.2.7."
+    evidence: "N=1, SPEC-118 (2026-12-03), its design's Q5, answered at build: SPEC-118 edits no PROJ-007 file, and the staleness is recorded here at its ship. Stale lines in projects/PROJ-007-colour-cfa-dng-writer/specs/SPEC-102-cfa-plane-core-the-cfa-options-value-on-writeoptions-none-is.md: line 114 (byte-identical to 0.2.7's), line 243 (a CFA write with no list keeps backward 1.1.0.0, still true) and line 386 (backward 1.3.0.0 when a list is present, now the highest of 1.3.0.0 and every mandatory opcode's version), and AC1 at line 441 (the three oracle-2 MD5s stay as they are; the third moved from e5081b7d to c8346b20 in SPEC-118). SPEC-102's C1 to C3 CFA pins carry no opcode list, so they do not move."
+    bar: null
+    status: open
+    disposition_at: stage-close
+    first_flagged: 2026-12-03
+    last_touched: 2026-12-03
+    raised_by: claude
+    notes: |
+      Recorded at the SPEC-118 ship; no PROJ-007 file was edited. Before SPEC-102's build
+      starts, its AC1 should read byte-identical to main at the build's base rather than to
+      0.2.7, and its versions line should cite DEC-099 rather than DEC-075 §3. DEC-099
+      item 5's walk takes the allow-list as an argument, so DEC-090 item 4 (an emptied list-1
+      allow-list on an odd ActiveArea origin) is one argument at one call site. Closes when
+      SPEC-102's spec is reworded, or when its build re-bases the pins on main.
+  - id: dng-validate-does-not-check-backward-version-against-opcodes
+    type: risk
+    summary: "Adobe's dng_validate 1.7.1 does not compare DNGBackwardVersion with the versions of the mandatory opcodes below its 1.7.1.0 ceiling, so a clean dng_validate run on a written file shows the file is valid, not that DEC-099's version rule is right."
+    evidence: "N=1, SPEC-118 (2026-12-03), HANDOFF-238 N-3. The design found main's 1.4.0.0 / 1.3.0.0 outputs for a mandatory 1.6.0.0 WarpRectilinear2 pass dng_validate with no warning, as do the hand-patched 1.6.0.0 / 1.6.0.0 files; the SDK only objects to a mandatory opcode above 1.7.1.0 (it throws when it reaches it) and to DNGBackwardVersion above DNGVersion (a warning). The verify's 300 real-opcode writes and 9 Q2 Monochrom re-writes are clean, which does not discriminate the rule."
+    bar: null
+    status: watch
+    disposition_at: stage-close
+    first_flagged: 2026-12-03
+    last_touched: 2026-12-03
+    raised_by: claude
+    notes: |
+      Recorded at the SPEC-118 ship. DEC-099's rule rests on DNG 1.7.1.0 Appendix A issue 7,
+      Adobe's writer source (dng_image_writer.cpp, MinVersion), the hand-written literals in
+      tests/dng_write.rs and the verify's independent oracle (9,000 random writes, no
+      mismatch). Any later spec that cites dng_validate for a version tag should name the
+      SDK check it relies on, or use an oracle of its own. A second spec leaning on the SDK
+      for a rule it does not check would make this a lesson.
+  - id: mono-writer-colour-rewrites-fail-dng-validate
+    type: risk
+    summary: "For PROJ-007: 9 of the 48 corpus re-writes through the mono writer (the colour Q2, Q3 and SL3 planes at three framings, carrying their colour opcode lists verbatim over one mono plane) fail dng_validate; the outputs are byte-identical on main, so it is not a regression, and the lists are valid over the CFA plane PROJ-007's writer will write."
+    evidence: "N=1, SPEC-118 verify (2026-12-03), HANDOFF-238 N-5, spec-118-verify-corpus-sdk.txt in the PROJ-006 side-session notes. All 16 DNGs x 3 framings were re-written with the tier-B options_from_sensor on main b297418 and on the build; 39 pass dng_validate, every mono output included. The 9 failures are colour planes forced through the mono writer, where for example a three-plane WarpRectilinear meets one plane; the writer copies parameters unread (DEC-073)."
+    bar: null
+    status: watch
+    disposition_at: project-close
+    first_flagged: 2026-12-03
+    last_touched: 2026-12-03
+    raised_by: claude
+    notes: |
+      Recorded at the SPEC-118 ship as information for PROJ-007; no action in PROJ-006. The
+      mono writer has never been meant to carry a colour file's lists, and the tier-B tests
+      re-write only mono files. PROJ-007's CFA writer will write those lists over a CFA
+      plane, where they are valid; its own dng_validate corpus pass is where this should
+      come out clean. If a mono re-write of a colour file is ever offered to a consumer, the
+      writer would need to check a list's plane count against the plane it writes.
