@@ -55,7 +55,7 @@ handback:
   estimated_usd: 12.39             # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
   duration_minutes: 27
   branch: fix/spec-117-category-16-pre-dng-1-1
-  pr: null
+  pr: 438
   completed_at: 2026-12-02         # YYYY-MM-DD
   notes: "A FLOOR measured just before the handback commit over transcript 779d41a3-0060-4023-a9c1-65ab177ad629.jsonl (89 unique message.ids, all claude-opus-5-5, no subagents): input 184 + cache-creation 210,706 (all 1-hour) + cache-read 17,984,557 + output 51,535, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x; 27 minutes first to last timestamp. The push, PR, CI wait and report come after; the ship re-sums the whole transcript. Maintainer answered Q1 to Q4 as recommended. Nothing moved; mutants M1 to M10 red; corpus digests identical." # if unusual; double-quote it — an unquoted " #" starts a YAML comment
   synced_at: null                  # stamped by `just handback-sync` — do not edit
@@ -212,7 +212,7 @@ this — it transcribes it. The reflection questions are part of completion.*
 
 ### Execution notes
 
-- **Branch / PR:** `fix/spec-117-category-16-pre-dng-1-1`, PR __PR__
+- **Branch / PR:** `fix/spec-117-category-16-pre-dng-1-1`, PR 438 (https://github.com/jysf/irradiance/pull/438)
 - **Completed at:** 2026-12-02
 - **All acceptance criteria met?** yes. The maintainer answered Q1 to Q4 as the design
   recommends (decode, versionless follows T.81, ride `"9"`, trust the label); the
