@@ -58,7 +58,7 @@ handback:
   pr: https://github.com/jysf/irradiance/pull/433
   completed_at: 2026-12-02         # YYYY-MM-DD
   notes: "A FLOOR measured just before the handback commit over transcript f550f09d-226f-4872-8694-669d47e8ed5f.jsonl (68 unique message.ids, all claude-opus-5-5, no subagents): input 136 + cache-creation 197,059 (all 1-hour) + cache-read 12,607,491 + output 52,005, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The push, CI wait and report come after; the ship re-sums the whole transcript. Maintainer answered Q1 to Q4 YES. One unlisted assertion moved (plane_unpack layer0 140 to 144, the padded size Q1 requires)."                      # if unusual; double-quote it — an unquoted " #" starts a YAML comment
-  synced_at: null                  # stamped by `just handback-sync` — do not edit
+  synced_at: 2026-12-02
 ---
 
 # HANDOFF-233: uncompressed packed rows pad to a byte per TIFF 6.0
