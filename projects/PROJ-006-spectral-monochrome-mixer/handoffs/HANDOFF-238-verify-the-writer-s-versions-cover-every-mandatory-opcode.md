@@ -55,7 +55,7 @@ handback:
   estimated_usd: 9.47              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
   duration_minutes: 22
   branch: verify/spec-118-writer-versions-cover-mandatory-opcodes
-  pr: null
+  pr: 444
   completed_at: 2026-12-03         # YYYY-MM-DD
   notes: "Verify in a side session started by the PROJ-006 orchestrator. A FLOOR measured before the handback commit over transcript 9f136f5c-3e5a-49de-81c2-5e263942bb71.jsonl (72 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 150 + cache-creation 184,260 (all 1-hour) + cache-read 12,970,979 + output 45,791, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The PR and CI wait come after." # if unusual; double-quote it — an unquoted " #" starts a YAML comment
   synced_at: 2026-12-03
@@ -134,7 +134,7 @@ If you cannot complete the task:
 
 ### Execution notes
 
-- **Branch / PR:** `verify/spec-118-writer-versions-cover-mandatory-opcodes` (stacked on `fix/spec-118-writer-versions-cover-mandatory-opcodes`), PR_URL
+- **Branch / PR:** `verify/spec-118-writer-versions-cover-mandatory-opcodes` (stacked on `fix/spec-118-writer-versions-cover-mandatory-opcodes`), https://github.com/jysf/irradiance/pull/444
 - **Completed at:** 2026-12-03
 - **All acceptance criteria met?** yes, AC1 to AC15, each checked with my own evidence below
   (the lint, fmt, doc, no-allow and wasm gates are taken from the build's handback and CI,
