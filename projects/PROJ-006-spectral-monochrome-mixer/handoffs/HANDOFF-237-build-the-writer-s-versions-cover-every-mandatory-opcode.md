@@ -18,7 +18,7 @@ handoff:
   from_role: architect
   to_role: implementer             # implementer | verifier
   created_at: 2026-12-03
-  status: pending                  # pending | accepted | completed | rejected
+  status: completed                # pending | accepted | completed | rejected
 
 task:
   spec_id: SPEC-118
@@ -46,18 +46,18 @@ repo:
 # write why in `notes` — then set `cost.metering_source: none` in
 # .repo-context.yaml so the gate stops asking. Do not invent a number.
 handback:
-  status: null                     # completed | blocked | rejected
-  agent: null                      # the model that ACTUALLY ran (message.model) —
+  status: completed                # completed | blocked | rejected
+  agent: claude-opus-5-5                      # the model that ACTUALLY ran (message.model) —
                                    #   to_agent above is a prediction from tier_map
   verdict: null                    # verify handoffs: approved | punch-list | rejected
-  basis: null                      # transcript | agent-result | slash-cost | api-usage | estimate
-  tokens_total: null               # REAL combined count — what cost-audit reads
-  estimated_usd: null              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
-  duration_minutes: null
-  branch: null
+  basis: transcript                # transcript | agent-result | slash-cost | api-usage | estimate
+  tokens_total: 12125060           # REAL combined count — what cost-audit reads
+  estimated_usd: 9.07              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
+  duration_minutes: 21
+  branch: fix/spec-118-writer-versions-cover-mandatory-opcodes
   pr: null
-  completed_at: null               # YYYY-MM-DD
-  notes: null                      # if unusual; double-quote it — an unquoted " #" starts a YAML comment
+  completed_at: 2026-12-03         # YYYY-MM-DD
+  notes: "A FLOOR measured before the handback commit over transcript f466867e-1f18-443a-9294-d750796f5cc0.jsonl (61 unique message.ids, all claude-opus-5-5, no subagents): input 123 + cache-creation 191,758 (all 1-hour) + cache-read 11,884,784 + output 48,395, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The handback commit, push, PR and CI wait come after; the ship re-sums the whole transcript."  # if unusual; double-quote it — an unquoted " #" starts a YAML comment
   synced_at: null                  # stamped by `just handback-sync` — do not edit
 ---
 
@@ -226,38 +226,83 @@ this — it transcribes it. The reflection questions are part of completion.*
 
 ### Execution notes
 
-- **Branch / PR:** [link]
-- **Completed at:** YYYY-MM-DD
-- **All acceptance criteria met?** yes/no (if no, explain)
-- **For `verify`:** the verdict — ✅ APPROVED (at commit SHA) / ⚠ PUNCH LIST / ❌ REJECTED
+- **Branch / PR:** `fix/spec-118-writer-versions-cover-mandatory-opcodes`, PR linked in the handback front matter.
+- **Completed at:** 2026-12-03
+- **All acceptance criteria met?** yes.
+  - **Red on `main` (b297418), before any `src/` change:** 9 of the 10 new
+    `tests/dng_write.rs` tests failed and `the_version_floors_stay` passed (the AC4
+    control). R1 gave `[1, 3, 0, 0]` against `[1, 6, 0, 0]`. V1, V5 and the AC9 case
+    gave 1.4.0.0 / 1.3.0.0. V10, O1 and AC7's first case were written. The AC10 hash
+    was the old pin. AC5 failed first at V8, which `main` writes as 1.4.0.0 /
+    1.3.0.0, before reaching V9. The tier-B
+    `held_mono_rewrites_declare_their_opcode_versions` failed with the Q2 Monochrom
+    at 1.3.0.0. Saved as `spec-118-build-red-on-main.txt` in the notes folder.
+  - **After W1 to W6:** exactly the six pre-approved tests failed, and nothing else
+    did. They were moved as listed.
+  - **Mutants M1 to M17:** all red, each in a scratch copy with the patch reverted
+    in a `finally`. None is equivalent. The script and output are
+    `spec-118-build-mutants.py.txt` and `-output.txt` in the notes folder. M1 fails
+    at V6 (flags 3), the case before R4 in the same test.
+  - **`just test`**, with the corpus and `IRRADIANCE_DNG_VALIDATE` set: 1,182
+    passed, 0 failed, 1 ignored (the existing SB-1). The corpus is 17/17 present,
+    with no tier-B skip, and `dng_write_corpus` is 24 of 24 with `dng_validate`.
+  - **AC11, local comparison.** The six held mono files were re-written at every
+    framing on `main` and on the branch, with `options_from_sensor`, the tier-B
+    test's options. Each Q2 Monochrom output differs in exactly one byte, the
+    `DNGBackwardVersion` minor, 3 to 4. The other nine are byte-identical.
+  - **Gates:** `fmt-check`, `lint-ci`, `doc-check`, `lint-no-allow`, `wasm-check`,
+    `validate`, `cost-audit` and `decisions-audit` are all clean.
+  - **Fuzz:** `just fuzz-dng-write 660` ran 25,901,249 runs in 661 s with no crash,
+    property 5 included.
 
 ### Cost self-report
 
-Mirror what you put in the `handback:` front-matter, and say where the number
-came from. **This is the number that lands in the spec** — the orchestrator
-transcribes it via `just handback-sync`, it does not estimate it.
-
-- **Tokens (total):** <real number, or null + why>
-- **Estimated USD:** <number, or null>
-- **Duration (minutes):** <estimate>
-- **Source of the number:** `/cost` | API `usage` | harness report | none available
+- **Tokens (total):** 12,125,060 (a floor, before the handback commit and the CI wait)
+- **Estimated USD:** 9.07
+- **Duration (minutes):** 21 to this point
+- **Source of the number:** harness report: this session's transcript, measured per
+  `docs/cost-tracking.md` (each message.id counted once at its largest
+  `output_tokens`, no subagents)
 
 ### Drift and new artifacts
 
 - **New decisions emitted:**
-  - `DEC-NNN` — <title> (if any)
+  - none. `DEC-099` was moved from proposed to accepted on the maintainer's answers,
+    and `DEC-075` item 3 gained its amended-by line. `INDEX.md` was regenerated.
 - **Deviations from spec:**
-  - [list]
+  - `FLAG_OPTIONAL` in `src/opcode.rs` also became `pub(crate)`, beside
+    `MAX_SUPPORTED_OPCODE_VERSION`, so that the writer uses the reader's one
+    definition of "optional" instead of a literal 1. It is crate-private, and no
+    public item is added.
+  - The corpus one-byte difference is at offset **175**, not the 176 the design
+    reported. The value of the 50707 entry sits at 174 in these re-writes, so 175 is
+    still the backward version's minor. The design's probe wrote with fewer options
+    (model "probe", no levels), which put IFD0's entries one byte later.
+  - `fuzz_seeds_reach_their_named_outcome` was edited, though it is not one of the
+    six moves. Its seed count went from 33 to 37 for the four new seeds the spec
+    requires. It also gained reason strings for the two new refusal seeds, and a
+    version check for the two written seeds. No existing expectation changed.
+  - AC5 on `main` first fails at V8 (written as 1.4.0.0 / 1.3.0.0), where the spec
+    says V9. V9 is also written on `main`, but the test stops at the earlier case.
 - **Follow-up work identified:**
-  - [any new specs that should be added to the stage's backlog]
+  - Q5: SPEC-102's AC1 ("byte-identical to 0.2.7") and its "versions stay as
+    `DEC-075` §3" are now stale. Per the maintainer, record this as a signal at
+    SPEC-118's ship. No PROJ-007 file was touched.
+  - Tell onyx about the full-sensor refusals (Q4). The CHANGELOG entry carries the
+    note.
 
 ### Reflection (3 questions, short answers)
 
 1. **What was unclear in the spec or handoff that slowed you down?**
-   — <answer>
+   — Very little. The only surprise was the corpus offset: 176 in the spec, 175 here.
+   A fixed offset in a pin depends on the options the writer was given. The spec
+   should have named the probe's options next to the offset.
 
 2. **Was there a constraint or decision that should have been listed but wasn't?**
-   — <answer>
+   — No. The seed-count test is the one more place a new seed must be counted, and
+   it was easy to spot.
 
 3. **If you did this task again, what would you do differently?**
-   — <answer>
+   — I would capture `main`'s corpus re-writes with the tier-B test's own options from
+   the start (I did), and quote the offset as "the 50707 value's minor" rather than
+   as a number.
