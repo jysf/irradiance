@@ -55,7 +55,7 @@ handback:
   estimated_usd: 3.03              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
   duration_minutes: 45
   branch: verify/patch-005-package-check-inspects-its-own-archive
-  pr: null
+  pr: 447
   completed_at: 2026-12-03
   notes: "Independent verify of PATCH-005 at cd5d8b5, in a side session started by the PROJ-006 orchestrator. A FLOOR measured over transcript 005043d3-de7e-4a90-896d-6cdd28ea79a1.jsonl just before the handback commit (23 unique message.ids, all claude-opus-5-5, no subagents): input 48 + cache-creation 107,519 (all 1-hour) + cache-read 2,916,700 + output 19,821, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The commit, push, PR and CI wait come after. Verdict approved at cd5d8b5 with four non-blocking notes (N-1 to N-4)."
   synced_at: null                  # stamped by `just handback-sync` — do not edit
@@ -160,7 +160,7 @@ from PATCH-005's evidence.*
 
 ### Execution notes
 
-- **Branch / PR:** `verify/patch-005-package-check-inspects-its-own-archive`, stacked on `fix/patch-005-package-check-inspects-its-own-archive` (PR 446)
+- **Branch / PR:** `verify/patch-005-package-check-inspects-its-own-archive`, PR 447, stacked on `fix/patch-005-package-check-inspects-its-own-archive` (PR 446)
 - **Completed at:** 2026-12-03
 - **All acceptance criteria met?** yes
 - **For `verify`:** ✅ APPROVED at `cd5d8b5` (four non-blocking notes, N-1 to N-4)
