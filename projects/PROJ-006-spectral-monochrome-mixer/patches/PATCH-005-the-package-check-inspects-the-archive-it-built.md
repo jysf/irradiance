@@ -33,11 +33,20 @@ references:
 # Cost: patch + verify are the metered cycles — `just cost-audit` requires a
 # real tokens_total on both for a shipped patch. ship is main-loop (null-with-note).
 cost:
-  sessions: []
+  sessions:
+    - cycle: patch
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 8284255
+      estimated_usd: 6.43
+      duration_minutes: 20
+      recorded_at: 2026-12-03
+      notes: "Patch cycle in a side session started by the PROJ-006 orchestrator. Reproduced both failure modes on main, wrote the three-scenario red-proof (red on main), fixed the check (green), wired the just recipe, CI job and AGENTS.md entry, restored legally-RATIONAL in signals.yaml, wrote PATCH-005 and HANDOFF-239, ran validate, cost-audit, gate-audit and the full suite with the corpus (1,183 passed, 0 failed, 1 ignored; corpus 17/17), opened PR 446 and saw CI green. A FLOOR measured over transcript d7b756cb-21e3-4923-ad45-2a158e0e83f2.jsonl just before the cost commit (55 unique message.ids, all claude-opus-5-5, no subagents): input 115 + cache-creation 141,933 (all 1-hour) + cache-read 8,104,061 + output 38,146, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The cost commit and its CI wait come after."
   totals:
-    tokens_total: 0
-    estimated_usd: 0
-    session_count: 0
+    tokens_total: 8284255
+    estimated_usd: 6.43
+    session_count: 1
 ---
 
 # PATCH-005: the package check inspects the archive it built
@@ -161,7 +170,7 @@ for a patch. Handoff: `HANDOFF-239`.
 
 ## Patch Completion
 
-- **Branch / PR:** `fix/patch-005-package-check-inspects-its-own-archive` → PR __PR__
+- **Branch / PR:** `fix/patch-005-package-check-inspects-its-own-archive` → PR 446
 - **Fix summary:** the package check passes a fresh temp target dir to `cargo package` and inspects the archive there, so `CARGO_TARGET_DIR` set elsewhere no longer gives a missing-archive failure or a verdict about a stale archive; a three-scenario red-proof (red on main, green after) runs in CI.
 - **New decision emitted:** none.
 - **Reflection (1 line):** a check that reads a file another command wrote should tell that command where to write it, not assume the default; passing one dir to both closes the class.
