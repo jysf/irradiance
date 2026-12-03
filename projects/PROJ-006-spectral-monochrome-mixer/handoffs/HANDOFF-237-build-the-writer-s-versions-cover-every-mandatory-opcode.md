@@ -135,7 +135,7 @@ added, and `DEVELOP_VERSION` stays `"9"`.
   `e5081b7d…`.
 - **Corpus:**
   - only the three Q2 Monochrom re-writes change, at every framing, in exactly one byte
-    (offset 176, 3 → 4);
+    (offset 175 0-based, which `cmp -l` prints as 176; 3 → 4);
   - the M Monochrom, Typ 246 and K-3 III re-writes are byte-identical;
   - no held colour file has a mandatory opcode above 1.3.0.0.
 - **Notes folder** (outside the repo):
@@ -274,10 +274,12 @@ this — it transcribes it. The reflection questions are part of completion.*
     `MAX_SUPPORTED_OPCODE_VERSION`, so that the writer uses the reader's one
     definition of "optional" instead of a literal 1. It is crate-private, and no
     public item is added.
-  - The corpus one-byte difference is at offset **175**, not the 176 the design
-    reported. The value of the 50707 entry sits at 174 in these re-writes, so 175 is
-    still the backward version's minor. The design's probe wrote with fewer options
-    (model "probe", no levels), which put IFD0's entries one byte later.
+  - The corpus one-byte difference is at offset **175**, 0-based. The value of the
+    50707 entry sits at 174 in these re-writes, so 175 is the backward version's
+    minor. The design's 176 names the same byte: it was measured with `cmp -l`,
+    which numbers bytes from 1. (Corrected at ship per HANDOFF-238 N-1: this
+    deviation first said the design's thinner probe options moved IFD0's entries
+    one byte, which cannot happen, since entries move in steps of 12.)
   - `fuzz_seeds_reach_their_named_outcome` was edited, though it is not one of the
     six moves. Its seed count went from 33 to 37 for the four new seeds the spec
     requires. It also gained reason strings for the two new refusal seeds, and a
@@ -295,8 +297,8 @@ this — it transcribes it. The reflection questions are part of completion.*
 
 1. **What was unclear in the spec or handoff that slowed you down?**
    — Very little. The only surprise was the corpus offset: 176 in the spec, 175 here.
-   A fixed offset in a pin depends on the options the writer was given. The spec
-   should have named the probe's options next to the offset.
+   (Ship note, HANDOFF-238 N-1: they are the same byte; 176 is `cmp -l`'s 1-based
+   count. The lesson is that a pinned offset should state its base.)
 
 2. **Was there a constraint or decision that should have been listed but wasn't?**
    — No. The seed-count test is the one more place a new seed must be counted, and

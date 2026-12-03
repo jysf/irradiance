@@ -11,7 +11,7 @@ task:
   priority: high                   # critical | high | medium | low
   complexity: S                    # XS | S | M | L | XL | XXL — the EXPECTED size, set at design
                                    #   (XL/XXL almost certainly means it's a stage, not a spec)
-  complexity_actual: null          # stamped at ship: what it ACTUALLY took, same scale.
+  complexity_actual: S             # stamped at ship: what it ACTUALLY took, same scale.
                                    #   Expected-vs-actual drift is what `just calibration` reads.
   verify_verdict: approved  # approved | punch-list | rejected — the OUTCOME of the verify
                                    #   cycle, stamped by `just advance-cycle` when the spec leaves
@@ -98,10 +98,20 @@ cost:
       duration_minutes: 22
       recorded_at: 2026-12-03
       notes: "Verify in a side session started by the PROJ-006 orchestrator. A FLOOR measured before the handback commit over transcript 9f136f5c-3e5a-49de-81c2-5e263942bb71.jsonl (72 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 150 + cache-creation 184,260 (all 1-hour) + cache-read 12,970,979 + output 45,791, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The PR and CI wait come after."
+    - cycle: ship
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 5416624
+      estimated_usd: 4.49
+      duration_minutes: 12
+      recorded_at: 2026-12-03
+      notes: "Ship in a side session started by the PROJ-006 orchestrator: the verify's N-1 fixed in AC11, the corpus bullet and HANDOFF-237 (offset 175, 0-based, which cmp -l prints as 176); N-2 fixed by one new tests/dng_write.rs case, list 3 [m 1.4.0.1, m 1.5.0.0] giving 1.5.0.0 / 1.5.0.0, shown red under the verify's V9 byte-order mutant in a scratch copy and green on the real code; N-3, N-5 and the SPEC-102 staleness (Q5) recorded as signals, N-4 closed; the onyx CHANGELOG note checked present; reflection, follow-ups, STAGE-042 backlog, the estimate signal, archive, brag; just test with the corpus 1,183 passed, 0 failed, 1 ignored, 17/17. The design, build and verify figures are their own recorded floors, not re-summed. A FLOOR measured before the ship commit over transcript b39728eb-214e-40a0-b585-fef62de1cf7b.jsonl (36 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 72 + cache-creation 136,948 (all 1-hour) + cache-read 5,260,008 + output 19,596, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The commit, PR and CI wait come after."
   totals:
-    tokens_total: 43212473
-    estimated_usd: 32.07
-    session_count: 3
+    tokens_total: 48629097
+    estimated_usd: 36.56
+    session_count: 4
+shipped_at: 2026-12-03
 ---
 
 # SPEC-118: the writer's versions cover every mandatory opcode
@@ -194,8 +204,9 @@ sees. The scan read every opcode header in each DNG's three lists
     at 1.4.0.0 / 1.1.0.0.
 - **The re-writes, compared byte for byte with `main`'s** (the six mono files at all
   three framings, `spec-118-design-rewrite-compare.txt`):
-  - each Q2 Monochrom output differs in **exactly one byte**: offset 176, the
-    backward version's minor, 3 → 4;
+  - each Q2 Monochrom output differs in **exactly one byte**: offset 175 (0-based;
+    `cmp -l`, which counts from 1, prints it as 176), the backward version's minor,
+    3 → 4;
   - the other nine outputs are identical;
   - no sample changes.
 - **Colour files, which PROJ-007's CFA writer will write.** Every mandatory opcode is
@@ -435,8 +446,10 @@ All values are exact bytes or typed errors. No tolerance is involved.
   - the existing round-trip, `exiftool`, `dnglab` and env-gated `dng_validate` tests
     stay green (the prototype ran them, `dng_validate` included);
   - locally, the build compares every mono re-write with `main`'s byte for byte:
-    exactly one byte differs for each Q2 Monochrom output (offset 176, 3 → 4), and
-    none for the others.
+    exactly one byte differs for each Q2 Monochrom output (offset 175, 0-based: the
+    50707 value's minor, 3 → 4), and none for the others. The design's probe reported
+    176 because `cmp -l` numbers bytes from 1; both name the same byte (HANDOFF-238
+    N-1).
 - [ ] **AC12. Fuzz.**
   - The `dng_write` target gains property 5: on `Ok`, IFD0's `DNGBackwardVersion` and
     `DNGVersion` equal the `DEC-099` rule, computed by an independent header walk in
@@ -613,34 +626,52 @@ other is pre-approved.
 
 ## Reflection
 
-*Appended during **ship**. Three questions, short answers.*
-
 1. **What would I do differently next time?**
-   — <answer>
+   — Pre-register a byte-order mutant beside "top two bytes only" whenever a rule
+   compares packed versions. The 17 pre-registered mutants missed it, and only the
+   verify's independent random oracle caught it (V9). Every deterministic case
+   differed in one tier, so a little-endian compare agreed with the real one on all
+   of them; the ship's list-3 case [1.4.0.1, 1.5.0.0] is the shape that tells them
+   apart. And state the base of any pinned byte offset: 175 and 176 named one byte,
+   and a cycle spent a deviation on it.
 
 2. **Does any template, constraint, or decision need updating?**
-   — <answer — if yes but not done this session, record it in
-   `/guidance/signals.yaml`: `type: lesson` (with its N-count) for a recurring
-   coding pattern, `type: process-debt` for tooling/process friction. A close
-   then forces the decision. See `docs/signals.md`.>
+   — No change made here. Three signals recorded: `spec-102-pins-stale-after-dec-099`
+   (PROJ-007's SPEC-102 AC1 and versions line, Q5), `dng-validate-does-not-check-backward-version-against-opcodes`
+   (N-3) and `mono-writer-colour-rewrites-fail-dng-validate` (N-5, for PROJ-007).
+   The verify's note that the spec should have cited DEC-077 (the reader's own
+   1.7.1.0 gate, which the writer's ceiling matches) is recorded in the follow-ups,
+   not as a change to DEC-099, which already names the ceiling.
 
 3. **Is there a follow-up spec I should write now before I forget?**
-   — <answer>
+   — No. The SPEC-102 rewording belongs to PROJ-007's orchestrator before that
+   build (signal). STAGE-042's remaining items are the package-check patch and
+   finding 6, both already in its backlog.
 
-4. **Where was the worst defect caught?** — one word from a fixed vocabulary so
-   the defect-escape distribution is greppable across specs:
-   `design` | `build` | `verify` | `ship` | `escaped` (reached prod/runtime) |
-   `none` (clean first try).
-   — <one word>
-   *(Runtime/operational defects — the escape-prone class — only exist once the
-   artifact meets its real host. `escaped` here is a signal to strengthen the
-   §12 behavioral pre-flight for that surface.)*
+4. **Where was the worst defect caught?** — verify
+   *(a test gap, not a code defect: the byte-order mutant V9 survived the suite and
+   120 s of fuzz until the verify's oracle killed it; the code was right.)*
 
-5. **What can a user do now that they couldn't before?** — one sentence,
-   before → after; quote the confirming number if one exists, name the outcome
-   if not. Write `none` if this spec has no user-visible outcome — that is a
-   real, greppable result, not a blank. This is the line a downstream work-log's
-   `impact` field is transcribed from, and both halves are already written above
-   (## Context is the before, ## Goal is the after): confirm the prediction,
-   don't reconstruct it from memory.
-   — <answer | none>
+5. **What can a user do now that they couldn't before?** — Before, the public DNG
+   writer declared `DNGBackwardVersion` 1.3.0.0 under any opcode list, so a file
+   carrying a mandatory `WarpRectilinear2` (1.6.0.0) told older readers they could
+   read it, and a mandatory opcode newer than 1.7.1.0 was written into a file Adobe's
+   reader accepts and then cannot read. After, both version tags cover every
+   mandatory opcode in all three lists (9,000 random writes against an independent
+   oracle, no mismatch), a newer mandatory opcode is refused with a typed error, and
+   the only held output that changes is each Q2 Monochrom re-write, by one byte.
+
+## Follow-ups
+
+Raised in HANDOFF-238 (verify), numbered as the verify numbered them, plus the two
+items HANDOFF-237 (build) carried to ship. Nothing in the shipped code is open.
+
+| id | finding | disposition |
+|---|---|---|
+| `N-1` | The build said the corpus byte sat at 175, not the design's 176, because the design's thinner options moved IFD0; entries move in steps of 12, so that cannot be | `fixed` — AC11 and the Context's corpus bullet now say offset 175, 0-based, which `cmp -l` (counting from 1) prints as 176; HANDOFF-237's deviation, summary bullet and reflection corrected to match |
+| `N-2` | A byte-swapped version compare (V9) survived the suite and 120 s of fuzz: no deterministic case had two mandatory versions differing in more than one tier in opposite directions | `fixed` — `tests/dng_write.rs` `the_highest_mandatory_version_wins_by_its_leading_tier`: list 3 [m 1.4.0.1, m 1.5.0.0] gives 1.5.0.0 / 1.5.0.0. Red under V9 in a scratch copy (it alone fails, reading 1.4.0.1 / 1.4.0.1; 44 passed, 1 failed), green on the real code (45 of 45) |
+| `N-3` | `dng_validate` does not check `DNGBackwardVersion` against the opcodes below its ceiling, so its clean runs show validity, not the rule | `signal: dng-validate-does-not-check-backward-version-against-opcodes` |
+| `N-4` | Two reader-side doc comments still say "this reader" (`src/opcode.rs:871`, `:1711`) | `closed` — they describe the develop path, where "this reader" is accurate; no `src/` change at ship |
+| `N-5` | 9 of 48 corpus re-writes through the mono writer (colour planes with colour opcode lists) fail `dng_validate`, byte-identical on `main` | `signal: mono-writer-colour-rewrites-fail-dng-validate` (information for PROJ-007; not a regression) |
+| `Q5` | PROJ-007's SPEC-102 AC1 ("byte-identical to 0.2.7") and its versions line ("as DEC-075 §3") are stale under DEC-099 | `signal: spec-102-pins-stale-after-dec-099` (no PROJ-007 file edited, per the maintainer) |
+| `Q4` | onyx must hear that full-sensor writes can now be refused | `fixed` — the CHANGELOG `[Unreleased]` SPEC-118 entry carries the "Note for downstream consumers (onyx)", checked present at ship |
