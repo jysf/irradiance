@@ -284,7 +284,7 @@ signals:
       (all eleven pinned) and NOT of the ACCEPTANCE direction the same spec added
       alongside it: adding TAG_DEFAULT_CROP_ORIGIN to is_structural_tag() stays
       green, while TAG_BLACK_LEVEL and TAG_DEFAULT_CROP_SIZE go red — one of the
-      three legally-1.36NAL DNG tags the predicate's own doc comment names.
+      three legally-RATIONAL DNG tags the predicate's own doc comment names.
       Written by the orchestrator, in a spec whose whole subject is a guard being
       one point wide, four days after landing the rule in §16.
       NOT re-opened: the rule as codified is right and instance 6 is evidence FOR
