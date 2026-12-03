@@ -2293,6 +2293,16 @@ signals:
       a corpus digest pass on both trees and 13 hand mutants. A verify that builds its own
       independent oracle should be priced like SPEC-114's at about 20M, not 10M. Not the
       several-fold kind; stays at N=2.
+      ══ SPEC-116 SHIP, 2026-12-02: an overshoot, an M spec, the estimate about 1.19 times the actual ══
+      Estimate 70M as a four-cycle sum (design 18M, build 22M, verify 22M, ship 8M); actual,
+      re-summed from the transcripts: design 21.1M, build 15.1M, verify 16.6M, ship 6.1M
+      as a floor, 59.0M in all (42.57 USD). The design ran over its guess (a hand-packed
+      fixture set, an SDK cross-check, a brute-force search for the silent case and a
+      prototype suite run); the build and verify came in under theirs, the verify writing
+      its own packer, 2,795 random planes, 76 SDK runs, a corpus digest pass on both trees
+      and 17 hand mutants in 16.6M. An M spec whose verify builds its own oracle landed
+      near SPEC-115's S; about 60M is the better guess for this shape. Not an undershoot;
+      stays at N=2.
   - id: single-perf-sweep-cannot-judge-a-thin-time-ceiling
     type: process-debt
     summary: "A pre-registered time ceiling with a margin under about 2 % cannot be judged from one just perf-bench sweep on this laptop: about one child process in five runs 25 to 35 % slow for its whole life and does not reproduce, and runs outside that mode still spread by a few percent. A single sweep under the ceiling can be luck; acceptance should rest on repeated runs of the target rows, or the harness should flag a slow-mode child."

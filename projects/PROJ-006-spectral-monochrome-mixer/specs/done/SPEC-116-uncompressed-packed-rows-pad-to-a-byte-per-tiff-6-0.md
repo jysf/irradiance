@@ -11,7 +11,7 @@ task:
   priority: high                   # critical | high | medium | low
   complexity: M                    # XS | S | M | L | XL | XXL — the EXPECTED size, set at design
                                    #   (XL/XXL almost certainly means it's a stage, not a spec)
-  complexity_actual: null          # stamped at ship: what it ACTUALLY took, same scale.
+  complexity_actual: M             # stamped at ship: what it ACTUALLY took, same scale.
                                    #   Expected-vs-actual drift is what `just calibration` reads.
   verify_verdict: approved  # approved | punch-list | rejected — the OUTCOME of the verify
                                    #   cycle, stamped by `just advance-cycle` when the spec leaves
@@ -73,35 +73,45 @@ cost:
       agent: claude-opus-5-5
       interface: other
       basis: transcript
-      tokens_total: 16559888
-      estimated_usd: 12.24
-      duration_minutes: 17
+      tokens_total: 21128192
+      estimated_usd: 14.85
+      duration_minutes: 28
       recorded_at: 2026-12-02
-      notes: "Design in a side session started by the PROJ-006 orchestrator: four packed fixtures built by hand from bit strings and decoded on main e7d8fbd through validate, unpack_into and the units (a scratch probe crate, no repo source edited), the same fixtures cross-checked with Adobe dng_validate 1.7.1, a brute-force search for the silent case, a scratch prototype of the fix with a full suite run to measure the moved tests, a 17-file corpus scan with digests on main and the prototype, DEC-097, this design, HANDOFF-233 and the build prompt. A FLOOR measured just before the commit over transcript 19ef988d-85eb-4e48-bf95-d421a12eb4be.jsonl (81 unique message.ids, all claude-opus-5-5, no subagents): input 161 + cache-creation 249,523 (all 1-hour) + cache-read 16,245,508 + output 64,696, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The commit, PR and CI wait come after; the ship re-sums the whole transcript."
+      notes: "Design in a side session started by the PROJ-006 orchestrator: four packed fixtures built by hand from bit strings and decoded on main e7d8fbd through validate, unpack_into and the units (a scratch probe crate, no repo source edited), the same fixtures cross-checked with Adobe dng_validate 1.7.1, a brute-force search for the silent case, a scratch prototype of the fix with a full suite run to measure the moved tests, a 17-file corpus scan with digests on main and the prototype, DEC-097, this design, HANDOFF-233 and the build prompt. A FLOOR measured just before the commit over transcript 19ef988d-85eb-4e48-bf95-d421a12eb4be.jsonl (81 unique message.ids, all claude-opus-5-5, no subagents): input 161 + cache-creation 249,523 (all 1-hour) + cache-read 16,245,508 + output 64,696, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The commit, PR and CI wait come after; the ship re-sums the whole transcript. Re-summed at the SPEC-116 ship over the whole transcript, the PR and CI wait included (96 unique message.ids, all claude-opus-5-5, no subagents): input 193 + cache-creation 262,421 (all 1-hour) + cache-read 20,792,240 + output 73,338 = 21,128,192 tokens, 14.85 USD; 28 minutes first to last timestamp. The floor above was 16,559,888 / 12.24 USD."
     - cycle: build
       handoff: HANDOFF-233
       agent: claude-opus-5-5
       interface: other
       basis: transcript
-      tokens_total: 12856691
-      estimated_usd: 9.58
+      tokens_total: 15110831
+      estimated_usd: 10.97
       duration_minutes: 35
       recorded_at: 2026-12-02
-      notes: "A FLOOR measured just before the handback commit over transcript f550f09d-226f-4872-8694-669d47e8ed5f.jsonl (68 unique message.ids, all claude-opus-5-5, no subagents): input 136 + cache-creation 197,059 (all 1-hour) + cache-read 12,607,491 + output 52,005, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The push, CI wait and report come after; the ship re-sums the whole transcript. Maintainer answered Q1 to Q4 YES. One unlisted assertion moved (plane_unpack layer0 140 to 144, the padded size Q1 requires)."
+      notes: "A FLOOR measured just before the handback commit over transcript f550f09d-226f-4872-8694-669d47e8ed5f.jsonl (68 unique message.ids, all claude-opus-5-5, no subagents): input 136 + cache-creation 197,059 (all 1-hour) + cache-read 12,607,491 + output 52,005, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The push, CI wait and report come after; the ship re-sums the whole transcript. Maintainer answered Q1 to Q4 YES. One unlisted assertion moved (plane_unpack layer0 140 to 144, the padded size Q1 requires). Re-summed at the SPEC-116 ship over the whole transcript, the push, CI wait and report included (77 unique message.ids, all claude-opus-5-5, no subagents): input 156 + cache-creation 207,899 (all 1-hour) + cache-read 14,844,156 + output 58,620 = 15,110,831 tokens, 10.97 USD; 35 minutes first to last timestamp. The floor above was 12,856,691 / 9.58 USD."
     - cycle: verify
       handoff: HANDOFF-234
       agent: claude-opus-5-5
       interface: other
       basis: transcript
-      tokens_total: 11971379
-      estimated_usd: 8.92
-      duration_minutes: 33
+      tokens_total: 16643787
+      estimated_usd: 11.93
+      duration_minutes: 45
       recorded_at: 2026-12-02
-      notes: "Verify in a side session started by the PROJ-006 orchestrator. A FLOOR measured before the handback commit over transcript 3a7cb6cc-12dd-480f-8c49-47f5b1f360d5.jsonl (65 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 129 + cache-creation 184,583 (all 1-hour) + cache-read 11,738,532 + output 48,135, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Duration is the transcript first-to-last timestamp plus the commit. The PR and CI wait come after."
+      notes: "Verify in a side session started by the PROJ-006 orchestrator. A FLOOR measured before the handback commit over transcript 3a7cb6cc-12dd-480f-8c49-47f5b1f360d5.jsonl (65 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 129 + cache-creation 184,583 (all 1-hour) + cache-read 11,738,532 + output 48,135, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Duration is the transcript first-to-last timestamp plus the commit. The PR and CI wait come after. Re-summed at the SPEC-116 ship over the whole transcript, the PR and CI wait included (83 unique message.ids, all claude-opus-5-5, no subagents): input 167 + cache-creation 210,133 (all 1-hour) + cache-read 16,367,841 + output 65,646 = 16,643,787 tokens, 11.93 USD; 45 minutes first to last timestamp. The floor above was 11,971,379 / 8.92 USD."
+    - cycle: ship
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 6092893
+      estimated_usd: 4.82
+      duration_minutes: 20
+      recorded_at: 2026-12-02
+      notes: "Ship in a side session started by the PROJ-006 orchestrator: DEC-097 accepted with an acceptance section (and its SDK sentence corrected), the verify's N-1 stale docs fixed (the test writer's RowNotWholeBytes reason, the layer-0 test's description, an amended-by-DEC-097 line on SPEC-028's provenance row), N-2 fixed in docs/oracle-contract.md, N-3 pinned by a band-past-its-strip case in foreign_unit_is_a_typed_mismatch_before_any_write (red on the verify's mutant V6 in a scratch copy), the design, build and verify transcripts re-summed whole, the follow-ups table, the reflection, the estimate signal note, the STAGE-042 backlog, archive, brag. A FLOOR measured before the final commit over transcript 91afc9e5-d210-4f7a-b9c0-6672e977819e.jsonl (41 unique message.ids, all claude-opus-5-5, no subagents): input 88 + cache-creation 124,549 (all 1-hour) + cache-read 5,944,015 + output 24,241, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The PR and CI wait are not counted."
   totals:
-    tokens_total: 41387958
-    estimated_usd: 30.74
-    session_count: 3
+    tokens_total: 58975703
+    estimated_usd: 42.57
+    session_count: 4
+shipped_at: 2026-12-02
 ---
 
 # SPEC-116: uncompressed packed rows pad to a byte per TIFF 6.0
@@ -517,22 +527,33 @@ final strip is where a strip's own rows and `RowsPerStrip` differ.
 *Appended during **ship**. Three questions, short answers.*
 
 1. **What would I do differently next time?**
-   — <answer>
+   — Read an external oracle's refusal as closely as its agreement. The design took
+   `dng_validate`'s "File format is invalid" on continuous Q as the SDK refusing the
+   continuous form; the verify showed it was an end-of-file overrun, because the SDK
+   ignores `StripByteCounts`. Placing a fixture's strips before the IFD would have shown
+   that at design. And, as SPEC-115 found, the bug hid because every test packer encoded
+   the reader's own rule; the hand-packed fixtures found it at once.
 
 2. **Does any template, constraint, or decision need updating?**
-   — <answer — if yes but not done this session, record it in
-   `/guidance/signals.yaml`: `type: lesson` (with its N-count) for a recurring
-   coding pattern, `type: process-debt` for tooling/process friction. A close
-   then forces the decision. See `docs/signals.md`.>
+   — `DEC-097` is accepted, with an "Accepted at the SPEC-116 ship" section (the SDK's
+   real behaviour, the verify's measurements, the band upper-bound pin), and its Context
+   sentence on the SDK is corrected. SPEC-028's provenance row carries an amended-by-DEC-097
+   line. No template or constraint change. The estimate signal
+   (`token-estimate-undershoots-corpus-probing-specs`) records this spec's result.
 
 3. **Is there a follow-up spec I should write now before I forget?**
-   — <answer>
+   — No. Lifting the tile-row refusal and the test writer's `RowNotWholeBytes` stay
+   possible follow-ups (Q4, non-goals), with no file needing either. All three verify
+   notes were closed here.
 
 4. **Where was the worst defect caught?** — one word from a fixed vocabulary so
    the defect-escape distribution is greppable across specs:
    `design` | `build` | `verify` | `ship` | `escaped` (reached prod/runtime) |
    `none` (clean first try).
-   — <one word>
+   — design
+   *(The defect itself escaped into `main` and was found by an external review; within
+   this spec's cycles the design reproduced and pinned it. The worst in-cycle slip, an
+   unlisted moved assertion, was caught at build.)*
    *(Runtime/operational defects — the escape-prone class — only exist once the
    artifact meets its real host. `escaped` here is a signal to strengthen the
    §12 behavioral pre-flight for that surface.)*
@@ -544,4 +565,19 @@ final strip is where a strip's own rows and `RowsPerStrip` differ.
    `impact` field is transcribed from, and both halves are already written above
    (## Context is the before, ## Goal is the after): confirm the prediction,
    don't reconstruct it from memory.
-   — <answer | none>
+   — Before, a 12- or 14-bit uncompressed strip whose rows are not whole bytes was read as
+   one continuous bitstream: 232 of the verify's random planes decoded silently wrong and
+   605 were falsely refused; now all 2,795 decode as TIFF 6.0 says, `dng_validate` agrees
+   on 36 of 36, the continuous form is refused or read by the per-row rule, and no held
+   file's output moves.
+
+## Follow-ups
+
+Raised in HANDOFF-234 (verify), numbered as the verify numbered them. HANDOFF-233 (build)
+raised none new. Nothing in the shipped code is open.
+
+| id | finding | disposition |
+|---|---|---|
+| `N-1` | Stale doc comments still state the continuous or unpadded rule: `RowNotWholeBytes` in `tests/support/dng_writer.rs`, the layer-0 check's description in `tests/plane_unpack.rs`, SPEC-028's row in `docs/provenance-ledger.md` | `fixed` — the writer's reason now says it does not encode padded rows (refusal kept, Q4); the layer-0 fixture doc, heading and comments say the padded size; SPEC-028's row gains an amended-by-DEC-097 line |
+| `N-2` | `docs/oracle-contract.md` says `dng_validate` reads the continuous form by the row-padded rule "or refuses it"; the SDK ignores `StripByteCounts` and reads padded rows from each strip's offset, and its one refusal was an end-of-file overrun | `fixed` — `docs/oracle-contract.md` corrected; the same sentence in DEC-097's Context corrected, and the acceptance section records the 40 of 40 continuous-plane measurement |
+| `N-3` | Nothing pins `Plan::yields`'s band upper bound; the verify's mutant V6 (a band one row past its strip accepted) survived | `fixed` — `tests/plane_units.rs` `foreign_unit_is_a_typed_mismatch_before_any_write` adds a 4-row strip's band on a 3-row-strip plane, which must be `PlaneUnitMismatch`; red on V6 in a scratch copy, test code only |

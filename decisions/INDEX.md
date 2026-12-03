@@ -103,7 +103,7 @@ Regenerate after adding or superseding one; `just decisions-index --check` fails
 | [DEC-094](DEC-094-every-colour-caller-keeps-its-finalised-green-in-the-four-row-ring.md) | every colour caller keeps its finalised green in the four-row ring | 0.85 | accepted | PROJ-006 | — |
 | [DEC-095](DEC-095-the-developed-mix-warps-straight-into-its-frame-through-a-hoisted-radial-map-in-one-strip.md) | the developed mix warps straight into its frame through a hoisted radial map, in one strip | 0.85 | accepted | PROJ-006 | — |
 | [DEC-096](DEC-096-a-lossless-jpeg-restart-interval-is-whole-mcu-rows-and-its-first-row-predicts-from-the-left.md) | A lossless-JPEG restart interval is whole MCU-rows, and its first row predicts from the left | 0.9 | accepted | PROJ-006 | — |
-| [DEC-097](DEC-097-an-uncompressed-sub-byte-row-starts-on-a-byte-boundary-and-the-continuous-strip-form-is-never-valid.md) | An uncompressed sub-byte row starts on a byte boundary, and the continuous strip form is never valid | 0.9 | proposed | PROJ-006 | — |
+| [DEC-097](DEC-097-an-uncompressed-sub-byte-row-starts-on-a-byte-boundary-and-the-continuous-strip-form-is-never-valid.md) | An uncompressed sub-byte row starts on a byte boundary, and the continuous strip form is never valid | 0.9 | accepted | PROJ-006 | — |
 
 ## Superseded
 
