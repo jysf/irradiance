@@ -92,6 +92,10 @@ allocation.
   bits, the total bits to consume and the **final signed difference**:
   - `SSSS` 0 contributes no extra bits, and its difference is 0;
   - `SSSS` 16 contributes no extra bits, and its difference is +32768;
+    *amended by DEC-098 (SPEC-117, 2026-12-02): `SSSS` 16 is never a `fast` entry. A
+    DNG before 1.1 codes it with 16 extra bits, a difference up to ±65535 that a `fast`
+    entry cannot hold, so the `lookup` arm decides by the scan's convention; under T.81
+    it still consumes the code alone and gives +32768;*
   - `SSSS` 1–15 contributes `SSSS` bits, and the difference is `EXTEND` of them.
 
   The encoding is the builder's choice, as long as it represents every difference from

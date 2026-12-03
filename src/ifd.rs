@@ -929,7 +929,10 @@ pub struct Sensor {
     pub white_levels: Vec<u32>,
     /// DNG `DNGVersion` (tag 50706, IFD0), four BYTEs (`SPEC-086`, `DEC-077`
     /// §1). `None` when absent or malformed (a type other than BYTE or a count
-    /// other than 4). Read for the backward version's default.
+    /// other than 4). Read for the backward version's default, and to choose
+    /// how a Compression-7 plane codes a category-16 difference: below 1.1.0.0
+    /// it carries 16 extra bits, and `None` follows T.81 (`SPEC-117`,
+    /// `DEC-098`).
     pub dng_version: Option<[u8; 4]>,
     /// DNG `DNGBackwardVersion` (tag 50707, IFD0), four BYTEs (`DEC-077` §1).
     /// The develop refuses a file whose effective backward version is newer
@@ -2687,8 +2690,10 @@ impl<'a> Container<'a> {
         // `DEC-077` §1). Each is read under `DEC-012`: absent is `None`, a
         // malformed one is `None` and recorded. The develop then refuses a
         // value it does not honour, or a malformed one, before writing
-        // (`opcode::check_required_processing`); the plane read here is
-        // unaffected.
+        // (`opcode::check_required_processing`). The plane read here is
+        // unaffected, except that `DNGVersion` also selects the category-16
+        // convention of a Compression-7 plane when it is decoded (`SPEC-117`,
+        // `DEC-098`).
         let dng_version = self.ifd0_version(TAG_DNG_VERSION, &mut malformed);
         let dng_backward_version = self.ifd0_version(TAG_DNG_BACKWARD_VERSION, &mut malformed);
         let sample_format = Self::cost_the_field(

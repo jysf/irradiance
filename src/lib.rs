@@ -205,7 +205,10 @@ use core::fmt;
 /// 14-bit row that is not whole bytes now starts on a byte, as TIFF 6.0 says,
 /// which corrects a 14-bit plane whose width is one more than a multiple of 4
 /// in strips of 2 or 3 rows and accepts the planes the continuous reading
-/// refused; no held file is one.
+/// refused; no held file is one. SPEC-117 (`DEC-098`) changes output under it
+/// too: a lossless-JPEG category-16 code in a DNG before 1.1 is read with the
+/// 16 extra bits Adobe's encoder wrote then, so such a plane, silently wrong or
+/// refused before, decodes as Adobe's SDK decodes it; no held file is one.
 ///
 /// **The developed mix** (`SPEC-093`, `DEC-084` item 8,
 /// [`develop::DevelopOptions::mono_mix`]) is fixed by the pair

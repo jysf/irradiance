@@ -6,7 +6,7 @@
 task:
   id: SPEC-117
   type: story                      # epic | story | task | bug | chore
-  cycle: design                    # frame | design | build | verify | ship
+  cycle: verify  # frame | design | build | verify | ship
   blocked: false
   priority: high                   # critical | high | medium | low
   complexity: S                    # XS | S | M | L | XL | XXL — the EXPECTED size, set at design
@@ -272,6 +272,17 @@ here and in the timeline.
   it as the SDK does (by the legacy rule, usually ending in a typed error), or try to
   detect it? The design recommends reading it as the SDK does: no reliable detector
   exists, and the SDK is the reader such a file was written for.
+
+**Answered at build (2026-12-02):** the maintainer answered all four as the design
+recommends. (Q1) Decode the pre-1.1 convention, do not refuse: a file whose `DNGVersion`
+is below 1.1.0.0 reads the 16 extra magnitude bits for category 16, on both entropy paths
+(`receive_and_extend` and the lookahead), for strips and tiles; category 16 leaves the
+`fast` table, which amends DEC-065. No public item and no `Error` variant, so DEC-051's
+table is unchanged. (Q2) An input with no version (a bare stream, a non-DNG TIFF, a
+missing or malformed `DNGVersion`) follows T.81, as before. (Q3) The spec rides SPEC-115's
+unreleased `DEVELOP_VERSION` `"9"`, with no bump. (Q4) The label is trusted: a stream
+labelled DNG 1.0 is read by the old rule, with no mislabel detection. DEC-098 is accepted
+at build on these answers.
 
 ## Goal
 

@@ -21,7 +21,7 @@ repo:
 created_at: 2026-12-02
 supersedes: null
 superseded_by: null
-status: proposed                   # proposed by SPEC-117's design (2026-12-02); accepted at the SPEC-117 ship
+status: accepted                   # proposed by SPEC-117's design (2026-12-02); accepted at the SPEC-117 build, 2026-12-02, on the maintainer's answers to Q1 to Q4 (all as recommended)
 deciders: [claude, jysf]
 
 affected_scope:

@@ -38,6 +38,14 @@
 //!   Annex F bit-at-a-time `DECODE` remains the path for long codes, the scan
 //!   end and every error, so values and errors are those of the plain
 //!   bit-at-a-time reader.
+//! - A difference of category `SSSS` 16 has two conventions (`SPEC-117`,
+//!   `DEC-098`), the scan's [`Category16`]. ITU-T T.81 H.1.2.2 appends no
+//!   extra bits and the difference is 32768. Adobe's encoder before DNG 1.1
+//!   appended 16 extra bits anyway, and Adobe's SDK reads them for a file whose
+//!   `DNGVersion` is below 1.1.0.0, so such a file's plane reads them too:
+//!   `RECEIVE(16)` then `EXTEND`, a difference in `-65535..=65535`. Every other
+//!   input, a bare stream or a DNG without a usable version included, follows
+//!   T.81. Category 16 is never a lookahead `fast` entry under either.
 //!
 //! # Panic policy
 //!
@@ -279,8 +287,11 @@ const LUT_MASK: u64 = match 1u64.checked_shl(LUT_BITS) {
     None => 0,
 };
 
-/// The offset that maps a difference (`-32767..=32768`; `-32768` cannot be
-/// decoded) onto `0..=65535`, the low 16 bits of a [`HuffTable::fast`] entry.
+/// The offset that maps a difference of category `1..=15` (`-32767..=32767`)
+/// onto `0..=65534`, the low 16 bits of a [`HuffTable::fast`] entry. A `fast`
+/// entry never holds a category-16 difference (`DEC-098`): the T.81 value
+/// 32768 would fit, but the pre-1.1 DNG convention's `-65535..=65535` would
+/// not, and which applies is the scan's, not the table's.
 const FAST_DIFF_BIAS: i32 = 32767;
 
 /// Pack a [`HuffTable::fast`] entry: `total` (`1..=LUT_BITS`, so never `0`)
@@ -351,7 +362,10 @@ fn build_lookahead(
         let ssss = u32::from(entry & 0xFF);
         let (extra, diff) = match ssss {
             0 => (0, 0),
-            16 => (0, 32768),
+            // `SSSS` 16 is never a `fast` entry: whether 16 extra bits follow
+            // is the scan's [`Category16`] (`DEC-098`), so the `lookup` arm in
+            // `decode_buffered` decides. This amends `DEC-065`.
+            16 => continue,
             1..=15 => {
                 let total = len.saturating_add(ssss);
                 let index = u32::try_from(idx).unwrap_or(0);
@@ -793,6 +807,32 @@ fn parse_scan_header(data: &[u8], pos: &mut usize) -> Result<(u8, u8, Vec<u8>), 
 // ScanReader — the 0xFF-destuffing, MSB-first entropy reader
 // ─────────────────────────────────────────────────────────────────────────────
 
+/// How a scan codes a difference of category `SSSS` 16 (`SPEC-117`, `DEC-098`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Category16 {
+    /// ITU-T T.81 H.1.2.2: no extra bits follow the code, and the difference
+    /// is 32768. Every input but a DNG before 1.1.
+    T81,
+    /// A DNG whose `DNGVersion` is below 1.1.0.0: Adobe's encoder wrote 16
+    /// extra bits after the code, and they are read with `RECEIVE(16)` and
+    /// `EXTEND`, as Adobe's DNG SDK reads them.
+    Dng10,
+}
+
+impl Category16 {
+    /// The convention of a plane whose IFD0 `DNGVersion` is `version`
+    /// (`Sensor::dng_version`). Below 1.1.0.0 is [`Category16::Dng10`]: the
+    /// four bytes compare as arrays do, so 1.0.255.255 and 0.9.0.0 are below
+    /// and 1.1.0.0 is not. `None` (no tag, or a malformed one) is
+    /// [`Category16::T81`], the standard (`DEC-098` §2).
+    pub(crate) fn for_dng_version(version: Option<[u8; 4]>) -> Category16 {
+        match version {
+            Some(v) if v < [1, 1, 0, 0] => Category16::Dng10,
+            _ => Category16::T81,
+        }
+    }
+}
+
 /// Reads the entropy-coded scan: MSB-first bits with `0xFF` destuffing and
 /// marker detection, Huffman `DECODE`, and `RECEIVE`+`EXTEND` to a signed
 /// difference.
@@ -810,7 +850,12 @@ fn parse_scan_header(data: &[u8], pos: &mut usize) -> Result<(u8, u8, Vec<u8>), 
 /// through the 11-bit [`HuffTable`] lookahead when every bit they need is
 /// buffered, and otherwise through the bit-at-a-time path, having consumed
 /// nothing.
+///
+/// It reads a category-16 difference by its [`Category16`] (`DEC-098`):
+/// [`ScanReader::new`] gives T.81, and [`open_scan`] sets the scan's own.
 pub(crate) struct ScanReader<'a> {
+    /// How a difference of category `SSSS` 16 is coded in this scan.
+    category16: Category16,
     data: &'a [u8],
     /// The next source byte to fetch from `data`: just past the last byte
     /// buffered. After a [`ScanReader::restart`] it is the next source byte a
@@ -834,6 +879,7 @@ impl<'a> ScanReader<'a> {
     /// offset [`parse_headers`] returns).
     pub(crate) fn new(entropy: &'a [u8]) -> ScanReader<'a> {
         ScanReader {
+            category16: Category16::T81,
             data: entropy,
             byte_pos: 0,
             acc: 0,
@@ -993,8 +1039,9 @@ impl<'a> ScanReader<'a> {
     }
 
     /// `RECEIVE(count)` (ITU-T T.81 Figure F.17): read `count` bits MSB-first
-    /// into an unsigned magnitude. `count` is `0..=15` in use; the accumulator
-    /// cannot overflow, and `unwrap_or` covers that structurally-unreachable
+    /// into an unsigned magnitude. `count` is `0..=15` in use, and 16 for a
+    /// category-16 difference under [`Category16::Dng10`] (`DEC-098`); the
+    /// accumulator cannot overflow, and `unwrap_or` covers that structurally-unreachable
     /// case without a dead error arm (as `plane::BitReader` does).
     fn receive(&mut self, count: u32) -> Result<u32, Error> {
         let mut value: u32 = 0;
@@ -1069,7 +1116,10 @@ impl<'a> ScanReader<'a> {
 
     /// Given a magnitude category `ssss` (`0..=16`), read and sign-extend the
     /// difference (ITU-T T.81 Annex H.1.2.1): `0 → 0`; `16 → 32768` (no bits
-    /// read); otherwise `RECEIVE(ssss)` then `EXTEND`.
+    /// read) under [`Category16::T81`]; otherwise `RECEIVE(ssss)` then
+    /// `EXTEND`. Under [`Category16::Dng10`] a category 16 is that too:
+    /// `RECEIVE(16)` then `EXTEND(V, 16)`, a difference in `-65535..=65535`
+    /// (`DEC-098`).
     ///
     /// # Errors
     ///
@@ -1078,7 +1128,13 @@ impl<'a> ScanReader<'a> {
     fn receive_and_extend(&mut self, ssss: u32) -> Result<i32, Error> {
         match ssss {
             0 => Ok(0),
-            16 => Ok(32768),
+            16 => match self.category16 {
+                Category16::T81 => Ok(32768),
+                Category16::Dng10 => {
+                    let v = self.receive(16)?;
+                    Ok(extend(v, 16))
+                }
+            },
             1..=15 => {
                 let v = self.receive(ssss)?;
                 Ok(extend(v, ssss))
@@ -1118,8 +1174,11 @@ impl<'a> ScanReader<'a> {
     ///
     /// 1. Top up the buffer when it holds fewer than 32 bits.
     /// 2. A `fast` entry whose total is buffered: the code and its extra bits.
-    /// 3. A `lookup` entry whose code is buffered: `SSSS` 0 and 16 have no
-    ///    extra bits; `SSSS` 1–15 needs its extra bits buffered too.
+    /// 3. A `lookup` entry whose code is buffered: `SSSS` 0 has no extra bits,
+    ///    nor has 16 under [`Category16::T81`]; `SSSS` 1–15, and 16 under
+    ///    [`Category16::Dng10`] (16 extra bits, `DEC-098`), need their extra
+    ///    bits buffered too. `SSSS` 16 is never a `fast` entry, so it always
+    ///    arrives here.
     /// 4. Anything else (a code longer than 11 bits, no code, `SSSS` above
     ///    16, or bits not yet buffered at the scan end) is `None`.
     #[inline(always)]
@@ -1146,10 +1205,20 @@ impl<'a> ScanReader<'a> {
                 self.nbits = after;
                 Some(0)
             }
-            16 => {
-                self.nbits = after;
-                Some(32768)
-            }
+            16 => match self.category16 {
+                Category16::T81 => {
+                    self.nbits = after;
+                    Some(32768)
+                }
+                Category16::Dng10 if 16 <= after => {
+                    self.nbits = after;
+                    let v = self.take(16);
+                    Some(extend(v, 16))
+                }
+                // The 16 extra bits are not all buffered (the scan end):
+                // fall back having consumed nothing (`DEC-065` §2).
+                Category16::Dng10 => None,
+            },
             1..=15 if ssss <= after => {
                 self.nbits = after;
                 let v = self.take(ssss);
@@ -1222,14 +1291,16 @@ impl<'a> ScanReader<'a> {
 }
 
 /// `EXTEND(V, T)` (ITU-T T.81 Figure F.12 / §F.2.2.1): sign-extend a `T`-bit
-/// (`ssss`) magnitude `v` to a signed difference. `ssss` is `1..=15` here
-/// (`0` and `16` are handled by the caller). If `v` is below `2^(ssss-1)` the
-/// value is negative and `v - 2^ssss + 1` is its signed form.
+/// (`ssss`) magnitude `v` to a signed difference. `ssss` is `1..=15`, or 16
+/// under [`Category16::Dng10`] (`DEC-098`), where the result is
+/// `-65535..=65535` and still fits `i32` (`0` and the T.81 `16` are handled by
+/// the caller). If `v` is below `2^(ssss-1)` the value is negative and
+/// `v - 2^ssss + 1` is its signed form.
 fn extend(v: u32, ssss: u32) -> i32 {
     let vt = pow2(ssss.saturating_sub(1)); // 2^(ssss-1)
     let v_signed = i32::try_from(v).unwrap_or(0);
     if v < vt {
-        let two_pow = i32::try_from(pow2(ssss)).unwrap_or(0); // 2^ssss, fits i32 for ssss<=15
+        let two_pow = i32::try_from(pow2(ssss)).unwrap_or(0); // 2^ssss, fits i32 for ssss<=16
         v_signed.wrapping_sub(two_pow).wrapping_add(1)
     } else {
         v_signed
@@ -1825,9 +1896,12 @@ pub(crate) fn reconstruct_two_component_window(
 /// Any typed [`Error`] from header parsing, the length check
 /// ([`Error::LjpegPlaneWrongLength`]), or reconstruction — never a panic on
 /// malformed input.
+///
+/// A bare stream carries no DNG version, so a category-16 difference follows
+/// T.81 ([`Category16::T81`], `DEC-098`).
 pub(crate) fn decode_into(data: &[u8], out: &mut [u16]) -> Result<Frame, Error> {
     let (frame, tables, entropy_at) = parse_headers(data)?;
-    decode_parsed_into(data, &frame, &tables, entropy_at, out)?;
+    decode_parsed_into(data, &frame, &tables, entropy_at, out, Category16::T81)?;
     Ok(frame)
 }
 
@@ -1845,13 +1919,15 @@ pub(crate) fn decode_into(data: &[u8], out: &mut [u16]) -> Result<Frame, Error> 
 ///
 /// As [`decode_into`], with [`Error::LjpegPlaneWrongLength`] for a window that
 /// does not fit.
+///
+/// Like [`decode_into`], it reads a category-16 difference by T.81.
 pub(crate) fn decode_window_into(
     data: &[u8],
     out: &mut [u16],
     win: Window,
 ) -> Result<Frame, Error> {
     let (frame, tables, entropy_at) = parse_headers(data)?;
-    decode_parsed_window_into(data, &frame, &tables, entropy_at, out, win)?;
+    decode_parsed_window_into(data, &frame, &tables, entropy_at, out, win, Category16::T81)?;
     Ok(frame)
 }
 
@@ -1866,6 +1942,10 @@ pub(crate) fn decode_window_into(
 /// one parse is the same function on the same bytes and runs first, the shape
 /// check runs second as before, and the scan starts at the same offset.
 ///
+/// `category16` is how the scan codes a category-16 difference: `plane` passes
+/// the convention of the file's `DNGVersion` ([`Category16::for_dng_version`],
+/// `DEC-098`).
+///
 /// # Errors
 ///
 /// As [`decode_into`], less the header-parse errors (already returned by the
@@ -1876,8 +1956,9 @@ pub(crate) fn decode_parsed_into(
     tables: &[HuffTable],
     entropy_at: usize,
     out: &mut [u16],
+    category16: Category16,
 ) -> Result<(), Error> {
-    let mut reader = open_scan(data, entropy_at)?;
+    let mut reader = open_scan(data, entropy_at, category16)?;
     if frame.components == 2 {
         reconstruct_two_component(frame, tables, &mut reader, out)
     } else {
@@ -1892,7 +1973,8 @@ pub(crate) fn decode_parsed_into(
 
 /// The back half of [`decode_window_into`], from an already-parsed header, as
 /// [`decode_parsed_into`] is for [`decode_into`] (`SPEC-074`). `plane`'s tile
-/// path calls it with the header it parsed for the shape check.
+/// path calls it with the header it parsed for the shape check, and the
+/// [`Category16`] of the file's `DNGVersion`, as for a strip (`DEC-098`).
 ///
 /// # Errors
 ///
@@ -1904,8 +1986,9 @@ pub(crate) fn decode_parsed_window_into(
     entropy_at: usize,
     out: &mut [u16],
     win: Window,
+    category16: Category16,
 ) -> Result<(), Error> {
-    let mut reader = open_scan(data, entropy_at)?;
+    let mut reader = open_scan(data, entropy_at, category16)?;
     if frame.components == 2 {
         reconstruct_two_component_window(frame, tables, &mut reader, out, win)
     } else {
@@ -1921,8 +2004,14 @@ pub(crate) fn decode_parsed_window_into(
 /// place the slice-and-[`Error::Truncated`] logic lives, shared by the two
 /// wrappers ([`decode_into`], [`decode_window_into`]) and the two
 /// from-parsed paths `plane` calls. It parses nothing: each caller parsed the
-/// header once (`SPEC-074`).
-fn open_scan(data: &[u8], entropy_at: usize) -> Result<ScanReader<'_>, Error> {
+/// header once (`SPEC-074`). The reader codes a category-16 difference by
+/// `category16` (`DEC-098`); this is the one place a [`ScanReader`] in
+/// production gets its convention.
+fn open_scan(
+    data: &[u8],
+    entropy_at: usize,
+    category16: Category16,
+) -> Result<ScanReader<'_>, Error> {
     // `entropy_at` is `<= data.len()` (parse_headers only advances through
     // bounds-checked reads), so this slice is always present; the `ok_or`
     // keeps the path total without an index.
@@ -1930,7 +2019,9 @@ fn open_scan(data: &[u8], entropy_at: usize) -> Result<ScanReader<'_>, Error> {
         at: entropy_at,
         len: 0,
     })?;
-    Ok(ScanReader::new(entropy))
+    let mut reader = ScanReader::new(entropy);
+    reader.category16 = category16;
+    Ok(reader)
 }
 
 #[cfg(test)]
@@ -5268,5 +5359,163 @@ mod tests {
         assert_eq!(s, SPEC115_S_DIFFS, "fixture S's differences");
         let t = lj92_two_component_differences(&SPEC115_T_SAMPLES, 2, 4, 8, 7, 0, 4);
         assert_eq!(t, SPEC115_T_DIFFS, "fixture T's differences");
+    }
+
+    // ══ SPEC-117: a pre-1.1 DNG's category-16 code (DEC-098) ══
+    //
+    // The expected values are worked by hand from `EXTEND(V, 16)` (T.81 F.2.2.1:
+    // `V < 0x8000` gives `V − 65535`), never from an encoder in this crate.
+
+    /// A reader under the pre-1.1 DNG convention.
+    fn dng10_reader(data: &[u8]) -> ScanReader<'_> {
+        let mut r = ScanReader::new(data);
+        r.category16 = Category16::Dng10;
+        r
+    }
+
+    /// AC8 (SPEC-117): under [`Category16::Dng10`], `receive_and_extend(16)`
+    /// reads exactly 16 extra bits and `EXTEND`s them. Each payload is followed
+    /// by the byte `0x80`, so the next bit after the payload is a 1 and the
+    /// seven after it 0s: a reader that took more or fewer than 16 would see
+    /// otherwise. Under T.81 it reads nothing (the `receive_and_extend` test
+    /// above).
+    #[test]
+    fn legacy_receive_and_extend_reads_16_bits() {
+        let cases: [(&[u8], i32); 4] = [
+            (&[0x00, 0x00, 0x80], -65535),            // V 0x0000
+            (&[0x7F, 0xFF, 0x00, 0x80], -32768),      // V 0x7FFF, the FF stuffed
+            (&[0x80, 0x00, 0x80], 32768),             // V 0x8000
+            (&[0xFF, 0x00, 0xFF, 0x00, 0x80], 65535), // V 0xFFFF
+        ];
+        for (data, expected) in cases {
+            let mut r = dng10_reader(data);
+            assert_eq!(r.receive_and_extend(16).unwrap(), expected, "{data:02X?}");
+            assert_eq!(r.receive(8).unwrap(), 0x80, "{data:02X?}: bits after");
+        }
+        assert_eq!(Category16::for_dng_version(None), Category16::T81);
+        assert_eq!(ScanReader::new(&[]).category16, Category16::T81);
+    }
+
+    /// AC8 (SPEC-117), the bit-at-a-time path: category 16's code is
+    /// `111111111110`, 12 bits, beyond the 11-bit lookahead, so it decodes
+    /// through `decode_bit_at_a_time` and `receive_and_extend`.
+    ///
+    /// `BITS` = twelve 1s then four 0s; `HUFFVAL` `0 1 … 10 16`. Canonical
+    /// codes: `0 → 0`, `1 → 10`, `2 → 110`, …, `10 → 11111111110`,
+    /// `16 → 111111111110`. The bytes `FF 00 E0 00 0B` destuff to
+    /// `11111111 11100000 00000000 00001011`:
+    ///
+    /// - legacy: `111111111110` (16) + `0000000000000000` (V 0, −65535), then
+    ///   `10` (`SSSS` 1) + `1` (+1), then one pad bit;
+    /// - T.81: `111111111110` (16, 32768), then `0` (`SSSS` 0, 0).
+    #[test]
+    fn a_long_category16_code_takes_the_convention_on_the_bit_at_a_time_path() {
+        let mut bits = [0u8; 16];
+        for b in bits.iter_mut().take(12) {
+            *b = 1;
+        }
+        let huffval = vec![0u8, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 16];
+        let table = HuffTable::build(&bits, huffval).unwrap();
+        let data = [0xFF, 0x00, 0xE0, 0x00, 0x0B];
+
+        let mut legacy = dng10_reader(&data);
+        assert_eq!(legacy.decode_difference(&table).unwrap(), -65535);
+        assert_eq!(legacy.decode_difference(&table).unwrap(), 1);
+
+        let mut t81 = ScanReader::new(&data);
+        assert_eq!(t81.decode_difference(&table).unwrap(), 32768);
+        assert_eq!(t81.decode_difference(&table).unwrap(), 0);
+    }
+
+    /// Encode `n` random symbols of `(bits, huffval)` by the pre-1.1 DNG
+    /// convention: each code, then `SSSS` random extra bits for `SSSS` 1–15
+    /// and 16 random extra bits for `SSSS` 16, `0xFF`-stuffed, no restarts.
+    /// Only for the internal agreement check below: it is not a value oracle.
+    fn encode_random_legacy_stream(
+        rng: &mut Rng,
+        bits: &[u8; 16],
+        huffval: &[u8],
+        n: usize,
+    ) -> Vec<u8> {
+        let codes = canonical_codes(bits);
+        let mut w = BitWriter::new();
+        for _ in 0..n {
+            let mut k = rng.below(huffval.len() as u64) as usize;
+            if huffval[k] > 16 && !rng.chance(20) {
+                if let Some(j) = huffval.iter().position(|&s| s <= 16) {
+                    k = j;
+                }
+            }
+            let (code, len) = codes[k];
+            w.put_bits(code, len);
+            let ssss = u32::from(huffval[k]);
+            if (1..=16).contains(&ssss) {
+                w.put_bits(rng.below(1 << ssss) as u32, ssss);
+            }
+        }
+        w.flush_to_byte();
+        w.bytes
+    }
+
+    /// AC8 (SPEC-117), random consistency: on random canonical tables that
+    /// list `SSSS` 16 and random legacy streams, clean and corrupted, the
+    /// lookahead path (`decode_difference`) and the bit-at-a-time path
+    /// (`decode_bit_at_a_time`), each on its own reader under
+    /// [`Category16::Dng10`], return the same values and the same first error.
+    /// An internal check between the two live paths, not a value oracle
+    /// (`ReferenceReader` stays T.81, as its doc requires).
+    #[test]
+    fn buffered_and_bit_at_a_time_agree_on_legacy_category16() {
+        let mut rng = Rng(0x5EC0_0117_DEC0_0098);
+        let mut counts = std::collections::BTreeMap::<String, usize>::new();
+        let mut cases = 0usize;
+        let mut sixteens = 0usize;
+        for t in 0..300 {
+            let (bits, mut huffval) = random_table(&mut rng);
+            if !huffval.contains(&16) {
+                let k = rng.below(huffval.len() as u64) as usize;
+                huffval[k] = 16;
+            }
+            sixteens += huffval.iter().filter(|&&s| s == 16).count();
+            let table = HuffTable::build(&bits, huffval.clone()).unwrap();
+            let n = 1 + rng.below(24) as usize;
+            let clean = encode_random_legacy_stream(&mut rng, &bits, &huffval, n);
+            let steps = if rng.chance(2) { n } else { n + 3 };
+            let mut streams = vec![clean.clone()];
+            streams.extend(corruptions(&mut rng, &clean, 0));
+            for (s, data) in streams.iter().enumerate() {
+                let mut fast = dng10_reader(data);
+                let mut slow = dng10_reader(data);
+                let mut o = "Ok".to_owned();
+                for i in 0..steps {
+                    let a = fast.decode_difference(&table);
+                    let b = slow.decode_bit_at_a_time(&table);
+                    assert_eq!(
+                        format!("{a:?}"),
+                        format!("{b:?}"),
+                        "table {t} ({bits:?}, {huffval:?}), stream {s}: {data:02X?}, symbol {i}"
+                    );
+                    if a.is_err() {
+                        o = outcome(&a);
+                        break;
+                    }
+                }
+                *counts.entry(o).or_default() += 1;
+                cases += 1;
+            }
+        }
+        print_outcomes(
+            "buffered_and_bit_at_a_time_agree_on_legacy_category16",
+            cases,
+            &counts,
+        );
+        assert!(cases >= 5_000, "only {cases} cases");
+        assert!(sixteens >= 300, "every table lists SSSS 16");
+        for class in ["Ok", "Truncated", "LjpegUnexpectedMarker"] {
+            assert!(
+                counts.get(class).copied().unwrap_or(0) > 0,
+                "outcome class {class} never reached: {counts:?}"
+            );
+        }
     }
 }
