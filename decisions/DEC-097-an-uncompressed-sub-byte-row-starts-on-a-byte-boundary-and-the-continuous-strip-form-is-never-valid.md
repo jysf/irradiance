@@ -21,7 +21,7 @@ repo:
 created_at: 2026-12-02
 supersedes: null
 superseded_by: null
-status: proposed                   # proposed by SPEC-116's design (2026-12-02); accepted at the SPEC-116 ship
+status: accepted                   # proposed by SPEC-116's design (2026-12-02); accepted at the SPEC-116 ship, 2026-12-02 (verify HANDOFF-234 approved it); jysf accepts by merging the ship PR
 deciders: [claude, jysf]
 
 affected_scope:
@@ -110,8 +110,11 @@ fixtures packed by hand from bit strings, with no crate code:
   `main` refuses strip 0.
 
 Adobe `dng_validate` 1.7.1 (stage 1) decodes every padded fixture to the hand-worked
-samples. It refuses the continuous Q as "File format is invalid", and it reads the
-continuous P, P4 and R by the row-padded rule, so it gets their values wrong. A scratch
+samples. It reads the continuous P, P4 and R by the row-padded rule, so it gets their
+values wrong. It reported the continuous Q as "File format is invalid", but only because
+that strip was the file's last bytes: the SDK ignores `StripByteCounts` and reads padded
+rows from each strip's offset, so its reading ran past the end of the file (corrected at
+the ship, from the verify's N-2). A scratch
 prototype of this decision decodes all four padded fixtures to the hand values, and the
 seven uncompressed corpus files to byte-identical planes.
 
@@ -178,6 +181,30 @@ ten are Compression 7 or PEF. **No held file's output changes.**
 
 Revisit if a real file in the continuous form turns up. It would need its own spec, and
 dnglab or the SDK would have to agree with it first.
+
+## Accepted at the SPEC-116 ship (2026-12-02)
+
+Design PR 432, build PR 433 (merged as `7e62c72`), verify PR 434 (approved with notes,
+merged as `45ce10a`).
+
+- **The SDK does not refuse the continuous form.** Adobe `dng_validate` 1.7.1 ignores
+  `StripByteCounts` and reads each strip's rows padded from its `StripOffset`. On 40 of 40
+  sampled continuous planes it returned that per-row reading, overrunning the declared
+  count into the following bytes; its "File format is invalid" on the design's continuous
+  Q was an end-of-file overrun. irradiance's refusal of a continuous strip whose count
+  differs from the padded size is this decision's choice, stricter than the SDK.
+- **Measured.** The verify's own packer wrote 2,795 random planes (bits 8, 12, 14 and 16,
+  widths 1 to 399, heights 1 to 13, `RowsPerStrip` 1 to height + 3, both byte orders,
+  837 of them in the continuous form and 58 undershoots). The build matches a TIFF-rule
+  model on all 2,795 through `validate`, `unpack_into`, `units` at bands 1, 2, 3 and
+  `u32::MAX` and `PlaneDecoder`, unit lists and errors included. The silent set is
+  exactly the equal-size predicate: 14-bit, `width ≡ 1 (mod 4)`, strips of 2 or 3 rows.
+  `dng_validate` agrees on 36 of 36 sampled padded or equal-size planes. The 17 corpus
+  files' unpack, unit and develop digests are identical on `main` and the build.
+- **The band's upper bound is pinned.** `Plan::yields` refuses a band that runs past its
+  strip; a foreign unit from a 4-row strip handed to a 3-row-strip plane is
+  `PlaneUnitMismatch` (`foreign_unit_is_a_typed_mismatch_before_any_write`, the verify's
+  N-3, red on its mutant V6).
 
 ## References
 

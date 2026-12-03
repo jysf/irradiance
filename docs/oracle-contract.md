@@ -155,8 +155,12 @@ Compression 1: the row's last byte carries the unused bits, and a strip of
 continuous bitstream, and dnglab 0.7.2 matched neither form. `SPEC-116` settled
 it for strips (`DEC-097`): its four fixtures are packed by hand from bit strings,
 and Adobe `dng_validate` 1.7.1 (a local cross-check, never in CI) decodes them to
-the hand values and reads the continuous form by the row-padded rule or refuses
-it. Since dnglab 0.7.2 matched neither form in `SPEC-057`'s probe, no
+the hand values. It does not refuse the continuous form: it ignores
+`StripByteCounts` and reads padded rows from each strip's offset (the design's
+one SDK refusal, of a continuous strip at the end of the file, was that reading
+running past the end; `SPEC-116`'s verify, 40 of 40 continuous planes).
+irradiance's refusal of a continuous strip whose count differs is `DEC-097`'s
+choice. Since dnglab 0.7.2 matched neither form in `SPEC-057`'s probe, no
 `--raw-checksum` pin covers such a plane; the hand fixtures in
 `tests/plane_row_padding.rs` are its oracle. No held corpus file
 has such rows.

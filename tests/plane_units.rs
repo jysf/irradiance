@@ -1009,6 +1009,7 @@ fn foreign_unit_is_a_typed_mismatch_before_any_write() {
     let tall = uncompressed(Order::Little, (8, 13), 16, None).0.build();
     let short = uncompressed(Order::Little, (8, 6), 16, None).0.build();
     let rps4 = uncompressed(Order::Little, (8, 13), 16, Some(4)).0.build();
+    let rps3 = uncompressed(Order::Little, (8, 13), 16, Some(3)).0.build();
     let tiles = tiled(
         Order::Little,
         8,
@@ -1024,6 +1025,10 @@ fn foreign_unit_is_a_typed_mismatch_before_any_write() {
     assert_foreign("band past the end", &tall, 7, &short, true);
     // A band that would cross a strip of the other plane (rows 0..7 vs rps 4).
     assert_foreign("band across a strip", &tall, 7, &rps4, false);
+    // A band one row longer than the other plane's strip: a 4-row strip's
+    // whole band on a 3-row-strip plane. This pins the band's upper bound in
+    // `Plan::yields` (SPEC-116 verify N-3, its mutant V6).
+    assert_foreign("band past its strip", &rps4, u32::MAX, &rps3, false);
     // A tile row is not a unit of a strip plane, and back.
     assert_foreign("tile row onto strips", &tiles, 1, &tall, true);
     assert_foreign("band onto tiles", &rps4, 1, &tiles, false);
