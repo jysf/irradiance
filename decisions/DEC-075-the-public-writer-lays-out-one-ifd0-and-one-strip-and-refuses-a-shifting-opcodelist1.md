@@ -52,6 +52,13 @@ SPEC-061's writer (`irradiance::dng::write`, feature `write`) follows these rule
    held Q2M and M Monochrom store one strip too.
 3. **Versions.** `DNGVersion` 1.4.0.0. `DNGBackwardVersion` 1.3.0.0 when any opcode list
    is written (opcode lists are a DNG 1.3 feature), otherwise 1.1.0.0.
+
+   *Amended by `DEC-099` (the SPEC-118 build, 2026-12-03):* these are now floors.
+   `DNGBackwardVersion` is also at least the version of every mandatory opcode in any
+   of the three lists, and `DNGVersion` is the higher of 1.4.0.0 and
+   `DNGBackwardVersion`. Every list is walked at every framing, and a mandatory opcode
+   newer than 1.7.1.0 is refused, so full sensor is no longer always available: a
+   malformed list or such an opcode refuses it too.
 4. **`Orientation` is always written**, default 1. `dng_validate` warns when it is
    missing (probe).
 5. **Framing cuts and opcode lists** (DEC-073's refusal clause, now made concrete):

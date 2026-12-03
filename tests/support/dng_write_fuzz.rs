@@ -489,3 +489,51 @@ pub fn with_preview() -> Case {
     c.preview_height = 30;
     c
 }
+
+/// The two version tags `DEC-099` gives a write carrying `lists`, from a walk
+/// of the opcode headers written here independently of the writer's (for the
+/// `dng_write` target's property 5, `SPEC-118`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VersionRule {
+    /// `DNGVersion`: the higher of 1.4.0.0 and `backward`.
+    pub dng_version: [u8; 4],
+    /// `DNGBackwardVersion`: the highest of 1.1.0.0, 1.3.0.0 with any list,
+    /// and every mandatory opcode's version.
+    pub backward: [u8; 4],
+    /// Some mandatory opcode declares a version above 1.7.1.0.
+    pub too_new: bool,
+}
+
+/// [`VersionRule`] for these lists, or `None` when a list's headers do not
+/// add up to its length (DNG 1.7.1.0 ch. 7: a big-endian count, then per
+/// opcode an id, version, flags and parameter size, and the parameters).
+pub fn version_rule(lists: [Option<&[u8]>; 3]) -> Option<VersionRule> {
+    const NEWEST_KNOWN: [u8; 4] = [1, 7, 1, 0];
+    let mut backward = [1u8, 1, 0, 0];
+    let mut too_new = false;
+    for list in lists.into_iter().flatten() {
+        backward = backward.max([1, 3, 0, 0]);
+        let (count, mut rest) = list.split_first_chunk::<4>()?;
+        for _ in 0..u32::from_be_bytes(*count) {
+            let (header, after) = rest.split_first_chunk::<16>()?;
+            let version: [u8; 4] = header[4..8].try_into().ok()?;
+            let optional = header[11] & 1 == 1;
+            let size = usize::try_from(u32::from_be_bytes(header[12..16].try_into().ok()?)).ok()?;
+            rest = after.get(size..)?;
+            // Arrays of bytes compare lexicographically, which is the
+            // version order, tier by tier.
+            if !optional {
+                backward = backward.max(version);
+                too_new |= version > NEWEST_KNOWN;
+            }
+        }
+        if !rest.is_empty() {
+            return None;
+        }
+    }
+    Some(VersionRule {
+        dng_version: backward.max([1, 4, 0, 0]),
+        backward,
+        too_new,
+    })
+}

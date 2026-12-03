@@ -6,7 +6,7 @@
 task:
   id: SPEC-118
   type: story                      # epic | story | task | bug | chore
-  cycle: design                    # frame | design | build | verify | ship
+  cycle: verify  # frame | design | build | verify | ship
   blocked: false
   priority: high                   # critical | high | medium | low
   complexity: S                    # XS | S | M | L | XL | XXL — the EXPECTED size, set at design
@@ -252,6 +252,21 @@ here and in the timeline.
   build's base", and its "versions stay as `DEC-075` §3" to "as `DEC-099`", before
   SPEC-102's build? The design recommends yes, and recommends that this spec land
   first.
+
+**Answered at build (2026-12-03):** the maintainer answered all five as the design
+recommends. (Q1) Raise: `DNGBackwardVersion` is the highest of `DEC-075`'s floor and
+every mandatory opcode's version across all three lists, and `DNGVersion` the higher of
+1.4.0.0 and that. Optional opcodes raise neither. The ceiling is 1.7.1.0, and a mandatory
+opcode above it is refused. (Q2) The Q2 Monochrom re-write's backward version becomes
+1.4.0.0, not the camera's 1.3.0.0. (Q3) The ceiling reuses
+`Error::UnsupportedOpcodeVersion` (`Unsupported`), its message saying "irradiance"
+rather than "this reader"; no new variant, so `DEC-051`'s table is unchanged. (Q4)
+Full-sensor writes can now be refused (a malformed list, or a mandatory opcode above
+1.7.1.0), breaking `DEC-075`'s full-sensor-always-available promise; `DEC-099` and the
+CHANGELOG say so plainly for downstream consumers (onyx). (Q5) This spec edits no
+PROJ-007 file: SPEC-102's AC1 and its versions line become stale, and that is recorded
+as a signal at this spec's ship. `DEC-099` is accepted at build on these answers, and
+`DEC-075` item 3 carries its amended-by line.
 
 ## Goal
 

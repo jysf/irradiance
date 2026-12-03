@@ -46,6 +46,15 @@
 //!   exactly as without the preview; so does the K-3 III with the committed
 //!   gray fixture as a Gray preview.
 //!
+//! `SPEC-118` adds:
+//!
+//! - `held_mono_rewrites_declare_their_opcode_versions`: each held mono
+//!   re-write's `DNGVersion` and `DNGBackwardVersion`, read from IFD0's raw
+//!   entries, at every framing. The three Q2 Monochrom files carry a mandatory
+//!   `WarpRectilinear` declaring 1.4.0.0, so DNG 1.7.1.0 Appendix A issue 7
+//!   gives 1.4.0.0 / 1.4.0.0 (`DEC-099`); the three files with no opcode list
+//!   keep 1.4.0.0 / 1.1.0.0.
+//!
 //! Every written file goes to the OS temp dir, never the repo.
 
 #[path = "support/corpus.rs"]
@@ -1271,4 +1280,52 @@ fn dng_validate_accepts_a_written_preview() {
         }
     }
     println!("SPEC-082 dng_validate report:\n{}", report.join("\n"));
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SPEC-118 AC11
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// Every held mono file with its expected `(DNGVersion, DNGBackwardVersion)`,
+/// literals from DNG 1.7.1.0 Appendix A issue 7 and `DEC-099`.
+const HELD_MONO_VERSIONS: [(&str, [u8; 4], [u8; 4]); 6] = [
+    // A mandatory WarpRectilinear in list 3 declaring 1.4.0.0 (issue 7).
+    ("LEICA-Q2-MONO/L1021223.DNG", [1, 4, 0, 0], [1, 4, 0, 0]),
+    ("LEICA-Q2-MONO/L1026016.DNG", [1, 4, 0, 0], [1, 4, 0, 0]),
+    ("LEICA-Q2-MONO/L1026192.DNG", [1, 4, 0, 0], [1, 4, 0, 0]),
+    // No opcode list: DEC-075's 1.1.0.0 floor.
+    ("LEICA-M-MONOCHROM/L1000622.DNG", [1, 4, 0, 0], [1, 1, 0, 0]),
+    (
+        "LEICA-M-MONOCHROM-TYP246/M2462362.DNG",
+        [1, 4, 0, 0],
+        [1, 1, 0, 0],
+    ),
+    ("PENTAX-K3III-MONO/K3III.DNG", [1, 4, 0, 0], [1, 1, 0, 0]),
+];
+
+#[test]
+fn held_mono_rewrites_declare_their_opcode_versions() {
+    for (path, version, backward) in HELD_MONO_VERSIONS {
+        let Some((_, sensor, plane)) = source(path) else {
+            continue; // SKIP announced by name by CorpusFile::require
+        };
+        for framing in FRAMINGS {
+            let file = written(path, &sensor, &plane, framing);
+            let container = Container::parse(&file).expect("written file parses");
+            let ifd0 = container.ifds().first().expect("IFD0");
+            let tag = |t: u16| -> Vec<u8> {
+                let e = ifd0
+                    .entries()
+                    .iter()
+                    .find(|e| e.tag() == t)
+                    .unwrap_or_else(|| panic!("{path} {framing:?}: tag {t} written"));
+                container.payload(e).expect("payload").to_vec()
+            };
+            assert_eq!(
+                (tag(50706), tag(50707)),
+                (version.to_vec(), backward.to_vec()),
+                "{path} {framing:?}: (DNGVersion, DNGBackwardVersion)"
+            );
+        }
+    }
 }

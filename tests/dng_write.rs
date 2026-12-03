@@ -263,7 +263,9 @@ fn tags_match_the_spec_table() {
         (279, long, 1, (w * h * 2).to_le_bytes().to_vec()),
         (284, short, 1, 1u16.to_le_bytes().to_vec()),
         (50706, byte, 4, vec![1, 4, 0, 0]),
-        (50707, byte, 4, vec![1, 3, 0, 0]),
+        // List 3's mandatory WarpRectilinear declares 1.4.0.0 (Appendix A
+        // issue 7, SPEC-118).
+        (50707, byte, 4, vec![1, 4, 0, 0]),
         (50708, ascii, model.len() as u32, model.clone()),
         (
             50713,
@@ -385,7 +387,12 @@ fn backward_version_follows_opcode_lists() {
             1 => o.opcode_list_2 = Some(&l2),
             _ => o.opcode_list_3 = Some(&l3),
         }
-        assert_eq!(backward(&o), [1, 3, 0, 0], "list {}", i + 1);
+        // `list_3()` is a mandatory WarpRectilinear declaring 1.4.0.0, so
+        // DNG 1.7.1.0 Appendix A issue 7 raises its backward version to
+        // 1.4.0.0 (SPEC-118, DEC-099); lists 1 and 2 hold only 1.3.0.0
+        // opcodes and keep DEC-075's floor.
+        let want = if i == 2 { [1, 4, 0, 0] } else { [1, 3, 0, 0] };
+        assert_eq!(backward(&o), want, "list {}", i + 1);
     }
     // The version is also what the reader sees.
     let (sensor, _) = read_back(&write(&samples, w, h, &none)).unwrap();
@@ -800,9 +807,15 @@ fn every_refusal_is_typed() {
     }
 
     // OutputTooLarge: a 4 GiB OpcodeList2 over a tiny plane. `vec![0; n]`
-    // asks the allocator for zeroed memory, which the OS maps lazily, and
-    // planning never reads list 2's bytes, so this costs no real memory.
-    let huge = vec![0u8; u32::MAX as usize];
+    // asks the allocator for zeroed memory, which the OS maps lazily. The
+    // list is well-formed (SPEC-118 walks every list): one optional opcode
+    // (ID 99, 1.3.0.0) whose size field covers the rest, so planning reads
+    // only its first 20 bytes and this costs no real memory.
+    let mut huge = vec![0u8; u32::MAX as usize];
+    let size = u32::MAX - 20;
+    for (at, word) in [(0, 1u32), (4, 99), (8, 0x0103_0000), (12, 1), (16, size)] {
+        huge[at..at + 4].copy_from_slice(&word.to_be_bytes());
+    }
     let mut o = good.clone();
     o.opcode_list_2 = Some(&huge);
     assert_refused(
@@ -1204,14 +1217,20 @@ fn opcode_list_1_allow_list_under_cutting_framings() {
             }
         }
     }
-    // Lists 2 and 3 are never walked: garbage passes at every framing.
+    // SPEC-118: lists 2 and 3 are walked too, at every framing, so garbage
+    // there is malformed; list 2 is reported first.
     for framing in FRAMINGS {
         let mut o = base_options();
         o.framing = framing;
         o.opcode_list_2 = Some(&[0xFF; 3]);
         o.opcode_list_3 = Some(&[0xFF; 7]);
-        assert!(
-            written_len(&samples, w, h, &o, BUDGET).is_ok(),
+        let err = written_len(&samples, w, h, &o, BUDGET).unwrap_err();
+        assert_eq!(
+            format!("{err:?}"),
+            format!(
+                "{:?}",
+                Error::InvalidWriteInput(WriteInputError::MalformedOpcodeList { list: 2 })
+            ),
             "{framing:?}"
         );
     }
@@ -1303,26 +1322,25 @@ fn count_zero_opcode_list_header_is_still_written_verbatim() {
             );
         }
         // Verify-added (HANDOFF-196 mutant M6): only zero bytes is empty. A
-        // list shorter than the 4-byte count header is still copied verbatim
-        // where nothing walks it (lists 2 and 3, at every framing).
+        // list shorter than the 4-byte count header is not empty: since
+        // SPEC-118 walks every list at every framing, it is malformed, and
+        // list 2 is reported first.
         let short: &[u8] = &[0xAB];
         let mut o = base_options();
         o.framing = framing;
         o.active_area = Some(margin_area());
         o.opcode_list_2 = Some(short);
         o.opcode_list_3 = Some(short);
-        let entries = ifd0_entries(&write(&samples, w, h, &o));
-        for tag in [51009u16, 51022] {
-            let entry = entries
-                .iter()
-                .find(|e| e.0 == tag)
-                .unwrap_or_else(|| panic!("{framing:?}: short tag {tag} written"));
-            assert_eq!(
-                (entry.1, entry.2, entry.3.as_slice()),
-                (7, 1, short),
-                "{framing:?} short tag {tag}"
-            );
-        }
+        let want = reason(WriteInputError::MalformedOpcodeList { list: 2 });
+        assert_refused(
+            &format!("{framing:?} short lists"),
+            &samples,
+            w,
+            h,
+            &o,
+            BUDGET,
+            &want,
+        );
     }
 }
 
@@ -1657,10 +1675,35 @@ fn fuzz_seeds_reach_their_named_outcome() {
             ("refuse-preview-dimensions", "PreviewDimensionsInvalid"),
             // SPEC-094's.
             ("refuse-empty-opcode-list", "EmptyOpcodeList { list: 2 }"),
+            // SPEC-118's.
+            (
+                "refuse-opcode-version",
+                "UnsupportedOpcodeVersion { id: 14, version: 17301504 }",
+            ),
+            ("refuse-malformed-list-3", "MalformedOpcodeList { list: 3 }"),
         ];
         if let Some((_, want)) = reasons.iter().find(|(n, _)| *n == name) {
             let err = format!("{:?}", got.as_ref().unwrap_err());
             assert!(err.contains(want), "{name}: want {want}, got {err}");
+        }
+        // SPEC-118's two written opcode-version seeds: issue 7 raises both
+        // versions to the mandatory WarpRectilinear2's 1.6.0.0; the optional
+        // one declaring 1.8.0.0 raises nothing.
+        let versions = match name.as_str() {
+            "opcode-version-1-6" => Some(([1, 6, 0, 0], [1, 6, 0, 0])),
+            "opcode-optional-1-8" => Some(([1, 4, 0, 0], [1, 3, 0, 0])),
+            _ => None,
+        };
+        if let Some(want) = versions {
+            let file = write_to_vec(
+                &case.samples,
+                case.width,
+                case.height,
+                &o,
+                usize::from(case.max_pixels),
+            )
+            .unwrap();
+            assert_eq!(versions_of(&file), want, "{name}");
         }
         if name == "all-metadata" {
             assert!(o.exif_block.is_some() && o.xmp.is_some() && o.make.is_some());
@@ -1692,7 +1735,8 @@ fn fuzz_seeds_reach_their_named_outcome() {
         }
         seen += 1;
     }
-    assert_eq!(seen, 33);
+    // 33 before SPEC-118, which added four.
+    assert_eq!(seen, 37);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -2144,7 +2188,10 @@ fn no_preview_output_is_byte_identical_to_spec_081() {
     const PINNED: [&str; 3] = [
         "fb81830e8abeee795eb1c5ecb660209f",
         "36160d2e0d02d0b303716dd9a342fff9",
-        "e5081b7db946fdc4461307e78b0ab592",
+        // SPEC-118 moved this pin from e5081b7db946fdc4461307e78b0ab592:
+        // only the backward version's minor changed, 3 to 4
+        // (`only_the_version_tags_change`).
+        "c8346b2031f5f0b7321656ba00f98ee9",
     ];
     let got: Vec<(&str, String)> = oracle_2_outputs()
         .into_iter()
@@ -2539,4 +2586,572 @@ fn preview_dimension_and_marker_boundaries_pass() {
     p.height = 1;
     o.preview = Some(p);
     assert!(written_len(&samples, w, h, &o, BUDGET).is_ok());
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SPEC-118: the versions cover every mandatory opcode
+// ─────────────────────────────────────────────────────────────────────────────
+//
+// Every list is built byte by byte from DNG 1.7.1.0 ch. 7 (ID, version,
+// flags, size, parameters, big-endian). The writer never reads parameters,
+// so each is zero bytes of the opcode's real length. Every expected version
+// is a literal from DNG 1.7.1.0 Appendix A (issue 7: DNGBackwardVersion is
+// at least the version of every opcode not marked optional), with DEC-075's
+// 1.3 floor for any list, 1.1 without, and DNGVersion at least 1.4.0.0 and
+// at least DNGBackwardVersion (DEC-099).
+
+const MANDATORY: u32 = 0;
+const OPTIONAL: u32 = 1;
+
+/// One opcode with zero parameters of its real length: `WarpRectilinear`
+/// (1) N = 1 is 68 bytes, `WarpRectilinear2` (14) N = 1 is 176, the two
+/// `FixBadPixels` (4, 5) are 8, anything else 4.
+fn op(id: u32, version: u32, flags: u32) -> Vec<u8> {
+    let len = match id {
+        1 => 68,
+        14 => 176,
+        4 | 5 => 8,
+        _ => 4,
+    };
+    raw_opcode(id, version, flags, &vec![0; len])
+}
+
+/// The three lists of one case, `None` where absent.
+type Lists = [Option<Vec<u8>>; 3];
+
+fn lists(l1: Option<Vec<u8>>, l2: Option<Vec<u8>>, l3: Option<Vec<u8>>) -> Lists {
+    [l1, l2, l3]
+}
+
+/// The 20×14 plane with `margin_area()`, at `framing`, carrying `lists`.
+fn versions_options(framing: Framing, lists: &Lists) -> WriteOptions<'_> {
+    let mut o = base_options();
+    o.framing = framing;
+    o.active_area = Some(margin_area());
+    o.opcode_list_1 = lists[0].as_deref();
+    o.opcode_list_2 = lists[1].as_deref();
+    o.opcode_list_3 = lists[2].as_deref();
+    o
+}
+
+/// `(DNGVersion, DNGBackwardVersion)` read from IFD0's raw entries.
+fn versions_of(file: &[u8]) -> ([u8; 4], [u8; 4]) {
+    let entries = ifd0_entries(file);
+    let tag = |t: u16| -> [u8; 4] {
+        let e = entries
+            .iter()
+            .find(|e| e.0 == t)
+            .unwrap_or_else(|| panic!("tag {t} written"));
+        assert_eq!((e.1, e.2), (1, 4), "tag {t} is BYTE, count 4");
+        e.3.as_slice().try_into().unwrap()
+    };
+    (tag(50706), tag(50707))
+}
+
+/// Write the case and return its two version tags.
+fn written_versions(framing: Framing, lists: &Lists) -> ([u8; 4], [u8; 4]) {
+    let (w, h) = (20, 14);
+    let samples = plane(w, h);
+    versions_of(&write(&samples, w, h, &versions_options(framing, lists)))
+}
+
+/// Each case's `(name, lists, DNGVersion, DNGBackwardVersion)`, at `framing`.
+fn check_versions(framing: Framing, cases: Vec<(&str, Lists, [u8; 4], [u8; 4])>) {
+    for (name, lists, version, backward) in cases {
+        assert_eq!(
+            written_versions(framing, &lists),
+            (version, backward),
+            "{name} at {framing:?}: (DNGVersion, DNGBackwardVersion)"
+        );
+    }
+}
+
+/// AC1: R1, R2, R3, R6, R7.
+#[test]
+fn mandatory_opcodes_raise_both_versions() {
+    check_versions(
+        Framing::FullSensor,
+        vec![
+            // Issue 16: a required WarpRectilinear2 needs at least 1.6.0.0.
+            (
+                "R1 list 3 m ID 14 v1.6",
+                lists(
+                    None,
+                    None,
+                    Some(opcode_list(&[op(14, 0x0106_0000, MANDATORY)])),
+                ),
+                [1, 6, 0, 0],
+                [1, 6, 0, 0],
+            ),
+            // Issue 16's pairing: the optional WarpRectilinear2 raises
+            // nothing, the mandatory WarpRectilinear needs 1.4.0.0 (issue 7).
+            (
+                "R2 list 3 o ID 14 v1.6, m ID 1 v1.4",
+                lists(
+                    None,
+                    None,
+                    Some(opcode_list(&[
+                        op(14, 0x0106_0000, OPTIONAL),
+                        op(1, 0x0104_0000, MANDATORY),
+                    ])),
+                ),
+                [1, 4, 0, 0],
+                [1, 4, 0, 0],
+            ),
+            // Issue 7: the Q2 Monochrom's mandatory WarpRectilinear, 1.4.0.0.
+            (
+                "R3 list 3 m ID 1 v1.4",
+                lists(
+                    None,
+                    None,
+                    Some(opcode_list(&[op(1, 0x0104_0000, MANDATORY)])),
+                ),
+                [1, 4, 0, 0],
+                [1, 4, 0, 0],
+            ),
+            // Issue 7, list 1: a mandatory opcode declaring 1.5.0.0.
+            (
+                "R6 list 1 m ID 4 v1.5",
+                lists(
+                    Some(opcode_list(&[op(4, 0x0105_0000, MANDATORY)])),
+                    None,
+                    None,
+                ),
+                [1, 5, 0, 0],
+                [1, 5, 0, 0],
+            ),
+            // Issues 7 and 16, list 2.
+            (
+                "R7 list 2 m ID 14 v1.6",
+                lists(
+                    None,
+                    Some(opcode_list(&[op(14, 0x0106_0000, MANDATORY)])),
+                    None,
+                ),
+                [1, 6, 0, 0],
+                [1, 6, 0, 0],
+            ),
+        ],
+    );
+}
+
+/// AC2: V1 to V4.
+#[test]
+fn the_highest_mandatory_version_wins() {
+    check_versions(
+        Framing::FullSensor,
+        vec![
+            // Issue 7 over every list: the highest, 1.6.0.0 in list 2.
+            (
+                "V1 across lists",
+                lists(
+                    Some(opcode_list(&[op(4, 0x0104_0000, MANDATORY)])),
+                    Some(opcode_list(&[op(14, 0x0106_0000, MANDATORY)])),
+                    Some(opcode_list(&[op(1, 0x0105_0000, MANDATORY)])),
+                ),
+                [1, 6, 0, 0],
+                [1, 6, 0, 0],
+            ),
+            // Issue 7 within a list: the highest is first.
+            (
+                "V2 list 3 [1.6, 1.4]",
+                lists(
+                    None,
+                    None,
+                    Some(opcode_list(&[
+                        op(14, 0x0106_0000, MANDATORY),
+                        op(1, 0x0104_0000, MANDATORY),
+                    ])),
+                ),
+                [1, 6, 0, 0],
+                [1, 6, 0, 0],
+            ),
+            // Issue 7 within a list: the highest is last.
+            (
+                "V3 list 3 [1.4, 1.6]",
+                lists(
+                    None,
+                    None,
+                    Some(opcode_list(&[
+                        op(1, 0x0104_0000, MANDATORY),
+                        op(14, 0x0106_0000, MANDATORY),
+                    ])),
+                ),
+                [1, 6, 0, 0],
+                [1, 6, 0, 0],
+            ),
+            // Issue 7 compares whole versions: 1.4.0.1 is above 1.4.0.0.
+            (
+                "V4 list 3 m ID 1 v1.4.0.1",
+                lists(
+                    None,
+                    None,
+                    Some(opcode_list(&[op(1, 0x0104_0001, MANDATORY)])),
+                ),
+                [1, 4, 0, 1],
+                [1, 4, 0, 1],
+            ),
+        ],
+    );
+}
+
+/// AC3: V5, V6, R4, R9.
+#[test]
+fn only_flags_bit_0_makes_an_opcode_optional() {
+    check_versions(
+        Framing::FullSensor,
+        vec![
+            // Ch. 7: flags bit 1 is skip-if-preview, not optional, so issue 7
+            // still applies.
+            (
+                "V5 list 3 ID 14 v1.6 flags 2",
+                lists(None, None, Some(opcode_list(&[op(14, 0x0106_0000, 2)]))),
+                [1, 6, 0, 0],
+                [1, 6, 0, 0],
+            ),
+            // Issue 7 excludes opcodes marked optional (bit 0); the 1.3 floor
+            // for any list stays (DEC-075).
+            (
+                "V6 list 3 ID 14 v1.6 flags 3",
+                lists(None, None, Some(opcode_list(&[op(14, 0x0106_0000, 3)]))),
+                [1, 4, 0, 0],
+                [1, 3, 0, 0],
+            ),
+            (
+                "R4 list 3 o ID 14 v1.6",
+                lists(
+                    None,
+                    None,
+                    Some(opcode_list(&[op(14, 0x0106_0000, OPTIONAL)])),
+                ),
+                [1, 4, 0, 0],
+                [1, 3, 0, 0],
+            ),
+            // An optional opcode a reader skips raises nothing and is not
+            // refused, however new (ch. 7; issues 12 to 15).
+            (
+                "R9 list 3 o ID 14 v1.8",
+                lists(
+                    None,
+                    None,
+                    Some(opcode_list(&[op(14, 0x0108_0000, OPTIONAL)])),
+                ),
+                [1, 4, 0, 0],
+                [1, 3, 0, 0],
+            ),
+        ],
+    );
+}
+
+/// AC4: R10, R5, V7, a count-0 list. A control, green before SPEC-118.
+#[test]
+fn the_version_floors_stay() {
+    check_versions(
+        Framing::FullSensor,
+        vec![
+            // No list: DEC-075's 1.1.0.0 and DNGVersion 1.4.0.0.
+            (
+                "R10 no lists",
+                lists(None, None, None),
+                [1, 4, 0, 0],
+                [1, 1, 0, 0],
+            ),
+            // Any list: DEC-075's 1.3.0.0 floor; a 1.3.0.0 opcode does not
+            // raise it.
+            (
+                "R5 list 1 m ID 4 v1.3",
+                lists(
+                    Some(opcode_list(&[op(4, 0x0103_0000, MANDATORY)])),
+                    None,
+                    None,
+                ),
+                [1, 4, 0, 0],
+                [1, 3, 0, 0],
+            ),
+            // An opcode declaring below the floor does not lower it.
+            (
+                "V7 list 3 m ID 1 v1.2",
+                lists(
+                    None,
+                    None,
+                    Some(opcode_list(&[op(1, 0x0102_0000, MANDATORY)])),
+                ),
+                [1, 4, 0, 0],
+                [1, 3, 0, 0],
+            ),
+            // A count-0 list is still a list: the 1.3.0.0 floor.
+            (
+                "count-0 list 3",
+                lists(None, None, Some(vec![0, 0, 0, 0])),
+                [1, 4, 0, 0],
+                [1, 3, 0, 0],
+            ),
+        ],
+    );
+}
+
+/// AC5: V8 is written, V9 and R8 are refused, at every framing.
+#[test]
+fn a_mandatory_opcode_newer_than_1_7_1_is_refused() {
+    let (w, h) = (20, 14);
+    let samples = plane(w, h);
+    for framing in FRAMINGS {
+        // V8: exactly 1.7.1.0, the newest version irradiance knows (issue 7).
+        check_versions(
+            framing,
+            vec![(
+                "V8 list 3 m ID 14 v1.7.1.0",
+                lists(
+                    None,
+                    None,
+                    Some(opcode_list(&[op(14, 0x0107_0100, MANDATORY)])),
+                ),
+                [1, 7, 1, 0],
+                [1, 7, 1, 0],
+            )],
+        );
+        for (name, version) in [
+            ("V9 v1.7.1.1", 0x0107_0101u32),
+            ("R8 v1.8.0.0", 0x0108_0000),
+        ] {
+            let l = lists(None, None, Some(opcode_list(&[op(14, version, MANDATORY)])));
+            let o = versions_options(framing, &l);
+            let want = Error::UnsupportedOpcodeVersion { id: 14, version };
+            assert_refused(
+                &format!("{name} {framing:?}"),
+                &samples,
+                w,
+                h,
+                &o,
+                BUDGET,
+                &want,
+            );
+            assert_eq!(want.kind(), ErrorKind::Unsupported);
+        }
+    }
+}
+
+/// AC6: V10 and V11.
+#[test]
+fn the_first_too_new_mandatory_opcode_is_reported() {
+    let (w, h) = (20, 14);
+    let samples = plane(w, h);
+    let cases = [
+        (
+            "V10 list 2 before list 3",
+            lists(
+                None,
+                Some(opcode_list(&[op(9, 0x0108_0000, MANDATORY)])),
+                Some(opcode_list(&[op(14, 0x0109_0000, MANDATORY)])),
+            ),
+            Error::UnsupportedOpcodeVersion {
+                id: 9,
+                version: 0x0108_0000,
+            },
+        ),
+        (
+            "V11 first in list 3",
+            lists(
+                None,
+                None,
+                Some(opcode_list(&[
+                    op(14, 0x0109_0000, MANDATORY),
+                    op(1, 0x0108_0000, MANDATORY),
+                ])),
+            ),
+            Error::UnsupportedOpcodeVersion {
+                id: 14,
+                version: 0x0109_0000,
+            },
+        ),
+    ];
+    for framing in FRAMINGS {
+        for (name, l, want) in &cases {
+            let o = versions_options(framing, l);
+            assert_refused(
+                &format!("{name} {framing:?}"),
+                &samples,
+                w,
+                h,
+                &o,
+                BUDGET,
+                want,
+            );
+        }
+    }
+}
+
+/// AC7: a malformed list is refused, any list, any framing.
+#[test]
+fn every_opcode_list_is_walked_at_every_framing() {
+    let (w, h) = (20, 14);
+    let samples = plane(w, h);
+    let mut truncated_header = vec![0, 0, 0, 1];
+    truncated_header.extend_from_slice(&[0; 15]);
+    let mut count_two = vec![0, 0, 0, 2];
+    count_two.extend_from_slice(&op(4, 0x0103_0000, MANDATORY));
+    let cases = [
+        (
+            "list 2 without a full count word",
+            lists(None, Some(vec![0xFF; 3]), None),
+            2u8,
+        ),
+        (
+            "list 3 with a truncated header",
+            lists(None, None, Some(truncated_header)),
+            3,
+        ),
+        (
+            "list 2 with a trailing byte",
+            lists(None, Some(vec![0, 0, 0, 0, 0xAB]), None),
+            2,
+        ),
+        (
+            "list 1 counting two opcodes, holding one",
+            lists(Some(count_two), None, None),
+            1,
+        ),
+    ];
+    for framing in FRAMINGS {
+        for (name, l, list) in &cases {
+            let o = versions_options(framing, l);
+            let want = reason(WriteInputError::MalformedOpcodeList { list: *list });
+            assert_refused(
+                &format!("{name} {framing:?}"),
+                &samples,
+                w,
+                h,
+                &o,
+                BUDGET,
+                &want,
+            );
+            assert_eq!(want.kind(), ErrorKind::CallerError);
+        }
+    }
+}
+
+/// AC8: malformed, then the ceiling, then the cut's allow-list; the empty
+/// check before them all.
+#[test]
+fn the_opcode_checks_run_in_order() {
+    let (w, h) = (20, 14);
+    let samples = plane(w, h);
+    let cases = [
+        (
+            "O1 malformed list 3 before list 1's too-new opcode",
+            Framing::FullSensor,
+            lists(
+                Some(opcode_list(&[op(4, 0x0108_0000, MANDATORY)])),
+                None,
+                Some(vec![0xFF]),
+            ),
+            reason(WriteInputError::MalformedOpcodeList { list: 3 }),
+        ),
+        (
+            "O2 the ceiling before the cut's allow-list",
+            Framing::StandardCrop,
+            lists(
+                Some(opcode_list(&[op(5, 0x0103_0000, MANDATORY)])),
+                Some(opcode_list(&[op(14, 0x0108_0000, MANDATORY)])),
+                None,
+            ),
+            Error::UnsupportedOpcodeVersion {
+                id: 14,
+                version: 0x0108_0000,
+            },
+        ),
+        (
+            "O3 list 2 before list 3",
+            Framing::FullSensor,
+            lists(None, Some(vec![0xFF; 3]), Some(vec![0xFF; 7])),
+            reason(WriteInputError::MalformedOpcodeList { list: 2 }),
+        ),
+        (
+            "O4 empty before malformed",
+            Framing::FullSensor,
+            lists(Some(vec![0xFF; 3]), None, Some(vec![])),
+            reason(WriteInputError::EmptyOpcodeList { list: 3 }),
+        ),
+    ];
+    for (name, framing, l, want) in &cases {
+        let o = versions_options(*framing, l);
+        assert_refused(name, &samples, w, h, &o, BUDGET, want);
+    }
+}
+
+/// AC9: list 1's version counts under a cut too.
+#[test]
+fn list_1_versions_count_under_a_cut() {
+    check_versions(
+        Framing::StandardCrop,
+        vec![(
+            // Issue 7: FixBadPixelsConstant is on the cut's allow-list, and
+            // its declared 1.5.0.0 still sets the floor.
+            "list 1 m ID 4 v1.5 under StandardCrop",
+            lists(
+                Some(opcode_list(&[op(4, 0x0105_0000, MANDATORY)])),
+                None,
+                None,
+            ),
+            [1, 5, 0, 0],
+            [1, 5, 0, 0],
+        )],
+    );
+}
+
+/// AC10: only the backward version's minor moved from SPEC-081's bytes, and
+/// no sample moved.
+#[test]
+fn only_the_version_tags_change() {
+    let (_, three_lists) = oracle_2_outputs()
+        .into_iter()
+        .find(|(name, _)| *name == "FullSensor, masked, three lists")
+        .expect("the oracle-2 three-list output");
+    assert_eq!(
+        md5::to_hex(&md5::hash(&three_lists)),
+        "c8346b2031f5f0b7321656ba00f98ee9"
+    );
+    // The 50707 entry's inline value, found by walking IFD0's raw bytes.
+    let ifd0 = header_ifd0(&three_lists) as usize;
+    let (entries, _) = raw_ifd(&three_lists, ifd0 as u32);
+    let i = entries
+        .iter()
+        .position(|e| e.0 == 50707)
+        .expect("DNGBackwardVersion");
+    let value_at = ifd0 + 2 + 12 * i + 8;
+    assert_eq!(value_at, 174);
+    assert_eq!(three_lists[value_at..value_at + 4], [1, 4, 0, 0]);
+    let mut old = three_lists.clone();
+    old[value_at + 1] = 3;
+    assert_eq!(
+        md5::to_hex(&md5::hash(&old)),
+        "e5081b7db946fdc4461307e78b0ab592",
+        "SPEC-081's pin, with only byte {} set back",
+        value_at + 1
+    );
+    // The samples are the input plane.
+    let (w, h) = (20, 14);
+    let samples = plane(w, h);
+    let cases = [
+        lists(
+            None,
+            None,
+            Some(opcode_list(&[op(14, 0x0106_0000, MANDATORY)])),
+        ),
+        lists(
+            None,
+            None,
+            Some(opcode_list(&[op(1, 0x0104_0000, MANDATORY)])),
+        ),
+        lists(
+            Some(opcode_list(&[op(4, 0x0104_0000, MANDATORY)])),
+            Some(opcode_list(&[op(14, 0x0106_0000, MANDATORY)])),
+            Some(opcode_list(&[op(1, 0x0105_0000, MANDATORY)])),
+        ),
+    ];
+    for (name, l) in ["R1", "R3", "V1"].into_iter().zip(&cases) {
+        let file = write(&samples, w, h, &versions_options(Framing::FullSensor, l));
+        let (_, got) = read_back(&file).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!(got, samples, "{name}");
+    }
 }

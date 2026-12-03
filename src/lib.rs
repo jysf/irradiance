@@ -1192,10 +1192,15 @@ pub enum Error {
     },
 
     /// A **mandatory** opcode (DNG `Flags` bit 0 unset) whose header declares
-    /// a DNG specification version newer than this reader supports (1.7.1.0).
+    /// a DNG specification version newer than irradiance supports (1.7.1.0).
     /// DNG 1.7.0.0 p.105: a reader must not process an opcode version newer
     /// than it understands, so even a recognized ID is not applied — an
     /// optional one is skipped, a mandatory one is this error.
+    ///
+    /// Returned by the reader's develop and, since `DEC-099`, by the writer
+    /// (`irradiance::dng::write`), which cannot declare a `DNGBackwardVersion`
+    /// covering such an opcode. The writer reports the first one, in list
+    /// order 1, 2, 3.
     UnsupportedOpcodeVersion {
         /// The opcode ID.
         id: u32,
@@ -1682,7 +1687,7 @@ impl fmt::Display for Error {
                 let [a, b, c, d] = version.to_be_bytes();
                 write!(
                     f,
-                    "opcode {id} declares DNG version {a}.{b}.{c}.{d}, newer than this reader \
+                    "opcode {id} declares DNG version {a}.{b}.{c}.{d}, newer than irradiance \
                      supports, and is not marked optional (DNG Flags bit 0)"
                 )
             }
