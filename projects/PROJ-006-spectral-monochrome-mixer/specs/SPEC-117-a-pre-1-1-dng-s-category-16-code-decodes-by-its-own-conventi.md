@@ -78,10 +78,30 @@ cost:
       duration_minutes: 17
       recorded_at: 2026-12-02
       notes: "Design in a side session started by the PROJ-006 orchestrator: three 16-bit lossless-JPEG fixtures and a payload fixture and a truncated one encoded by hand from T.81 and the pre-1.1 rule, wrapped as DNG 1.0, 1.1 and 1.4 strips and a tile, decoded on main ad2e467 through unpack_into and the units (a scratch probe crate, no repo source edited), the same files cross-checked with Adobe dng_validate 1.7.1 and its source read for the version gate, a 17-file corpus header scan for DNGVersion and SSSS 16, a scratch prototype of the fix with a full suite run with the corpus (1,136 passed, nothing moved), DEC-098, this design, HANDOFF-235 and the build prompt. A FLOOR measured just before the commit over transcript 4f18578e-82fe-4a61-ac8c-d0f38bc4704b.jsonl (85 unique message.ids, all claude-opus-5-5, no subagents): input 169 + cache-creation 248,935 (all 1-hour) + cache-read 17,626,532 + output 89,472, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The commit, PR and CI wait come after; the ship re-sums the whole transcript."
+    - cycle: build
+      handoff: HANDOFF-235
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 18246982
+      estimated_usd: 12.39
+      duration_minutes: 27
+      recorded_at: 2026-12-03
+      notes: "A FLOOR measured just before the handback commit over transcript 779d41a3-0060-4023-a9c1-65ab177ad629.jsonl (89 unique message.ids, all claude-opus-5-5, no subagents): input 184 + cache-creation 210,706 (all 1-hour) + cache-read 17,984,557 + output 51,535, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x; 27 minutes first to last timestamp. The push, PR, CI wait and report come after; the ship re-sums the whole transcript. Maintainer answered Q1 to Q4 as recommended. Nothing moved; mutants M1 to M10 red; corpus digests identical."
+    - cycle: verify
+      handoff: HANDOFF-236
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 11157703
+      estimated_usd: 8.17
+      duration_minutes: 15
+      recorded_at: 2026-12-03
+      notes: "Verify in a side session started by the PROJ-006 orchestrator. A FLOOR measured before the handback commit over transcript e6b1dc5f-527b-4916-8c3a-46c8891de441.jsonl (62 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 127 + cache-creation 179,235 (all 1-hour) + cache-read 10,941,995 + output 36,346, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The PR and CI wait come after."
   totals:
-    tokens_total: 0
-    estimated_usd: 0
-    session_count: 0
+    tokens_total: 47369793
+    estimated_usd: 34.10
+    session_count: 3
 ---
 
 # SPEC-117: a pre-1.1 DNG's category-16 code decodes by its own convention

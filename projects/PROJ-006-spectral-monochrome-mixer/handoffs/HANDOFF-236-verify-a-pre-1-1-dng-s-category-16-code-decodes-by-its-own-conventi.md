@@ -55,10 +55,10 @@ handback:
   estimated_usd: 8.17              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
   duration_minutes: 15
   branch: verify/spec-117-category-16-pre-dng-1-1
-  pr: null
+  pr: 439
   completed_at: 2026-12-03         # YYYY-MM-DD
   notes: "Verify in a side session started by the PROJ-006 orchestrator. A FLOOR measured before the handback commit over transcript e6b1dc5f-527b-4916-8c3a-46c8891de441.jsonl (62 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 127 + cache-creation 179,235 (all 1-hour) + cache-read 10,941,995 + output 36,346, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The PR and CI wait come after." # if unusual; double-quote it — an unquoted " #" starts a YAML comment
-  synced_at: null                  # stamped by `just handback-sync` — do not edit
+  synced_at: 2026-12-03
 ---
 
 # HANDOFF-236: A pre-1.1 DNG's category-16 code decodes by its own convention
@@ -118,7 +118,7 @@ Fill the `handback:` front-matter and the `## Handback` section, with a real
 
 ### Execution notes
 
-- **Branch / PR:** `verify/spec-117-category-16-pre-dng-1-1` (stacked on `fix/spec-117-category-16-pre-dng-1-1`), PR_LINK
+- **Branch / PR:** `verify/spec-117-category-16-pre-dng-1-1` (stacked on `fix/spec-117-category-16-pre-dng-1-1`), https://github.com/jysf/irradiance/pull/439
 - **Completed at:** 2026-12-03
 - **All acceptance criteria met?** yes, AC1 to AC12, each checked with my own evidence below
   (AC12's lint, fmt, doc, no-allow and wasm gates and the 10-minute fuzz runs are taken from
