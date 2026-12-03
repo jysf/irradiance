@@ -13,11 +13,18 @@
 //!
 //! `SPEC-012` scoped the unpacker single-strip-only; `SPEC-028` generalised it
 //! to `N` strips, each `RowsPerStrip` rows (the last the remainder). The single
-//! strip stays a degenerate one-iteration case, byte-for-byte unchanged. Each
-//! strip is an **independent** bitstream padded to a byte boundary, so strips
-//! are unpacked one at a time into their own row slice — never by concatenating
-//! strip bytes, which for a sub-byte depth would read a strip's first sample
-//! across the previous strip's tail padding.
+//! strip stays a degenerate one-iteration case, byte-for-byte unchanged.
+//! Strips are unpacked one at a time into their own row slice — never by
+//! concatenating strip bytes.
+//!
+//! Inside a strip, **every row starts on a byte** (TIFF 6.0 §3, Compression =
+//! 1: unused bits only at the end of a row; `DEC-097`, `SPEC-116`). A 12- or
+//! 14-bit row whose `width · bits` is not a multiple of 8 ends on a padded
+//! byte, so a strip of `rows` rows is exactly `rows · ceil(width · bits / 8)`
+//! bytes, and each such row is unpacked from its own byte slice. The
+//! continuous strip form (`SPEC-028`'s reading: one bitstream a strip, padded
+//! once at its end) is never valid: refused when its size differs, and read
+//! by the per-row rule when the sizes happen to agree.
 //!
 //! # Tiles — `SPEC-058`, `DEC-056`
 //!
@@ -54,11 +61,10 @@
 //! [`unpack_into`] iterates the same units through the same kernel. irradiance
 //! itself starts no thread.
 //!
-//! - **An uncompressed strip whose rows are whole bytes** splits into bands of
-//!   at most `max_band_rows` rows. A band never crosses a strip: each strip is
-//!   its own byte-padded bitstream.
-//! - **An uncompressed strip whose rows are not whole bytes**, and **a
-//!   Compression-7 strip**, are one unit each: neither can be entered mid-way.
+//! - **An uncompressed strip** splits into bands of at most `max_band_rows`
+//!   rows. Every row starts on a byte (`DEC-097`), so a band can start at any
+//!   row. A band never crosses a strip.
+//! - **A Compression-7 strip** is one unit: it cannot be entered mid-way.
 //! - **A tiled plane** is one unit per tile row: two tiles of one tile row
 //!   share plane rows, so they cannot be two disjoint bands.
 //!
@@ -143,7 +149,9 @@
 //!   (`DEC-064`) it is decoded a whole byte group at a time — 14-bit as 7
 //!   bytes → 4 samples, 12-bit as 3 bytes → 2 — and `BitReader` reads only
 //!   the tail after the last whole group, positioned in the same slice, so
-//!   the plane and every error are unchanged.
+//!   the plane and every error are unchanged. The stream is one row
+//!   (`DEC-097`): a row that is not whole bytes is its own stream, and a band
+//!   of whole-byte rows is one stream only because its rows abut exactly.
 //! - **Byte-aligned samples** (a multiple of 8 — 8 or 16 here): plain
 //!   integers in the container's own byte order. No bit cursor.
 //!
@@ -207,9 +215,10 @@ fn offset_to_usize(offset: u32) -> Result<usize, Error> {
 
 /// Reads fixed-width, MSB-first, unscaled bit fields from a byte slice.
 ///
-/// TIFF's packed sub-byte sample format: the strip is one continuous bit
-/// stream, most-significant bit first, with no padding between samples and no
-/// concept of byte order (`DEC-008`). Every read is bounds-checked and every
+/// TIFF's packed sub-byte sample format: each row is one bit stream,
+/// most-significant bit first, with no padding between samples, padded to a
+/// byte only at the row's end (`DEC-097`), and no concept of byte order
+/// (`DEC-008`). Every read is bounds-checked and every
 /// arithmetic step is `checked_*`/`saturating_*` — there is no path here that
 /// can panic on a truncated or adversarial strip.
 struct BitReader<'a> {
@@ -326,7 +335,8 @@ fn unpack_groups12(strip: &[u8], dst: &mut [u16]) -> usize {
 }
 
 /// Unpack `dst.len()` MSB-first samples of `bits` from `strip`, which starts
-/// on a byte boundary of one continuous stream (`DEC-064` §1).
+/// on a byte boundary (`DEC-064` §1). The caller hands it one row, or a band
+/// of whole-byte rows, which abut with no padding between them (`DEC-097`).
 ///
 /// 12- and 14-bit decode whole byte groups first (3 bytes → 2 samples,
 /// 7 bytes → 4); a group ends on a byte boundary, so the samples after the
@@ -335,7 +345,6 @@ fn unpack_groups12(strip: &[u8], dst: &mut [u16]) -> usize {
 /// the groups — never handed a sub-slice, so a short strip's
 /// [`Error::Truncated`] reports the same `at` as a reader that started at
 /// byte 0, and every sample before the failing one is written, as before.
-/// Groups may straddle rows: the stream is continuous.
 fn unpack_bitstream(strip: &[u8], bits: u32, dst: &mut [u16]) -> Result<(), Error> {
     // (whole groups decoded, bytes per group, samples per group). Only 12 and
     // 14 reach here (`SUPPORTED_BITS`; 8 and 16 go to `unpack_byte_aligned`);
@@ -560,8 +569,9 @@ pub fn validate(
 /// - [`Error::MissingRowsPerStrip`] if a multi-strip plane (`N > 1`) carries no
 ///   usable `RowsPerStrip`.
 /// - [`Error::PackedSizeMismatch`] if any strip's `StripByteCounts` is not its
-///   own `rows_i * width * bits_per_sample` rounded up to a byte, or the strips
-///   do not cover the whole plane (uncompressed only).
+///   own `rows_i * ceil(width * bits_per_sample / 8)` bytes (each row rounded
+///   up to a byte, `DEC-097`), or the strips do not cover the whole plane
+///   (uncompressed only). Its `expected_bits` is that padded size in bits.
 /// - [`Error::Truncated`] if a strip's declared offset/length runs past
 ///   `file`'s end.
 /// - [`Error::StripBytesExceedFile`] if an uncompressed plane's
@@ -662,16 +672,15 @@ pub struct Unit {
 /// Which part of the plane's layout a [`Unit`] decodes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum UnitSource {
-    /// Rows `row_in_strip ..` of one uncompressed strip whose rows are whole
-    /// bytes.
+    /// Rows `row_in_strip ..` of one uncompressed strip (every row starts on
+    /// a byte, `DEC-097`).
     StripBand {
         /// Index into `StripOffsets`.
         strip: usize,
         /// The band's first row, counted from the strip's first row.
         row_in_strip: u32,
     },
-    /// A whole strip: a Compression-7 strip, or an uncompressed one whose rows
-    /// are not whole bytes.
+    /// A whole Compression-7 strip.
     Strip {
         /// Index into `StripOffsets`.
         strip: usize,
@@ -705,9 +714,9 @@ enum Plan {
         strips: usize,
         /// Rows per strip (the last strip holds the remainder).
         rows_per_strip: u32,
-        /// Uncompressed with `width · bits` a whole number of bytes: the strip
-        /// splits into bands. Otherwise each strip is one unit.
-        whole_byte_rows: bool,
+        /// Uncompressed: every row starts on a byte (`DEC-097`), so the strip
+        /// splits into bands. Compression 7: each strip is one unit.
+        banded: bool,
     },
     /// A tiled plane: one unit per tile row.
     Tiles {
@@ -724,19 +733,17 @@ impl Plan {
         match layout {
             Layout::Strips => {
                 let walk = StripWalk::new(sensor, kind, 0)?;
-                let whole_byte_rows = match kind {
-                    PlaneKind::Uncompressed { bits } => {
-                        u64::from(sensor.width)
-                            .saturating_mul(u64::from(bits))
-                            .checked_rem(8)
-                            == Some(0)
-                    }
+                // Every uncompressed row starts on a byte, whatever its bit
+                // count (TIFF 6.0 §3, `DEC-097`), so any uncompressed strip
+                // can be entered at any row.
+                let banded = match kind {
+                    PlaneKind::Uncompressed { .. } => true,
                     PlaneKind::Jpeg => false,
                 };
                 Ok(Plan::Strips {
                     strips: walk.strips,
                     rows_per_strip: walk.rows_per_strip,
-                    whole_byte_rows,
+                    banded,
                 })
             }
             // A zero-width tiled plane has no tile columns, so its tile table
@@ -757,15 +764,16 @@ impl Plan {
 
     /// Whether `unit` is a unit this plan can yield at SOME band size: its
     /// source exists, and its rows are rows that source holds — any non-empty
-    /// run of rows inside a whole-byte strip, a strip's exact rows, or a tile
-    /// row's exact visible rows (`DEC-063` §2).
+    /// run of rows inside an uncompressed strip, a Compression-7 strip's exact
+    /// rows, or a tile row's exact visible rows (`DEC-063` §2). An uncompressed
+    /// strip plane yields only bands, never a whole-strip unit (`DEC-097`).
     fn yields(self, height: u32, unit: &Unit) -> bool {
         match (self, unit.source) {
             (
                 Plan::Strips {
                     strips,
                     rows_per_strip,
-                    whole_byte_rows: true,
+                    banded: true,
                 },
                 UnitSource::StripBand {
                     strip,
@@ -784,7 +792,7 @@ impl Plan {
                 Plan::Strips {
                     strips,
                     rows_per_strip,
-                    whole_byte_rows: false,
+                    banded: false,
                 },
                 UnitSource::Strip { strip },
             ) => {
@@ -850,13 +858,13 @@ impl<'a> Units<'a> {
             Plan::Strips { strips: 0, .. } => 0,
             Plan::Strips {
                 strips,
-                whole_byte_rows: false,
+                banded: false,
                 ..
             } => u64::try_from(strips).unwrap_or(u64::MAX),
             Plan::Strips {
                 strips,
                 rows_per_strip,
-                whole_byte_rows: true,
+                banded: true,
             } => {
                 // Strips holding a full `rows_per_strip`, then at most one
                 // holding the remainder; any strip after that holds no rows
@@ -894,14 +902,14 @@ impl Iterator for Units<'_> {
             Plan::Strips {
                 strips,
                 rows_per_strip,
-                whole_byte_rows,
+                banded,
             } => loop {
                 if self.index >= strips {
                     return None;
                 }
                 let strip = self.index;
                 let (first, rows) = strip_rows(height, rows_per_strip, strip);
-                if !whole_byte_rows {
+                if !banded {
                     self.index = strip.saturating_add(1);
                     break Unit {
                         row_start: first,
@@ -972,8 +980,7 @@ fn plan_for(sensor: &Sensor, file: &[u8]) -> Result<(PlaneKind, Plan), Error> {
 ///
 /// | Layout | Unit |
 /// |---|---|
-/// | Uncompressed strip, rows of whole bytes (`width · bits % 8 == 0`) | a band of at most `max_band_rows` rows **inside one strip** |
-/// | Uncompressed strip, rows not whole bytes | the whole strip |
+/// | Uncompressed strip (every row starts on a byte, `DEC-097`) | a band of at most `max_band_rows` rows **inside one strip** |
 /// | Uncompressed or Compression-7 tiles | one tile row (the last one clipped) |
 /// | Compression-7 strip | the whole strip (a scan without restart markers cannot be entered mid-way) |
 ///
@@ -1170,6 +1177,14 @@ fn pixel_product(sensor: &Sensor) -> u64 {
     u64::from(sensor.width).saturating_mul(u64::from(sensor.height))
 }
 
+/// The bytes one uncompressed row of `width` samples at `bits` occupies:
+/// `ceil(width · bits / 8)`, since every row starts on a byte (TIFF 6.0 §3,
+/// `DEC-097`). The product of a `u32` and a bit depth of at most 16 is far
+/// below `2^64`, so `saturating_mul` is exact here.
+fn row_bytes(width: u32, bits: u32) -> u64 {
+    u64::from(width).saturating_mul(u64::from(bits)).div_ceil(8)
+}
+
 /// One strip's checked location and destination band.
 struct StripSpan {
     /// Byte offset of the strip in `file`.
@@ -1262,33 +1277,30 @@ impl<'s> StripWalk<'s> {
             PlaneKind::Uncompressed { bits } => {
                 let declared_bits = u64::from(count).saturating_mul(8);
                 // Per-strip layer-0 (AGENTS.md §12 bar 3, free): this strip's
-                // declared byte count is exactly its own samples' bits rounded
-                // up to the next byte. For 8/16-bit there is never padding; for
-                // 12/14-bit the final byte of each strip independently carries
-                // up to 7 unused bits. This is what caught SPIKE-002's
-                // byte-swap (which preserved total length). Skipped for a
-                // compressed strip, whose byte count is far below this.
-                let strip_sample_bits = samples_u64
-                    .and_then(|samples| samples.checked_mul(u64::from(bits)))
+                // declared byte count is exactly its own rows times one row's
+                // bits rounded up to the next byte. Every row starts on a byte
+                // (TIFF 6.0 §3, `DEC-097`): for 8/16-bit there is never
+                // padding; for 12/14-bit the final byte of each ROW carries up
+                // to 7 unused bits. `rows` is this strip's own, so a partial
+                // final strip is sized by the rows it holds. This is what
+                // caught SPIKE-002's byte-swap (which preserved total length).
+                // Skipped for a compressed strip, whose byte count is far
+                // below this.
+                let expected_bits = u64::from(rows)
+                    .checked_mul(row_bytes(sensor.width, bits))
+                    .and_then(|bytes| bytes.checked_mul(8))
                     .ok_or(Error::PackedSizeMismatch {
                         expected_bits: u64::MAX,
                         strip_bits: declared_bits,
                     })?;
-                let expected_bytes = strip_sample_bits
-                    .checked_add(7)
-                    .and_then(|padded| padded.checked_div(8))
-                    .ok_or(Error::PackedSizeMismatch {
-                        expected_bits: strip_sample_bits,
-                        strip_bits: declared_bits,
-                    })?;
-                if u64::from(count) != expected_bytes {
+                if declared_bits != expected_bits {
                     return Err(Error::PackedSizeMismatch {
-                        expected_bits: strip_sample_bits,
+                        expected_bits,
                         strip_bits: declared_bits,
                     });
                 }
                 Error::PackedSizeMismatch {
-                    expected_bits: strip_sample_bits,
+                    expected_bits,
                     strip_bits: declared_bits,
                 }
             }
@@ -1343,12 +1355,13 @@ fn check_strips(
     if walk.remaining_samples != 0 {
         return Err(match kind {
             PlaneKind::Uncompressed { bits } => {
-                let covered_bits = u64::from(walk.row_start)
-                    .saturating_mul(u64::from(sensor.width))
-                    .saturating_mul(u64::from(bits));
+                // Both sides padded per row (`DEC-097`): the plane's rows and
+                // the rows the strips covered, each `ceil(width · bits / 8)`
+                // bytes.
+                let row_bits = row_bytes(sensor.width, bits).saturating_mul(8);
                 Error::PackedSizeMismatch {
-                    expected_bits: sensor.packed_bits()?,
-                    strip_bits: covered_bits,
+                    expected_bits: u64::from(sensor.height).saturating_mul(row_bits),
+                    strip_bits: u64::from(walk.row_start).saturating_mul(row_bits),
                 }
             }
             PlaneKind::Jpeg => Error::UnsupportedStripLayout {
@@ -1720,10 +1733,10 @@ fn decode_unit(
         row_count: unit.row_count,
     };
     match (unit.source, plan, kind) {
-        // A band of whole-byte rows inside one uncompressed strip. Each strip
-        // is an INDEPENDENT bitstream padded to a byte boundary (SPEC-028), so
-        // a band never crosses one; inside it, row `r` starts at exactly
-        // `r · row_bytes` because every row is whole bytes (DEC-063 §1).
+        // A band of rows inside one uncompressed strip. A band never crosses a
+        // strip (SPEC-028); inside it, row `r` starts at exactly
+        // `r · row_bytes`, `row_bytes = ceil(width · bits / 8)`, because every
+        // row starts on a byte (TIFF 6.0 §3, DEC-097; DEC-063 §1).
         (
             UnitSource::StripBand {
                 strip,
@@ -1734,10 +1747,7 @@ fn decode_unit(
         ) => {
             let span = strip_span(sensor, kind, strip, file)?;
             let strip = strip_bytes(file, &span)?;
-            let row_bytes = u64::from(sensor.width)
-                .saturating_mul(u64::from(bits))
-                .checked_div(8)
-                .unwrap_or(0);
+            let row_bytes = row_bytes(sensor.width, bits);
             let truncated = || Error::Truncated {
                 at: span.at,
                 len: span.end.saturating_sub(span.at),
@@ -1747,13 +1757,24 @@ fn decode_unit(
             let len = to_usize(u64::from(unit.row_count).saturating_mul(row_bytes))?;
             let end = at.checked_add(len).ok_or_else(truncated)?;
             let bytes = strip.get(at..end).ok_or_else(truncated)?;
-            unpack_packed(bytes, bits, byte_order, band)
-        }
-        // A whole uncompressed strip whose rows are not whole bytes: one
-        // bitstream from the strip's first byte (SPEC-028).
-        (UnitSource::Strip { strip }, Plan::Strips { .. }, PlaneKind::Uncompressed { bits }) => {
-            let span = strip_span(sensor, kind, strip, file)?;
-            unpack_packed(strip_bytes(file, &span)?, bits, byte_order, band)
+            // Whole-byte rows abut with no padding, so the band is one stream:
+            // a single call, the path every held file takes.
+            let row_bits = u64::from(sensor.width).saturating_mul(u64::from(bits));
+            if row_bits.checked_rem(8) == Some(0) {
+                return unpack_packed(bytes, bits, byte_order, band);
+            }
+            // A row that is not whole bytes ends on a padded byte: unpack each
+            // row from its own `row_bytes` slice into its own `width` samples.
+            // `bytes` is `row_count` rows and `band` is `row_count · width`
+            // samples, so the two chunkings pair up exactly.
+            let row_len = to_usize(row_bytes)?.max(1);
+            let width = usize::try_from(sensor.width)
+                .map_err(|_| truncated())?
+                .max(1);
+            for (row, out) in bytes.chunks(row_len).zip(band.chunks_mut(width)) {
+                unpack_packed(row, bits, byte_order, out)?;
+            }
+            Ok(())
         }
         // A whole Compression-7 strip: an INDEPENDENT SOF-3 datastream, decoded
         // from its own bytes into its own row band (SPEC-043).

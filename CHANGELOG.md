@@ -268,6 +268,23 @@ the patch lane files fixes here (`[Unreleased] → Fixed`), and a release spec
 - **`DEVELOP_VERSION` is `"9"`** (DEC-096). This is STAGE-042's one bump, made by
   its first output-changing spec even though no held file's output changes: a
   downstream cache could hold a restart-interval file's old pixels.
+- **An uncompressed sub-byte row starts on a byte, as TIFF 6.0 says** (SPEC-116,
+  STAGE-042, PROJ-006, DEC-097). TIFF 6.0 Compression 1 leaves unused bits only at
+  the end of a row; the strip reader instead read a 12- or 14-bit strip whose rows
+  are not whole bytes as one continuous bitstream, padded once at the strip's end.
+  **Decoded pixels change** for a 14-bit plane whose width is one more than a
+  multiple of 4, in strips of 2 or 3 rows, where both forms have the same size and
+  the old reading was silently wrong. Every other such plane of two or more rows a
+  strip, which was refused with a false `PackedSizeMismatch`, now decodes. The
+  continuous form is never valid: it is refused with `PackedSizeMismatch` when its
+  size differs from the padded size, and read by the per-row rule when the sizes
+  agree. `PackedSizeMismatch`'s `expected_bits` is now the padded size, `rows ×
+  ceil(width × bits / 8) × 8` (unchanged for whole-byte rows), and its message says
+  so. `plane::units` yields more units for such planes: every uncompressed strip
+  splits into row bands, where these yielded one unit per strip. No held corpus file
+  has such rows, so no held output changes. This changes output under
+  `DEVELOP_VERSION` `"9"`, which is not bumped again: SPEC-115's `"9"` is
+  unreleased.
 
 ## [0.2.7] - 2026-11-25
 

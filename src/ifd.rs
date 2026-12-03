@@ -1063,8 +1063,11 @@ impl Sensor {
 
     /// The layer-0 oracle: `width × height × bits_per_sample`, in **bits**.
     ///
-    /// For a tightly-packed plane with no row padding this must equal
-    /// `StripByteCounts × 8` — the check `AGENTS.md` §12 bar 3 calls free,
+    /// This is the UNPADDED product. Every uncompressed row starts on a byte
+    /// (TIFF 6.0 §3, `DEC-097`), so it equals the strip bytes × 8 only when a
+    /// row is whole bytes (`width × bits_per_sample % 8 == 0`, every held
+    /// file); otherwise each row adds its padding bits. That equality is the
+    /// check `AGENTS.md` §12 bar 3 calls free,
     /// because it needs no oracle tooling, no corpus and no network. Returned
     /// in bits, not bytes, so that this module states the invariant without
     /// pre-empting `DEC-008`'s two-path (`bits % 8`) rule, which is STAGE-002's

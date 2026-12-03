@@ -201,9 +201,16 @@ fn uncompressed(
 ) -> (Dng, Vec<u16>) {
     let plane = samples((width * height) as usize, bits, width ^ (height << 8));
     let band = rows_per_strip.unwrap_or(height) as usize * width as usize;
+    // Each row is packed on its own and padded to a byte (TIFF 6.0 §3,
+    // `DEC-097`); a strip is its rows concatenated.
     let strips: Vec<Vec<u8>> = plane
         .chunks(band.max(1))
-        .map(|c| pack(c, bits, order))
+        .map(|strip| {
+            strip
+                .chunks(width.max(1) as usize)
+                .flat_map(|row| pack(row, bits, order))
+                .collect()
+        })
         .collect();
     let dng = Dng::contiguous(
         order,

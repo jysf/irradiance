@@ -201,6 +201,11 @@ use core::fmt;
 /// interval and a predictor from 2 to 7; no held file is one. A stream whose
 /// interval is not whole rows is now refused
 /// ([`Error::LjpegRestartIntervalNotWholeRows`]). This is STAGE-042's one bump.
+/// SPEC-116 (`DEC-097`) changes output under it too: an uncompressed 12- or
+/// 14-bit row that is not whole bytes now starts on a byte, as TIFF 6.0 says,
+/// which corrects a 14-bit plane whose width is one more than a multiple of 4
+/// in strips of 2 or 3 rows and accepts the planes the continuous reading
+/// refused; no held file is one.
 ///
 /// **The developed mix** (`SPEC-093`, `DEC-084` item 8,
 /// [`develop::DevelopOptions::mono_mix`]) is fixed by the pair
@@ -609,19 +614,25 @@ pub enum Error {
         strips: usize,
     },
 
-    /// The layer-0 invariant does not hold: `width × height × bits_per_sample`
-    /// (in bits) does not equal `StripByteCounts × 8`. `AGENTS.md` §12 bar 3 —
+    /// The layer-0 invariant does not hold: a strip's packed size, its rows ×
+    /// `ceil(width × bits_per_sample / 8)` bytes (each row starts on a byte,
+    /// TIFF 6.0 §3, `DEC-097`), in bits, does not equal `StripByteCounts × 8`;
+    /// or the strips do not cover the plane. `AGENTS.md` §12 bar 3 —
     /// this check is free and needs no oracle tooling, but it does **not** catch
     /// a per-sample byte-swap: `SPIKE-002`'s byte-swapped plane had the right
     /// total length and passed it. `DEC-008`'s `max <= WhiteLevel` assertion
     /// caught that one; `DEC-029` retired the assertion (a sample above
     /// `WhiteLevel` is legal), so the byte-swap guard now rests on the bit-exact
-    /// oracle (`SPEC-025`). Both sides are carried in **bits**, matching
-    /// [`ifd::Sensor::packed_bits`].
+    /// oracle (`SPEC-025`). Both sides are carried in **bits**. For whole-byte
+    /// rows the padded size is [`ifd::Sensor::packed_bits`]'s unpadded product.
     PackedSizeMismatch {
-        /// `width × height × bits_per_sample`, in bits.
+        /// The padded size, in bits: `rows × ceil(width × bits_per_sample / 8)
+        /// × 8` for one strip (its own rows), or for the whole plane when the
+        /// strips do not cover it. A tile's is its full `TileWidth ×
+        /// TileLength × bits_per_sample`.
         expected_bits: u64,
-        /// `StripByteCounts × 8`, in bits.
+        /// `StripByteCounts × 8`, in bits; for the plane, the padded size of
+        /// the rows the strips covered.
         strip_bits: u64,
     },
 
@@ -1534,8 +1545,8 @@ impl fmt::Display for Error {
             } => {
                 write!(
                     f,
-                    "width x height x bits_per_sample is {expected_bits} bits, but \
-                     StripByteCounts x 8 is {strip_bits} bits"
+                    "the packed size, each row padded to a byte, is {expected_bits} bits, \
+                     but StripByteCounts x 8 is {strip_bits} bits"
                 )
             }
             Error::StripBytesExceedFile { declared, file_len } => {

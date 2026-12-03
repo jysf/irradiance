@@ -256,7 +256,9 @@ fn layer0_arithmetic_is_enforced() {
     // x bits, independent of whether the file even holds that many bytes.
     let data = Fixture {
         order: Order::Little,
-        width: 5, // wrong: 5 x 2 x 14 = 140 bits, not 112
+        // wrong: 2 rows of 5 x 14 = 70 bits, each padded to 9 bytes (DEC-097),
+        // is 144 bits, not 112
+        width: 5,
         height: 2,
         bits: 14,
         strip_offset: 512,
@@ -269,16 +271,16 @@ fn layer0_arithmetic_is_enforced() {
     let sensor = container.sensor().expect("has a sensor plane");
     let mut dst = [0u16; 10];
     let err = unpack_into(&sensor, container.byte_order(), &data, &mut dst)
-        .expect_err("5 x 2 x 14 bits != 14 bytes x 8");
+        .expect_err("2 x ceil(5 x 14 / 8) x 8 bits != 14 bytes x 8");
     assert!(
         matches!(
             err,
             Error::PackedSizeMismatch {
-                expected_bits: 140,
+                expected_bits: 144,
                 strip_bits: 112,
             }
         ),
-        "expected PackedSizeMismatch{{140, 112}}, got {err:?}"
+        "expected PackedSizeMismatch{{144, 112}} (the padded size, DEC-097), got {err:?}"
     );
 
     // Tier B: the layer-0 invariant on the two DECODABLE real files —

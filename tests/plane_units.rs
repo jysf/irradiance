@@ -199,9 +199,16 @@ fn uncompressed(
 ) -> (Dng, Vec<u16>) {
     let plane = samples((width * height) as usize, bits, width ^ (height << 8));
     let band = rows_per_strip.unwrap_or(height) as usize * width as usize;
+    // Each row is packed on its own and padded to a byte (TIFF 6.0 §3,
+    // `DEC-097`); a strip is its rows concatenated.
     let strips: Vec<Vec<u8>> = plane
         .chunks(band.max(1))
-        .map(|c| pack(c, bits, order))
+        .map(|strip| {
+            strip
+                .chunks(width.max(1) as usize)
+                .flat_map(|row| pack(row, bits, order))
+                .collect()
+        })
         .collect();
     let dng = Dng::contiguous(
         order,
@@ -368,8 +375,9 @@ fn ac2_layouts() -> Vec<Fixture> {
                 ));
             }
         }
-        // 12-bit, width 5: 60 bits a row, NOT whole bytes — the whole-strip
-        // fallback, single strip and multi-strip (7 = 3+3+1).
+        // 12-bit, width 5: 60 bits a row, NOT whole bytes, each row padded to
+        // a byte (DEC-097), so these split into bands like any uncompressed
+        // strip; single strip and multi-strip (7 = 3+3+1).
         for rps in [None, Some(3u32)] {
             let (d, plane) = uncompressed(order, (5, 7), 12, rps);
             out.push(fixture(
@@ -622,8 +630,8 @@ fn unit_counts_and_coverage() {
         ("rps 4 / 3", &multi12, 3, 2 + 2 + 2 + 1),
         ("rps 4 / 7", &multi12, 7, 4),
         ("rps 4 / MAX", &multi12, u32::MAX, 4),
-        // Rows not whole bytes: one unit per strip whatever the band.
-        ("odd width / 1", &odd12, 1, 3),
+        // Rows not whole bytes start on a byte too (DEC-097): bands, 3+3+1.
+        ("odd width / 1", &odd12, 1, 7),
         ("odd width / MAX", &odd12, u32::MAX, 3),
         // A Compression-7 strip is one unit whatever the band.
         ("c7 rps 2 / 1", &c7, 1, 4),
@@ -639,9 +647,16 @@ fn unit_counts_and_coverage() {
         assert_eq!(us.len(), want, "{label}: unit count");
     }
 
-    // The odd-width fallback's units are exactly the strips.
+    // The odd-width plane splits into one-row bands at band 1, and its units
+    // are exactly the strips at band MAX.
     let (sensor, _) = sensor_of(&odd12);
     let us = collect_units("odd width", &sensor, &odd12, 1);
+    let rows: Vec<(u32, u32)> = us.iter().map(|u| (u.row_start, u.row_count)).collect();
+    assert_eq!(
+        rows,
+        [(0, 1), (1, 1), (2, 1), (3, 1), (4, 1), (5, 1), (6, 1)]
+    );
+    let us = collect_units("odd width", &sensor, &odd12, u32::MAX);
     let rows: Vec<(u32, u32)> = us.iter().map(|u| (u.row_start, u.row_count)).collect();
     assert_eq!(rows, [(0, 3), (3, 3), (6, 1)]);
 
@@ -994,7 +1009,6 @@ fn foreign_unit_is_a_typed_mismatch_before_any_write() {
     let tall = uncompressed(Order::Little, (8, 13), 16, None).0.build();
     let short = uncompressed(Order::Little, (8, 6), 16, None).0.build();
     let rps4 = uncompressed(Order::Little, (8, 13), 16, Some(4)).0.build();
-    let odd = uncompressed(Order::Little, (5, 13), 12, None).0.build();
     let tiles = tiled(
         Order::Little,
         8,
@@ -1013,9 +1027,9 @@ fn foreign_unit_is_a_typed_mismatch_before_any_write() {
     // A tile row is not a unit of a strip plane, and back.
     assert_foreign("tile row onto strips", &tiles, 1, &tall, true);
     assert_foreign("band onto tiles", &rps4, 1, &tiles, false);
-    // A whole-strip unit (rows not whole bytes) is not a band, and back.
-    assert_foreign("whole strip onto bands", &odd, 1, &short, false);
-    assert_foreign("band onto whole strips", &short, 1, &odd, false);
+    // No uncompressed whole-strip unit exists (DEC-097: every uncompressed
+    // strip splits into bands); the Compression-7 whole strip below covers
+    // the kind.
     // A Compression-7 whole strip is not a unit of a multi-strip plane.
     assert_foreign("c7 strip onto rps 4", &c7, 1, &rps4, false);
 
