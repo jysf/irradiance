@@ -277,6 +277,23 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: ./scripts/package-targets-check.sh
 
+  # PATCH-005 (STAGE-042 finding 5). The package-surface job above is a gate, so
+  # its red-proof runs beside it. Until PATCH-005 the check read the archive
+  # from a hard-coded target/package/, so with CARGO_TARGET_DIR pointed
+  # elsewhere it reported a missing archive or inspected a stale one; it now
+  # packages into a fresh temp target dir of its own. This job runs the check
+  # over temp copies with CARGO_TARGET_DIR outside them: a clean crate passes,
+  # a stale bad archive planted under target/package is ignored (no false red),
+  # and a package that cannot build fails despite a stale good archive planted
+  # there (no false green). Mirrors `just package-targets-check-red-proof`.
+  package-surface-red-proof:
+    name: rust / package surface red-proof — inspects the archive it built (must fail red)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: ./scripts/package-targets-check-red-proof.sh
+
   # SPEC-018. The `warp_opcode` fuzz target's own smoke run — AGENTS.md §12
   # bar 2: a fuzz target arrives with the parser IN THE SAME PR, and runs.
   # No prior fuzz target (`ifd`/`plane`/`develop`) has a CI job of its own

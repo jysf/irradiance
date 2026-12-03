@@ -517,6 +517,13 @@ cargo deny --manifest-path fuzz/Cargo.toml check licenses
 #              `cargo build --release --features irr`.
 ./scripts/package-targets-check.sh
 
+# package-targets-check-red-proof — the check packages into a temp target dir
+#              of its own and inspects that archive, never target/package/
+#              (PATCH-005): with CARGO_TARGET_DIR elsewhere, a clean crate
+#              passes, a planted stale archive is ignored, and an unbuildable
+#              package fails. Temp copies; working tree untouched.
+./scripts/package-targets-check-red-proof.sh
+
 # msrv       — compile the whole target set against EXACTLY the pinned 1.90.0.
 #              ⚠ The `~/.cargo/bin/` prefix is the THIRD instance of the
 #              `+toolchain` trap: a bare `cargo +1.90.0 check` fails with

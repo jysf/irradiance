@@ -188,6 +188,14 @@ deny-red-proof:
 package-targets-check:
     ./scripts/package-targets-check.sh
 
+# PATCH-005 (STAGE-042 finding 5): proves package-targets-check inspects the
+# archive it built. Runs the check over temp copies with CARGO_TARGET_DIR
+# outside them — a clean crate passes, a stale bad archive planted under
+# target/package is ignored, and an unbuildable package fails despite a stale
+# good archive planted there. Working tree untouched. See the script's header.
+package-targets-check-red-proof:
+    ./scripts/package-targets-check-red-proof.sh
+
 # Prove the LIBRARY's panic-free lint policy actually rejects violating code —
 # one violation per policy lint, injected into a temp-dir copy of src/lib.rs,
 # so src/lib.rs's own #![deny(...)] is what must reject them. The UNMUTATED

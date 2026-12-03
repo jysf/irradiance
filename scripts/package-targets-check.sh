@@ -24,7 +24,16 @@
 #      caught (`oracle-must-be-shown-red`).
 #
 # Steps 2-4 work in temp dirs; the working tree is only BUILT, never written to
-# (beyond cargo's own target/).
+# (beyond cargo's own target dir).
+#
+# Step 2 packages into a fresh temp dir of its own (`cargo package --target-dir`)
+# and inspects the archive there — never `$ROOT/target/package/` (PATCH-005).
+# Cargo writes the archive under whatever target dir it was given, so a
+# hard-coded `$ROOT/target` reported a missing archive whenever CARGO_TARGET_DIR
+# (or build.target-dir) pointed elsewhere, or inspected a stale archive of the
+# same name-version left there by an earlier run. One directory per invocation
+# means the archive inspected is the archive this run built.
+# scripts/package-targets-check-red-proof.sh proves it.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TMP="$(mktemp -d)"
@@ -79,11 +88,14 @@ exes="$(executables_of)"
 # --allow-dirty so a local run works mid-edit; CI's checkout is clean anyway.
 # --no-verify because step 2's own build below IS the verification, run on the
 # unpacked .crate with default features (what `cargo install` builds).
+# --target-dir: a fresh dir of this run's own, so the archive read below can
+# only be the one this command wrote (PATCH-005; see the header).
+PKG_TARGET="$TMP/package-target"
 set +e
-pkg_out="$(cargo package --quiet --allow-dirty --no-verify 2>&1)"; rc=$?
+pkg_out="$(cargo package --quiet --allow-dirty --no-verify --target-dir "$PKG_TARGET" 2>&1)"; rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "cargo package failed — the published manifest is not self-consistent (rc ${rc}): ${pkg_out}"
-CRATE="$ROOT/target/package/${NAME_VERSION}.crate"
+CRATE="$PKG_TARGET/package/${NAME_VERSION}.crate"
 [ -f "$CRATE" ] || fail "cargo package succeeded but ${CRATE} is missing"
 tar -xzf "$CRATE" -C "$TMP"
 [ -f "$TMP/${NAME_VERSION}/Cargo.toml" ] || fail "unpacked crate has no Cargo.toml"
