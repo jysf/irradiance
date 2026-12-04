@@ -107,9 +107,9 @@ cost:
       duration_minutes: 15
       recorded_at: 2026-12-03
       notes: "Ship in a side session started by the PROJ-006 orchestrator: the verify's N-1 closed by a sentence in DEC-098 on the SDK reading a malformed DNGVersion, N-2 by a hand-encoded DNG 1.0 B-LEGACY seed for the plane fuzz target (fuzz-seeds example, regenerated; nothing else moved), N-3 by B-T81 labelled 1.0 in the AC7 test and a new legacy restart-interval test with its T.81 control (hand-worked, cross-checked locally with dng_validate), the two-component case recorded as a follow-up; the design, build and verify transcripts re-summed whole, the reflection, follow-ups, the estimate signal, the STAGE-042 backlog, archive, brag. A FLOOR measured before the final commit over transcript 90f2faa6-ad17-4889-8cd6-f954c08874fc.jsonl (46 unique message.ids, all claude-opus-5-5, no subagents): input 93 + cache-creation 162,964 (all 1-hour) + cache-read 7,742,871 + output 32,735, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The PR and CI wait are not counted."
-  totals:
-    tokens_total: 60043121
-    estimated_usd: 41.43
+  totals:                        # corrected at the STAGE-042 close: the sum of the four sessions above, which the ship re-summed after writing 60043121 / 41.43 here
+    tokens_total: 67981784
+    estimated_usd: 47.75
     session_count: 4
 shipped_at: 2026-12-03
 ---
