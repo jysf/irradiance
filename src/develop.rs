@@ -3476,6 +3476,156 @@ mod tests {
         assert_eq!(cases, 5 * 4 * 2 * 8 * 4);
     }
 
+    /// SPEC-120 verify V-1 (`DEC-101` item 3): the in-place normalise leaves
+    /// each `ActiveArea` sample equal to [`normalize_active_area_into`]'s
+    /// compacted value and every other sample raw, with a level that depends
+    /// on the sample and both raw coordinates (so a row, column or coordinate
+    /// slip shows), on inset, one-column, one-row, one-pixel and borderless
+    /// areas. Run one `ActiveArea` row at a time in reverse order it leaves
+    /// the same plane (the row tiling the threaded develop will use), and on
+    /// an `ActiveArea` that runs past the plane (which `resolve_geometry`
+    /// refuses before the passes) it skips the rows outside without a panic.
+    #[test]
+    fn verify_in_place_normalise_equals_the_compacted_one_by_any_row_tiling() {
+        let level = |s: u16, x: u32, y: u32| {
+            s.wrapping_mul(3)
+                .wrapping_add(u16::try_from((x * 131 + y * 17) % 65_536).unwrap())
+        };
+        // (plane width, plane height, left, top, aw, ah)
+        let planes = [
+            (31u32, 22u32, 3u32, 2u32, 23u32, 17u32),
+            (9, 8, 4, 3, 1, 4),
+            (9, 8, 2, 5, 6, 1),
+            (5, 5, 2, 2, 1, 1),
+            (23, 17, 0, 0, 23, 17),
+            (6, 4, 0, 3, 6, 1),
+        ];
+        for (pw, ph, left, top, aw, ah) in planes {
+            let mut sensor = base_sensor();
+            sensor.width = pw;
+            sensor.height = ph;
+            let area = |top: u32, ah: u32| Geometry {
+                active_left: left,
+                active_top: top,
+                active_width: aw,
+                active_height: ah,
+                crop_origin_x: 0,
+                crop_origin_y: 0,
+                crop_width: aw,
+                crop_height: ah,
+                orientation: 1,
+            };
+            let src: Vec<u16> = (0..pw * ph)
+                .map(|i| u16::try_from((i * 7919 + 11) % 60_000).unwrap())
+                .collect();
+            let mut want = vec![0u16; (aw * ah) as usize];
+            normalize_active_area_into(&sensor, &area(top, ah), level, &src, &mut want);
+            let mut whole = src.clone();
+            normalize_active_area_in_place(&sensor, &area(top, ah), level, &mut whole);
+            for y in 0..ph {
+                for x in 0..pw {
+                    let inside = (left..left + aw).contains(&x) && (top..top + ah).contains(&y);
+                    let expected = if inside {
+                        want[((y - top) * aw + x - left) as usize]
+                    } else {
+                        src[(y * pw + x) as usize]
+                    };
+                    assert_eq!(
+                        whole[(y * pw + x) as usize],
+                        expected,
+                        "{pw}x{ph} area ({left}, {top}) {aw}x{ah} at ({x}, {y})"
+                    );
+                }
+            }
+            let mut banded = src.clone();
+            for y in (0..ah).rev() {
+                normalize_active_area_in_place(&sensor, &area(top + y, 1), level, &mut banded);
+            }
+            assert_eq!(banded, whole, "{pw}x{ph} area ({left}, {top}): row tiling");
+        }
+
+        // Past the plane: the last two rows and a hostile origin are skipped.
+        let mut sensor = base_sensor();
+        sensor.width = 5;
+        sensor.height = 4;
+        let src: Vec<u16> = (0..20).map(|i| 1000 + i).collect();
+        for (top, ah) in [(2u32, 4u32), (u32::MAX, 3)] {
+            let geometry = Geometry {
+                active_left: 1,
+                active_top: top,
+                active_width: 4,
+                active_height: ah,
+                crop_origin_x: 0,
+                crop_origin_y: 0,
+                crop_width: 4,
+                crop_height: ah,
+                orientation: 1,
+            };
+            let mut plane = src.clone();
+            normalize_active_area_in_place(&sensor, &geometry, level, &mut plane);
+            for (i, (&got, &raw)) in plane.iter().zip(&src).enumerate() {
+                let (x, y) = (i as u32 % 5, i as u32 / 5);
+                let inside = x >= 1 && top != u32::MAX && y >= top;
+                let expected = if inside { level(raw, x, y) } else { raw };
+                assert_eq!(got, expected, "top {top} at ({x}, {y})");
+            }
+        }
+    }
+
+    /// SPEC-120 verify V-2 (`DEC-101` item 2): the framed warp never panics
+    /// on a view shorter than its geometry and stride imply, or on a stride
+    /// whose row offsets overflow (`run_passes` passes neither: the geometry
+    /// checks keep the view whole, and its fallback is `&[]`). Each read
+    /// falls back to 0 and every `dst` sample is still written, under a
+    /// radial warp and the identity, both strided arms.
+    #[test]
+    fn verify_framed_warp_on_a_short_view_or_a_hostile_stride_writes_without_a_panic() {
+        const SENTINEL: u16 = 0xBEEF;
+        let geometry = Geometry {
+            active_left: 2,
+            active_top: 1,
+            active_width: 4,
+            active_height: 3,
+            crop_origin_x: 1,
+            crop_origin_y: 1,
+            crop_width: 3,
+            crop_height: 2,
+            orientation: 6,
+        };
+        let out = oriented_dimensions(6, 3, 2);
+        let warp = |kr: [f64; 4]| crate::opcode::WarpRect {
+            kr,
+            kt: [0.0, 0.0],
+            cx: 0.5,
+            cy: 0.5,
+            planes: 1,
+        };
+        let full = [900u16; 12];
+        for warp in [warp([0.97, 0.21, 0.08, 0.03]), warp([1.0, 0.0, 0.0, 0.0])] {
+            for (view, stride) in [
+                (&full[..0], 4usize),
+                (&full[..1], 4),
+                (&full[..7], 4),
+                (&full[..], usize::MAX),
+                (&full[..], usize::MAX / 2 + 1),
+                (&full[..], 0),
+            ] {
+                let mut dst = vec![SENTINEL; (out.0 * out.1) as usize];
+                warp_framed_into(&warp, &geometry, out.0, out.1, view, stride, &mut dst).unwrap();
+                assert!(
+                    dst.iter().all(|&v| v != SENTINEL),
+                    "{warp:?} view {} stride {stride}: every slot written",
+                    view.len()
+                );
+                assert!(
+                    dst.iter().all(|&v| v <= 900),
+                    "{warp:?} view {} stride {stride}: only view samples or 0",
+                    view.len()
+                );
+            }
+        }
+    }
+
     /// SPEC-112 AC3: the framed warp keeps `apply_warp_into`'s refusals and
     /// their order, before any write to `dst`.
     #[test]

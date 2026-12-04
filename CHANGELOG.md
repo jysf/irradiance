@@ -96,8 +96,9 @@ the patch lane files fixes here (`[Unreleased] → Fixed`), and a release spec
   without `mono_mix` evaluate the warp straight into the output frame, with no
   separate framing pass, and with `FixBadPixelsConstant` normalise the fixed
   plane copy in place. The output is unchanged, byte for byte. `scratch_len`
-  changes for these entries, which were released in 0.2.7: with
-  `FixBadPixelsConstant` and a warp it is `P` (the raw plane) instead of
+  changes for these entries from the lengths released since 0.2.2, where it
+  arrived, up to 0.2.7: with `FixBadPixelsConstant` and a warp it is `P` (the
+  raw plane) instead of
   `P + A` (Leica Q2 Monochrom: 94,707,712 samples become 47,443,968; Q3:
   120,992,768 become 60,496,384), and with a warp alone it is `A` instead of
   `2A` (Pixel 7 Pro: 22,701,936 become 11,350,968). `develop_with_scratch_into`
