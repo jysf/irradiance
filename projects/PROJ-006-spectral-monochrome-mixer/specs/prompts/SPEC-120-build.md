@@ -12,8 +12,8 @@ Read, in order:
    The probe table, the prototype's numbers, the acceptance criteria, the failing tests,
    the rule-clause map, the mutants and the moved assertions are the contract.
 3. `decisions/DEC-101-the-mono-develop-warps-straight-into-its-frame-from-a-plane-normalised-in-place-and-its-scratch-stays-exact.md`
-   (check item 4's status: the maintainer confirms the scratch contract on the design PR;
-   build what the merged design says), then `DEC-095` items 1 and 2, `DEC-060`, `DEC-061`
+   (item 4, the exact-length scratch contract, was confirmed by the maintainer on
+   2026-12-04), then `DEC-095` items 1 and 2, `DEC-060`, `DEC-061`
    §4, `DEC-069` §1, `DEC-043` and `DEC-091`.
 4. The STAGE-041 file's Design Notes and `## Baseline`, and the signal
    `single-perf-sweep-cannot-judge-a-thin-time-ceiling` in `guidance/signals.yaml`.

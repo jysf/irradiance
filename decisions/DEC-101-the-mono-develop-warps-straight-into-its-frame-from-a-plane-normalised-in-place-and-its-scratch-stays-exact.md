@@ -21,7 +21,7 @@ repo:
 created_at: 2026-12-04
 supersedes: null
 superseded_by: null
-status: proposed                   # proposed by SPEC-120's design (2026-12-04). Item 4 (the scratch contract) waits on the maintainer's confirmation before the build; the rest is accepted at the SPEC-120 ship
+status: proposed                   # proposed by SPEC-120's design (2026-12-04). Item 4 (the exact-length scratch contract) confirmed by the maintainer on 2026-12-04 ("Keep exact length"); the whole record is accepted at the SPEC-120 ship
 deciders: [claude, jysf]
 
 affected_scope:
@@ -75,8 +75,9 @@ operation, operand or order on any output value changes, so every byte is unchan
    top-left. Each sample is read and then written at one index, so the result does not
    depend on the order the rows are walked. The normalised `ActiveArea` buffer goes, and with
    it the dead-plane-copy reuse `DEC-060` §3 recorded.
-4. **`scratch_len` shrinks, and the exact-length rule stays** (the maintainer confirms
-   before the build). For the mono develop, with `P` the raw plane and `A` the
+4. **`scratch_len` shrinks, and the exact-length rule stays** (confirmed by the maintainer
+   on 2026-12-04, "Keep exact length"). For the mono develop, with `P` the raw plane and
+   `A` the
    `ActiveArea`:
 
    | fix | warp | layout | `scratch_len` (was) |
@@ -166,11 +167,9 @@ buffer on the Leicas, so it is part of this decision rather than a follow-up.
   - For it: the only failure exact length adds is a caller who ignored the documented
     advice, and 0.x semver allows the behaviour change in 0.3.0 either way.
 
-  **Recommended: keep the exact length.** If the maintainer prefers "at least", the change
-  is small (`scratch.len() < needed` refused, `&mut scratch[..needed]` passed on), it
-  applies to the mix's scratch too (one rule for one parameter), `DEC-060` §1 is amended,
-  and SPEC-120's `a_scratch_of_the_released_length_is_refused_with_the_new_one` becomes a
-  test that the released lengths develop.
+  **Recommended, and confirmed by the maintainer on 2026-12-04 ("Keep exact length"):
+  keep the exact length.** Had "at least" been chosen, the change would have been small (`scratch.len() < needed` refused, `&mut scratch[..needed]` passed on),
+  applied to the mix's scratch too (one rule for one parameter), with `DEC-060` §1 amended.
 
 ## Consequences
 
@@ -194,8 +193,8 @@ buffer on the Leicas, so it is part of this decision rather than a follow-up.
 Recorded at the SPEC-120 ship, as amendment lines in the earlier records:
 
 - `DEC-060` §3: the layout table becomes rule 4's (`A` with a warp alone, `P` with the fix
-  and a warp); the dead-plane-copy reuse goes. §1 (exact length) is reaffirmed, or amended
-  if the maintainer chooses "at least". §4's "peak develop memory `P + A`" becomes `P`.
+  and a warp); the dead-plane-copy reuse goes. §1 (exact length) is reaffirmed (the maintainer
+  confirmed it on 2026-12-04). §4's "peak develop memory `P + A`" becomes `P`.
 - `DEC-095` item 2: "the mono develop keeps its passes" no longer holds; the mono develop
   runs the same framed warp. Its "What does not change" line about the mono develop's
   `scratch_len` is superseded by rule 4.

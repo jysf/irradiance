@@ -194,7 +194,7 @@ fix and `A` with a warp alone, still checked exactly.
 
 - **Files to read:**
   - `decisions/DEC-101-the-mono-develop-warps-straight-into-its-frame-from-a-plane-normalised-in-place-and-its-scratch-stays-exact.md`
-    (proposed by this design): the four rules and the scratch-contract recommendation.
+    (proposed by this design): the four rules and the exact-length scratch contract, confirmed by the maintainer on 2026-12-04 ("Keep exact length").
   - `DEC-095` items 1 and 2 (the hoisted `RadialMap`, the mix's framed warp this reuses),
     `DEC-060` §1 to §4 (exact scratch, no allocation, the layout this amends), `DEC-043`
     (the crop scatter's affine map), `DEC-061` §4 and `DEC-069` §1 (black and `GainMap` on
@@ -267,8 +267,7 @@ fix and `A` with a warp alone, still checked exactly.
   120,992,768 become 60,496,384), with a warp alone `A` instead of `2A` (Pixel 7 Pro
   22,701,936 become 11,350,968). `develop_with_scratch_into` still checks the length
   exactly, so a caller that stored an old length gets `DevelopScratchWrongLength` with the
-  new one; ask `scratch_len` on every call. (If the maintainer picks "at least" for
-  `DEC-101` item 4, the last sentence says a longer scratch is accepted.)
+  new one; ask `scratch_len` on every call.
 - **No new public items, flags, options, errors or dependencies. No `unsafe`. No output
   change.** `scratch_len`'s value changes for the warped mono develop (AC2); its signature
   does not. `apply_warp_into` is unchanged and stays public.
@@ -306,15 +305,13 @@ handback with its cause, never fixed by widening the bound.
       `apply_warp_into` on the compacted `ActiveArea` then `crop_and_orient_from_active_into`
       (the existing `warp_then_gather` oracle), every `dst` sample written, no border value
       read. The three existing framed-warp unit tests pass with the stride argument `aw`.
-- [ ] **AC4, the contract (tier A, CI).** With the exact-length rule (`DEC-101` item 4 as
-      recommended): `a_scratch_of_the_released_length_is_refused_with_the_new_one`: `2A`
+- [ ] **AC4, the contract (tier A, CI).** With the exact-length rule (`DEC-101` item 4,
+      confirmed by the maintainer on 2026-12-04): `a_scratch_of_the_released_length_is_refused_with_the_new_one`: `2A`
       (a warp alone) and `P + A` (the fix and a warp) are refused with
       `DevelopScratchWrongLength { expected: the new length, actual: the old }`, nothing
       written to `dst` or the scratch, and a re-asked length develops to
       `develop_with_into`'s bytes. `wrong_length_scratch_is_refused_before_any_write`
-      passes with `n = P`. If the maintainer picks "at least" before the build, this AC is
-      replaced by its mirror (the released lengths develop to the same bytes; a length below
-      `scratch_len` is refused) and the spec is amended before the build starts.
+      passes with `n = P`.
 - [ ] **AC5, every pin (tier A in CI, tier B locally).** Every existing test passes
       unchanged except the moved assertions listed below; among them the mono develop's
       pins (`tests/warp.rs`, `tests/warp_alpha.rs`, `tests/develop_scratch.rs`'s `PINNED`

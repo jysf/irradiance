@@ -7,5 +7,5 @@ Cycle prompts live in `prompts/SPEC-120-<cycle>.md`.
 
 ## Instructions
 
-- [x] **design** — completed 2026-12-04 (design PR pending merge); `DEC-101` item 4 (keep the exact-length scratch, recommended) waits on the maintainer's confirmation on the design PR
+- [x] **design** — completed 2026-12-04 (design PR pending merge); `DEC-101` item 4 (keep the exact-length scratch) confirmed by the maintainer on 2026-12-04
 - [ ] **build** — `prompts/SPEC-120-build.md`, HANDOFF-242

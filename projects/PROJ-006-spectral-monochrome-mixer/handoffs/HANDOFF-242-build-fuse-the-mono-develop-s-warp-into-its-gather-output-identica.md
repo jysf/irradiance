@@ -72,9 +72,9 @@ stride), and with `FixBadPixelsConstant` normalises the fixed plane copy in plac
 from it at stride `W` (`DEC-101`). No second `ActiveArea` buffer, no gather; every output
 byte unchanged; `scratch_len` `P` with the fix and `A` with a warp alone, still exact.
 
-**Before you start:** the PR body of the design asks the maintainer to confirm `DEC-101`
-item 4 (keep the exact-length scratch, recommended, or accept "at least `scratch_len`").
-Build what the merged design says. If the merged spec still says exact, AC4 is as written.
+**The scratch contract is settled:** the maintainer confirmed `DEC-101` item 4 on
+2026-12-04 ("Keep exact length"). `develop_with_scratch_into` keeps checking the scratch
+length exactly, and AC4 is as written.
 
 ## Context the Receiving Agent Needs
 
@@ -99,7 +99,7 @@ Build what the merged design says. If the merged spec still says exact, AC4 is a
 ### Decisions that apply
 
 - `DEC-101` (proposed by this design): the four rules, the new `scratch_len`, the
-  contract recommendation. Accepted at ship, with amendment lines in `DEC-060` §3 and §4
+  exact-length contract (item 4, confirmed by the maintainer on 2026-12-04). Accepted at ship, with amendment lines in `DEC-060` §3 and §4
   and `DEC-095` item 2.
 - `DEC-095` items 1 and 2: the hoisted `RadialMap` and the framed warp this reuses.
 - `DEC-060`: exact scratch (§1), no allocation in the scratch form (§2), the layout this
