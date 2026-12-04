@@ -517,7 +517,9 @@ pub(crate) struct RadialMap {
     kr: [f64; 4],
     width: u32,
     height: u32,
-    /// `width` as a row stride.
+    /// The source's row stride: `width` from [`RadialMap::new`], or a wider
+    /// plane's width from [`RadialMap::with_stride`] (`SPEC-120`, `DEC-101`
+    /// item 2).
     stride: usize,
 }
 
@@ -553,6 +555,16 @@ impl RadialMap {
         }
     }
 
+    /// The same map reading its source at row stride `stride` (`SPEC-120`,
+    /// `DEC-101` item 2): row `y` of the `width × height` plane starts at
+    /// `src[y·stride ..]`, so [`RadialMap::sample`] can read a window of a
+    /// wider plane in place. The taps are still clamped into
+    /// `width × height`, so no sample outside the window is read. The
+    /// geometry, and so every value, is unchanged.
+    pub(crate) fn with_stride(self, stride: usize) -> RadialMap {
+        RadialMap { stride, ..self }
+    }
+
     /// Row `y`'s geometry: `fy − cy` and `dy·dy` with `dy = (fy − cy)/m`.
     /// With `m = 0` the row is never read but `fy`.
     #[inline(always)]
@@ -585,10 +597,11 @@ impl RadialMap {
         (self.cx + f * fxc, self.cy + f * row.fyc)
     }
 
-    /// [`bilinear_sample`] of `src` (the `width × height` plane, row-major) at
-    /// [`RadialMap::source`]: [`bilinear_taps`], the four reads by row offset
-    /// (each tap is clamped into the plane, so with `src` of `width·height`
-    /// samples the `0` fallback never fires), then [`bilinear_blend`].
+    /// [`bilinear_sample`] of `src` (the `width × height` plane, row-major at
+    /// the map's stride) at [`RadialMap::source`]: [`bilinear_taps`], the
+    /// four reads by row offset (each tap is clamped into the plane, so with
+    /// `src` of at least `(height − 1)·stride + width` samples the `0`
+    /// fallback never fires), then [`bilinear_blend`].
     #[inline(always)]
     pub(crate) fn sample(&self, src: &[u16], row: RadialRow, x: u32) -> u16 {
         let (sx, sy) = self.source(row, x);

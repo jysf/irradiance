@@ -90,6 +90,19 @@ the patch lane files fixes here (`[Unreleased] → Fixed`), and a release spec
 
 ### Changed
 
+- **The mono develop with a lens warp no longer holds a second full-frame
+  buffer, and its `scratch_len` shrinks** (SPEC-120, STAGE-041, PROJ-006,
+  DEC-101). `develop_into`, `develop_with_into` and `develop_with_scratch_into`
+  without `mono_mix` evaluate the warp straight into the output frame, with no
+  separate framing pass, and with `FixBadPixelsConstant` normalise the fixed
+  plane copy in place. The output is unchanged, byte for byte. `scratch_len`
+  changes for these entries, which were released in 0.2.7: with
+  `FixBadPixelsConstant` and a warp it is `P` (the raw plane) instead of
+  `P + A` (Leica Q2 Monochrom: 94,707,712 samples become 47,443,968; Q3:
+  120,992,768 become 60,496,384), and with a warp alone it is `A` instead of
+  `2A` (Pixel 7 Pro: 22,701,936 become 11,350,968). `develop_with_scratch_into`
+  still checks the length exactly, so a caller that stored an old length gets
+  `DevelopScratchWrongLength` with the new one; ask `scratch_len` on every call.
 - **A reshaped lossless-JPEG tile is refused as unsupported** (SPEC-119, STAGE-042,
   PROJ-006, DEC-100). A `Compression 7` tile whose frame holds the tile's sample
   count in another shape, valid DNG that irradiance does not decode, is refused with
