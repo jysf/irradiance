@@ -1912,8 +1912,10 @@ pub(crate) fn decode_into(data: &[u8], out: &mut [u16]) -> Result<Frame, Error> 
 /// the stream's bytes after the window's last row are never read.
 ///
 /// The caller binds the frame's shape to the tile first
-/// (`plane::check_strip_shape`, `DEC-047`); this checks only that the window
-/// fits the frame and `out`.
+/// (`plane::check_tile_shape`, `DEC-047` as kept for tiles by `DEC-100` item
+/// 3: the window writes frame line `r` to tile row `r`, so a reshaped tile
+/// frame is refused); this checks only that the window fits the frame and
+/// `out`.
 ///
 /// # Errors
 ///
@@ -1936,8 +1938,8 @@ pub(crate) fn decode_window_into(
 /// `data` (`SPEC-074`). `frame`, `tables` and `entropy_at` are that call's
 /// result, unchanged.
 ///
-/// `plane` parses each Compression-7 strip's header once, binds its shape
-/// (`DEC-047`), then decodes through here, so a strip parses its header once,
+/// `plane` parses each Compression-7 strip's header once, binds its sample
+/// count (`DEC-100`, amending `DEC-047`), then decodes through here, so a strip parses its header once,
 /// not twice. Errors are identical to [`decode_into`]'s by construction: the
 /// one parse is the same function on the same bytes and runs first, the shape
 /// check runs second as before, and the scan starts at the same offset.

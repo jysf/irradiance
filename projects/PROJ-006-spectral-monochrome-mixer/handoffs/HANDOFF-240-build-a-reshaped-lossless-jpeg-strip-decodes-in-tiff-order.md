@@ -18,7 +18,7 @@ handoff:
   from_role: architect
   to_role: implementer             # implementer | verifier
   created_at: 2026-12-03
-  status: pending                  # pending | accepted | completed | rejected
+  status: completed                # pending | accepted | completed | rejected
 
 task:
   spec_id: SPEC-119
@@ -46,18 +46,18 @@ repo:
 # write why in `notes` — then set `cost.metering_source: none` in
 # .repo-context.yaml so the gate stops asking. Do not invent a number.
 handback:
-  status: null                     # completed | blocked | rejected
-  agent: null                      # the model that ACTUALLY ran (message.model) —
+  status: completed                # completed | blocked | rejected
+  agent: claude-opus-5-5           # the model that ACTUALLY ran (message.model) —
                                    #   to_agent above is a prediction from tier_map
   verdict: null                    # verify handoffs: approved | punch-list | rejected
-  basis: null                      # transcript | agent-result | slash-cost | api-usage | estimate
-  tokens_total: null               # REAL combined count — what cost-audit reads
-  estimated_usd: null              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
-  duration_minutes: null
-  branch: null
-  pr: null
-  completed_at: null               # YYYY-MM-DD
-  notes: null                      # if unusual; double-quote it — an unquoted " #" starts a YAML comment
+  basis: transcript                # transcript | agent-result | slash-cost | api-usage | estimate
+  tokens_total: 21293744           # REAL combined count — what cost-audit reads
+  estimated_usd: 14.56             # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
+  duration_minutes: 75
+  branch: fix/spec-119-reshaped-ljpeg-strips
+  pr: 451
+  completed_at: 2026-12-03         # YYYY-MM-DD
+  notes: "A FLOOR measured just before the handback commit over transcript 61eefdc8-919a-4fea-9545-4eb64e5ccd30.jsonl (93 unique message.ids, all claude-opus-5-5, no subagents): input 193 + cache-creation 235,746 (all 1-hour) + cache-read 20,989,412 + output 68,393, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The handback commit, the push and the CI wait come after; the ship re-sums the whole transcript."  # if unusual; double-quote it — an unquoted " #" starts a YAML comment
   synced_at: null                  # stamped by `just handback-sync` — do not edit
 ---
 
@@ -218,43 +218,61 @@ If you cannot complete the task:
 
 ## Handback
 
-*Filled in by the receiving agent. The orchestrator does not reconstruct any of
-this — it transcribes it. The reflection questions are part of completion.*
-
 ### Execution notes
 
-- **Branch / PR:** [link]
-- **Completed at:** YYYY-MM-DD
-- **All acceptance criteria met?** yes/no (if no, explain)
-- **For `verify`:** the verdict — ✅ APPROVED (at commit SHA) / ⚠ PUNCH LIST / ❌ REJECTED
+- **Branch / PR:** `fix/spec-119-reshaped-ljpeg-strips`, https://github.com/jysf/irradiance/pull/451, cut from `origin/main` 4012a91.
+- **Completed at:** 2026-12-03 (the system date; the spec records the maintainer's answers as 2026-12-04).
+- **All acceptance criteria met?** Yes, AC1 to AC9.
+  - **Red on `main`.** Pure `main` does not compile the new test file (`LjpegReshapedTileUnsupported` is missing): that is the recorded red for `reshaped_tile_display_says_unsupported` and AC5. With only the variant declared (no S1 to S3), the failures match the spec's notes:
+    - R1 to R6 fail with `LjpegPlaneShapeMismatch` (R1 6x4 vs 12x2; R6 at strip 0, 12x1 vs 6x2), through both routes.
+    - T2 gives `LjpegPlaneShapeMismatch`.
+    - `shape_mismatch_display_names_both_shapes` fails on "strip or tile".
+    - `tile_guard_red_proof`'s honest control fails.
+    - Moved items 1, 2, 4 and 5 fail. Item 6 fails on the new count.
+    - The controls (`a_sample_count_mismatch_is_still_refused`, `matching_frames_are_unchanged`) pass.
+    - Evidence: `spec-119-build-red-on-main.txt` in the notes folder.
+  - **Green after.**
+  - **The seven moves, as listed.** Item 6 also moves the `Unsupported` bucket count from 29 to 30, which the new row implies.
+  - **Mutants.** M1 to M6 are all red in scratch copies, with the unmutated control green first (`spec-119-build-mutants.py.txt`, `spec-119-build-mutants-output.txt`):
+    - M1: the four R tests and moved items 1 and 2;
+    - M2: the R tests and the matching controls;
+    - M3: the R tests and the tile tests;
+    - M4: `a_short_final_strip_may_be_reshaped` only;
+    - M5 and M6: `a_reshaped_tile_is_refused_as_unsupported`, `tile_guard_red_proof` and `tile_frame_shape_is_bound_to_the_tile`.
+    - None is equivalent.
+  - **AC9.** The mutant probe output is exactly `1000 + 200 × r + c`: frame line r lands on plane row r.
+  - **Gates.**
+    - `IRRADIANCE_CORPUS_DIR=~/PSeven/experiments/crustimg_redo_plus/images just test`: 1,191 passed, 0 failed, 1 ignored. The corpus is 17/17, with no tier-B skip. Every pinned SOF-3 checksum passed unchanged (`corpus_comp7_files_still_bit_exact`, the Pixel tile checksums and every `plane_md5_matches_the_pinned_raw_checksum`). The optional SDK cross-checks skipped because their environment variables are unset.
+    - `fmt-check`, `lint-ci`, `doc-check`, `lint-no-allow`, `wasm-check`, `validate`, `cost-audit` and `decisions-audit` are clean.
+    - `just fuzz-ljpeg 600`: 13.9M runs, no crash; the 16 hand frames were added to the untracked ljpeg corpus.
+    - `just fuzz-plane 600`: 15.2M runs, no crash.
+  - `DEVELOP_VERSION` stays `"9"`.
 
 ### Cost self-report
 
-Mirror what you put in the `handback:` front-matter, and say where the number
-came from. **This is the number that lands in the spec** — the orchestrator
-transcribes it via `just handback-sync`, it does not estimate it.
-
-- **Tokens (total):** <real number, or null + why>
-- **Estimated USD:** <number, or null>
-- **Duration (minutes):** <estimate>
-- **Source of the number:** `/cost` | API `usage` | harness report | none available
+- **Tokens (total):** 21,293,744 (a floor; see `handback.notes`).
+- **Estimated USD:** 14.56
+- **Duration (minutes):** about 75
+- **Source of the number:** the session transcript, `61eefdc8-919a-4fea-9545-4eb64e5ccd30.jsonl`, deduplicated by `message.id`.
 
 ### Drift and new artifacts
 
-- **New decisions emitted:**
-  - `DEC-NNN` — <title> (if any)
+- **New decisions emitted:** none. `DEC-100` is accepted (deciders now include jysf), and `decisions/INDEX.md` is regenerated.
 - **Deviations from spec:**
-  - [list]
-- **Follow-up work identified:**
-  - [any new specs that should be added to the stage's backlog]
+  - The tests wrap the frames with the SPEC-057 test writer (`tests/support/dng_writer.rs`, a strips-and-tiles builder), not `tiff.rs`'s single-strip builder, because R6 has three strips and the T cases are tiles.
+  - The staged-copy red-proof's E1 is built with `lj92_strip_components`, like the rest of `tests/ljpeg_shape_binding.rs`. The hand-encoded E1 bytes (identical to T2's) are exercised in `tests/ljpeg_reshaped_frames.rs`.
+  - S3 is a small `check_tile_shape` wrapper around `check_strip_shape`, so the fuzz hook and the tile arm share it. `check_strip_shape`'s condition, the red-proof needle, is unchanged.
+  - Two now-false doc comments were fixed beyond the D lines: `decode_parsed_into`'s doc in `src/ljpeg.rs`, and `LjpegPlaneShapeMismatch`'s field docs.
+  - The verify handoff is not written here: the SPEC-118 build did not write one either.
+- **Follow-up work identified:** none new. FU-1 (reshaped tile support) stays deferred.
 
 ### Reflection (3 questions, short answers)
 
 1. **What was unclear in the spec or handoff that slowed you down?**
-   — <answer>
+   — Little. "Wrap them with `tests/support/tiff.rs`'s strip and tile builders" named a builder that has no multi-strip or tile form. `dng_writer.rs` was the right tool.
 
 2. **Was there a constraint or decision that should have been listed but wasn't?**
-   — <answer>
+   — No. The `error_kind` per-bucket count could have been named in moved item 6.
 
 3. **If you did this task again, what would you do differently?**
-   — <answer>
+   — Run the red with only the new variant declared from the start. It is the only way to show per-test runtime reds when a test names a new `Error` variant.
