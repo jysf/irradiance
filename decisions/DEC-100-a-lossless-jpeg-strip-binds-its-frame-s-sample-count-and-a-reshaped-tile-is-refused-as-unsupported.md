@@ -67,9 +67,9 @@ tile.
    irradiance does not decode. It is refused with a new
    `Error::LjpegReshapedTileUnsupported` (`ErrorKind::Unsupported`), the 85th
    variant, instead of `LjpegPlaneShapeMismatch` (`Corrupt`). A tile frame whose count
-   differs stays `LjpegPlaneShapeMismatch`. *(Q3 of SPEC-119 asks the maintainer to
-   choose between this variant and keeping `LjpegPlaneShapeMismatch` with a clearer
-   message.)*
+   differs stays `LjpegPlaneShapeMismatch`. *(SPEC-119 Q3, answered 2026-12-04: the
+   new variant. Q2: reshaped tiles stay refused; their support is SPEC-119's follow-up
+   FU-1.)*
 4. **The message names strip or tile.** `LjpegPlaneShapeMismatch`'s `Display` stops
    saying "strip" when the unit is a tile: it says "strip or tile", or the build
    threads the unit kind into the text without changing the variant's fields.
@@ -170,7 +170,7 @@ Typ 246, M10, M11, Q3, SL3 and the Pentax K-3 III Monochrome DNG (one strip each
     check and refused by the tile check; a different count is refused by both".
   - `DEC-047`'s strip tests and red-proof, which pinned the refusal, move. SPEC-119
     lists them.
-  - `Error` grows to 85 variants, `Unsupported` to 30 (if Q3 takes the new variant).
+  - `Error` grows to 85 variants, `Unsupported` to 30.
 - **Neutral:**
   - No held file changes: all nine SOF-3 planes match their strips and tiles.
     `DEVELOP_VERSION` does not move (it stays 9, SPEC-115's bump for this stage). Only

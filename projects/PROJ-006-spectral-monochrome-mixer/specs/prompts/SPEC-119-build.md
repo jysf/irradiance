@@ -5,17 +5,16 @@ is on `main` once the design PR is merged. Fetch, then cut your branch
 `fix/spec-119-reshaped-ljpeg-strips` from `origin/main`. Use `/usr/bin/git` and `gh`,
 never `rtk git`, which has served stale branch state in this repo.
 
-Before you start, check that the maintainer has answered the spec's open questions (Q1
-to Q5). The spec's "Open questions" section and its timeline record the answers. If an
-answer differs from the design's recommendation, follow the answer and say so in the
-handback. Stop and ask the orchestrator for a revised design in two cases:
-- Q1 is answered "refuse everywhere": the ACs, tests and mutants assume support.
-- Q2 is answered "support tiles too": that needs its own design.
+The maintainer answered the spec's open questions on 2026-12-04, all as the design
+recommends (the spec's "Open questions" section and its timeline record them):
+- Q1: support reshaped strips;
+- Q2: keep reshaped tiles refused; tile support is follow-up FU-1, not this build;
+- Q3: add `Error::LjpegReshapedTileUnsupported` (`Unsupported`);
+- Q4: reword `LjpegPlaneShapeMismatch`'s `Display` to name a strip or tile;
+- Q5: no downloads.
 
-If Q3 is answered "keep `LjpegPlaneShapeMismatch`", drop the new variant: AC5 expects
-`LjpegPlaneShapeMismatch` with the same four fields (still `Corrupt`), AC8 and the
-`DEC-051` row fall away, AC7's tile half expects `LjpegPlaneShapeMismatch`, and mutant
-M6 is equivalent. Say so in the handback. Q4 and Q5 do not block the build.
+Build exactly that. Set `DEC-100` to `accepted` at build, citing these answers. If
+anything in the spec contradicts them, stop and ask the orchestrator.
 
 Read, in order:
 1. `projects/PROJ-006-spectral-monochrome-mixer/handoffs/HANDOFF-240-build-a-reshaped-lossless-jpeg-strip-decodes-in-tiff-order.md`.

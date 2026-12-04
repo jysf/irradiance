@@ -292,6 +292,16 @@ here and in the timeline.
   which needs your OK and a named source. The design does not need it: it only accepts
   what the standard and Adobe's reader already accept.
 
+**Answered at design (2026-12-04):** the maintainer answered all five as the design
+recommends ("yes to all five, I would consider the tiles support as a follow-up for
+q2"). (Q1) Reshaped strips are supported: a strip binds its frame's sample count.
+(Q2) Reshaped tiles stay refused in this spec; tile support is follow-up `FU-1` below and
+the signal `reshaped-ljpeg-tile-support` in `guidance/signals.yaml`, to be picked up
+after STAGE-042. SPEC-119's scope does not widen. (Q3) The reshaped tile is refused with
+the new `Error::LjpegReshapedTileUnsupported` (`Unsupported`, the 85th variant).
+(Q4) `LjpegPlaneShapeMismatch`'s `Display` is reworded to name a strip or tile. (Q5) No
+downloads.
+
 ## Goal
 
 A `Compression = 7` strip whose SOF-3 frame has the strip's sample count but a
@@ -327,7 +337,7 @@ refused. A reshaped tile is refused as unsupported, with a message that says so.
     docs and `Display` (Q4); the fuzz hook's invariant and docs (D2).
   - `src/ljpeg.rs`: the `decode_parsed_window_into` doc line naming the binding (D3).
   - `decisions/DEC-047-…md`: an amended-by-`DEC-100` line under rule 1.
-  - `decisions/DEC-051-…md`: the new variant's row (if Q3 takes it).
+  - `decisions/DEC-051-…md`: the new variant's row (Q3).
   - `decisions/DEC-100-…md`: `status: accepted` on the answers, `deciders` adding
     jysf; then `just decisions-index`.
   - `docs/provenance-ledger.md`: the SPEC-053 row (`:59`) and the SPEC-058 row (`:75`)
@@ -460,7 +470,7 @@ Record each on `main` before S1 to S3 land, in the handback.
 ### Moved assertions
 
 Pre-approved. Items 1 to 4 are the prototype's four failures; 5 to 7 follow from the
-new variant (Q3) and do not move if Q3 keeps `LjpegPlaneShapeMismatch`. Nothing else may
+new variant and the reworded message (Q3 and Q4, both answered yes). Nothing else may
 move.
 
 1. `tests/ljpeg_shape_binding.rs` `equal_area_transposed_frame_is_rejected` (`:83`):
@@ -487,7 +497,7 @@ move.
    `DEC-100`. The `LjpegPlaneShapeMismatch` row stays `Corrupt`.
 7. `tests/ljpeg_shape_binding.rs` `shape_mismatch_display_names_both_shapes`
    (`:135`): keeps its two needles and adds the Q4 wording (for example "strip or
-   tile"). If Q4 is answered no, it does not move.
+   tile").
 
 The in-crate unit test `compression7_frame_dimension_mismatch_is_typed_error`
 (`src/plane.rs:2380`), `line_count_mismatch_is_a_shape_mismatch`,
@@ -513,7 +523,7 @@ comment changes (it now decodes).
 
 ## Non-Goals
 
-- Supporting reshaped tiles (Q2).
+- Supporting reshaped tiles (Q2; follow-up `FU-1`).
 - Subsampled components (`H` or `V` ≠ 1), `Nf` above 2, or `SubTileBlockSize`. Those
   stay refused as today.
 - Any change to a matching frame's decode, or to the decoder's inner loops.
@@ -534,6 +544,12 @@ comment changes (it now decodes).
 - The `dng_validate` cross-check is done. Do not add it to any test or CI job.
 
 ---
+
+## Follow-ups
+
+| ID | Finding | Disposition |
+|---|---|---|
+| `FU-1` | Design (Q2): a reshaped lossless-JPEG tile, valid DNG and decoded by Adobe's reader in flat TIFF order, stays refused as `LjpegReshapedTileUnsupported`. Supporting it means reconstructing each tile in JPEG coordinates and placing the samples through the tile window, including an edge tile's padding, which needs a scratch buffer per tile (against `DEC-016` and the `*_alloc` tests, or a caller-owned scratch API) or a per-sample index map in the decode's inner loop (a STAGE-041 perf check). Expected size M to L. No held file and no checked writer needs it | `deferred` — maintainer, 2026-12-04: a follow-up after STAGE-042, not part of SPEC-119; tracked as the signal `reshaped-ljpeg-tile-support` (`guidance/signals.yaml`). Trigger: a real file with a reshaped tile, or a request from a consumer |
 
 ## Reflection
 

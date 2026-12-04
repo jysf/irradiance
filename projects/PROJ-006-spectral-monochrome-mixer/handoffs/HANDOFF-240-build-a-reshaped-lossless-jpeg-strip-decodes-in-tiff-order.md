@@ -89,16 +89,18 @@ stays `"9"`.
 
 ### Decisions that apply
 
-- `DEC-100`: the rule. Its status is proposed; it is accepted at build on the
-  maintainer's answers.
+- `DEC-100`: the rule. Its status is proposed; set it to accepted at build. The
+  maintainer answered Q1 to Q5 as recommended on 2026-12-04 (strips supported, tiles
+  refused with the new `Unsupported` variant, the "strip or tile" message, no
+  downloads). Tile support is follow-up FU-1, out of this build.
 - `DEC-047`: rule 1 is amended (add an amended-by-`DEC-100` line under it). Rule 2,
   the `H = V = 1` check, is unchanged.
 - `DEC-056` §3: a clipped-size edge tile frame is still refused as
   `LjpegPlaneShapeMismatch`. The tile shape check runs first, as today.
 - `DEC-096`: restart intervals are whole JPEG rows. Nothing changes; R5 shows it holds
   for a reshaped frame.
-- `DEC-051`: the `ErrorKind` table gains the new variant's row (`Unsupported`), unless
-  Q3 says otherwise.
+- `DEC-051`: the `ErrorKind` table gains the new variant's row (`Unsupported`), as Q3
+  was answered.
 - `DEC-016`: no allocation in the decode. The change adds none.
 - `DEC-009`: red-proofs run the unmutated control first.
 
