@@ -885,7 +885,7 @@ signals:
     status: watch
     disposition_at: stage-close
     first_flagged: 2026-09-06
-    last_touched: 2026-11-29
+    last_touched: 2026-12-04
     raised_by: claude
     notes: |
       ══ STAGE-012 CLOSE, 2026-11-09: no instance (colour-develop/threading stage), still N=2, trigger unchanged. ══
@@ -940,6 +940,8 @@ signals:
       ══ STAGE-033 CLOSE, 2026-11-25: walked, stays watch, no new instance. ══
       ══ STAGE-031 CLOSE, 2026-11-27: walked, stays watch, no new instance. ══
       ══ STAGE-034 CLOSE, 2026-11-29: walked, stays watch, no new instance. ══
+      ══ STAGE-042 CLOSE, 2026-12-04: walked, stays watch, no new instance in SPEC-115 to
+      SPEC-119 or PATCH-005. ══
 
   - id: handback-sync-treats-hash-as-comment-in-unquoted-notes
     type: process-debt
@@ -1183,7 +1185,7 @@ signals:
     status: watch
     disposition_at: stage-close
     first_flagged: 2026-10-30
-    last_touched: 2026-11-29
+    last_touched: 2026-12-04
     raised_by: claude
     notes: |
       ══ STAGE-014 CLOSE, 2026-11-21: walked, stays watch, APPLIED not violated. Re-measuring four inherited outlines on main before framing found one obsolete (DEC-029 removed its error) and one half overtaken; framing from the old text would have specced dead work. ══
@@ -1234,6 +1236,8 @@ signals:
       WarpRectilinear's plane count (N = 3 on the Q2, Q3 and SL3). One opcode outline split
       at SPEC-098's design and again at SPEC-099's, and the stage grew from 2 framed specs to 4.
       The falsifier was cheap: parse the warp on the three files at frame.
+      ══ STAGE-042 CLOSE, 2026-12-04: walked, stays watch, no new instance in SPEC-115 to
+      SPEC-119 or PATCH-005. ══
 
   # --- lesson: a named algorithm/dependency can be patent-encumbered ----------
   - id: patent-check-named-algorithms-at-frame
@@ -1244,7 +1248,7 @@ signals:
     status: watch
     disposition_at: stage-close
     first_flagged: 2026-11-01
-    last_touched: 2026-11-29
+    last_touched: 2026-12-04
     raised_by: claude
     notes: |
       ══ STAGE-012 CLOSE, 2026-11-09: no instance, still N=1. ══ No named/patented
@@ -1280,6 +1284,8 @@ signals:
       ══ STAGE-033 CLOSE, 2026-11-25: walked, stays watch, no new instance. ══
       ══ STAGE-031 CLOSE, 2026-11-27: walked, stays watch, no new instance. ══
       ══ STAGE-034 CLOSE, 2026-11-29: walked, stays watch, no new instance. ══
+      ══ STAGE-042 CLOSE, 2026-12-04: walked, stays watch, no new instance in SPEC-115 to
+      SPEC-119 or PATCH-005. ══
 
   # --- golden-path: a reusable bit-exact oracle harness --------------------------
   - id: reusable-bit-exact-oracle-harness
@@ -1349,7 +1355,7 @@ signals:
     status: watch
     disposition_at: stage-close
     first_flagged: 2026-11-02
-    last_touched: 2026-11-29
+    last_touched: 2026-12-04
     raised_by: claude
     notes: |
       ══ STAGE-012 CLOSE, 2026-11-09: no instance, still N=1. ══ The threading specs
@@ -1386,6 +1392,8 @@ signals:
       ══ STAGE-031 CLOSE, 2026-11-27: walked, stays watch, no new instance. SPEC-092's
       quantiser refuses out-of-range t explicitly and AC14 tests the refusal, not only the output. ══
       ══ STAGE-034 CLOSE, 2026-11-29: walked, stays watch, no new instance. ══
+      ══ STAGE-042 CLOSE, 2026-12-04: walked, stays watch, no new instance in SPEC-115 to
+      SPEC-119 or PATCH-005. ══
 
   # --- lesson: a round-trip oracle is blind to a helper both halves share ------
   - id: shared-path-oracle-tautology
@@ -1396,7 +1404,7 @@ signals:
     status: codified
     disposition_at: stage-close
     first_flagged: 2026-11-05
-    last_touched: 2026-11-25
+    last_touched: 2026-12-04
     raised_by: claude
     notes: |
       ══ SPEC-065 SHIP, 2026-11-13: N=2 -> N=3, a new shape. ══ Not a round-trip
@@ -1451,6 +1459,14 @@ signals:
       sum (verify's x4 passed 379 tests). Fixed by an independent composition check and a
       cancellation-row unit test. The §16 rule 5 held in the template; the design did not
       apply it to the refactor the Notes themselves asked for.
+      ══ STAGE-042 CLOSE, 2026-12-04: codified, recurrence recorded, three instances in one
+      stage. ══ Findings 1, 2 and 3 of the 7f0b584 review hid because the test encoders
+      (encode_lj92 and encode_scan for restart prediction and category 16, the test packers
+      for row padding) wrote the reader's own rule, so every round trip agreed with itself;
+      hand-encoded fixtures found each at once (SPEC-115, SPEC-116 and SPEC-117 reflections).
+      The codified rule governs new oracles, but these encoders predate it. Proposed at this
+      close, not done: a one-off audit of the remaining test encoders and writers for a rule
+      they share with the reader.
 
   # --- lesson: probe the decode input, not just the container -----------------
   - id: probe-the-decode-input-not-just-the-container
@@ -1529,10 +1545,10 @@ signals:
     summary: "SOF-3 decode paths no held corpus file exercises — restart intervals (DRI) and chroma subsampling (Hi/Vi not 1) — are parsed but not validated, so a conforming file using them would silently mis-decode instead of returning a typed error."
     evidence: "PROJ-003 close ultrareview, 2026-11-06. (1) Restart: the per-restart prediction rule is unverified by any non-shared oracle (see [[shared-path-oracle-tautology]] instance 2) and neither held file carries a DRI. (2) Subsampling: parse_frame_header (src/ljpeg.rs:468) reads and discards Hi/Vi; a frame with H or V not equal to 1 decodes to a garbled plane with no error. Both are documented non-goals (DEC-037) and corpus-unexercised, so the shipped planes are unaffected — but the failure mode is silent wrong output, not a clean rejection."
     bar: null
-    status: watch
+    status: done
     disposition_at: stage-close
     first_flagged: 2026-11-06
-    last_touched: 2026-11-29
+    last_touched: 2026-12-04
     raised_by: claude
     notes: |
       ══ STAGE-012 CLOSE, 2026-11-09: untouched. ══ An ljpeg/SOF-3 decode risk, not in
@@ -1554,6 +1570,13 @@ signals:
       ══ STAGE-033 CLOSE, 2026-11-25: walked, stays watch, no new instance. ══
       ══ STAGE-034 CLOSE, 2026-11-29: walked, stays watch, no new instance. SPEC-097 relaxed only
       the precision check; the Leica frames carry no DRI and no subsampling. ══
+      ══ STAGE-042 CLOSE, 2026-12-04: DONE. ══ Both axes are now closed: SPEC-115 (DEC-096)
+      settled the T.81 restart rule against hand-encoded streams, an independent verify-built
+      T.81 encoder and decoder (300 random streams) and dng_validate (58 of 58), and refuses a
+      mid-row interval as Corrupt; subsampled frames have been refused at parse since DEC-047.
+      STAGE-042 also closed two more silent SOF-3 paths the summary did not name: the pre-1.1
+      category-16 code (SPEC-117, DEC-098) and reshaped strips (SPEC-119, DEC-100; reshaped
+      tiles refused typed).
 
   # --- lesson: read the kernel before deciding the approach -------------------
   - id: read-the-kernel-before-deciding-the-approach
@@ -1595,7 +1618,7 @@ signals:
     status: watch
     disposition_at: stage-close
     first_flagged: 2026-11-09
-    last_touched: 2026-11-29
+    last_touched: 2026-12-04
     raised_by: claude
     notes: |
       The branch mitigations are already practised: cut each new cycle's branch from
@@ -1609,6 +1632,8 @@ signals:
       ══ STAGE-032 CLOSE, 2026-11-25: walked, no new instance (release-only stage). ══
       ══ STAGE-033 CLOSE, 2026-11-25: walked, stays watch, no new instance. ══
       ══ STAGE-034 CLOSE, 2026-11-29: walked, stays watch, no new instance. ══
+      ══ STAGE-042 CLOSE, 2026-12-04: walked, stays watch, no new instance in SPEC-115 to
+      SPEC-119 or PATCH-005. ══
 
   # --- lesson: a tolerant consumer cannot pin a structural property -----------
   - id: tolerant-oracle-cannot-pin-structure
@@ -1647,7 +1672,7 @@ signals:
     status: watch
     disposition_at: stage-close
     first_flagged: 2026-11-12
-    last_touched: 2026-11-29
+    last_touched: 2026-12-04
     raised_by: claude
     notes: |
       Capture, do NOT promote: N=1. Same family as [[tolerant-oracle-cannot-pin-structure]]
@@ -1668,6 +1693,8 @@ signals:
       tightened rule-clause map (every-rule-clause-maps-to-a-reachable-test). ══
       ══ STAGE-034 CLOSE, 2026-11-29: walked, stays watch at N=2. SPEC-099's and SPEC-100's order
       gaps are counted under every-rule-clause-maps-to-a-reachable-test, not here. ══
+      ══ STAGE-042 CLOSE, 2026-12-04: walked, stays watch, no new instance in SPEC-115 to
+      SPEC-119 or PATCH-005. ══
   - id: closed-form-numeric-needs-extreme-magnitude-fixtures
     type: lesson
     summary: "A closed-form numeric check specified as 'exact, no tolerance' was tested for NaN and degenerate shapes but not for finite extremes; huge finite inputs overflowed an intermediate and flipped a refusal into an admission. Give every numeric guard a fixture at the extremes of the finite range, and at ill-conditioned coefficients (one term tiny beside another): the held corpus is well-conditioned and exercises neither."
@@ -1676,7 +1703,7 @@ signals:
     status: watch
     disposition_at: stage-close
     first_flagged: 2026-11-12
-    last_touched: 2026-12-01
+    last_touched: 2026-12-04
     raised_by: claude
     notes: |
       Capture, do NOT promote: N=1. Falsifier, cheap at design: for each numeric guard,
@@ -1714,6 +1741,8 @@ signals:
       passed; no numeric guard changed in this spec. The gaps the verify did find were
       fixture-geometry ones (size-1 crops, an identity warp, a halo's parity), recorded under
       a-designed-mutant-must-be-able-to-fail-on-its-fixture.
+      ══ STAGE-042 CLOSE, 2026-12-04: walked, stays watch, no new instance in SPEC-115 to
+      SPEC-119 or PATCH-005. ══
 
   - id: analytic-oracle-premise-must-survive-rounding
     type: lesson
@@ -1723,7 +1752,7 @@ signals:
     status: watch
     disposition_at: stage-close
     first_flagged: 2026-11-13
-    last_touched: 2026-11-29
+    last_touched: 2026-12-04
     raised_by: claude
     notes: |
       Capture, do NOT promote: N=1. Falsifier, cheap at design: compute the oracle's
@@ -1748,6 +1777,8 @@ signals:
       a-designed-mutant-must-be-able-to-fail-on-its-fixture with it. ══
       ══ STAGE-034 CLOSE, 2026-11-29: walked, stays watch at N=2. SPEC-099's libm-dependent hypot
       mutant stays under its FU-5, as its ship ruled. ══
+      ══ STAGE-042 CLOSE, 2026-12-04: walked, stays watch, no new instance in SPEC-115 to
+      SPEC-119 or PATCH-005. ══
 
   # --- process-debt: whole-corpus tier-B tests are slow in the debug profile -----
   - id: slow-tier-b-tests-in-debug
@@ -1775,7 +1806,7 @@ signals:
     status: watch
     disposition_at: stage-close
     first_flagged: 2026-11-14
-    last_touched: 2026-11-29
+    last_touched: 2026-12-04
     raised_by: claude
     notes: |
       Capture, do NOT promote: N=1. Falsifier, cheap at review: for any test using a
@@ -1789,6 +1820,8 @@ signals:
       ══ STAGE-031 CLOSE, 2026-11-27: walked, stays watch, no new instance. SPEC-093's AC10
       counts on the per-thread tally. ══
       ══ STAGE-034 CLOSE, 2026-11-29: walked, stays watch, no new instance. ══
+      ══ STAGE-042 CLOSE, 2026-12-04: walked, stays watch, no new instance in SPEC-115 to
+      SPEC-119 or PATCH-005. ══
 
   - id: spec-must-carry-what-the-probe-number-depended-on
     type: lesson
@@ -1798,7 +1831,7 @@ signals:
     status: watch
     disposition_at: stage-close
     first_flagged: 2026-11-14
-    last_touched: 2026-11-29
+    last_touched: 2026-12-04
     raised_by: claude
     notes: |
       Capture, do NOT promote: N=1. Falsifier at design: diff the probe's final code
@@ -1810,6 +1843,8 @@ signals:
       ══ STAGE-033 CLOSE, 2026-11-25: walked, stays watch, no new instance. ══
       ══ STAGE-031 CLOSE, 2026-11-27: walked, stays watch, no new instance. ══
       ══ STAGE-034 CLOSE, 2026-11-29: walked, stays watch, no new instance. ══
+      ══ STAGE-042 CLOSE, 2026-12-04: walked, stays watch, no new instance in SPEC-115 to
+      SPEC-119 or PATCH-005. ══
 
   - id: a-faster-test-lane-can-blind-tests-that-measure-the-compiler
     type: lesson
@@ -1819,7 +1854,7 @@ signals:
     status: watch
     disposition_at: stage-close
     first_flagged: 2026-11-18
-    last_touched: 2026-11-29
+    last_touched: 2026-12-04
     raised_by: claude
     notes: |
       Capture, do NOT promote: N=1. Falsifier at design: grep the tests for global
@@ -1831,6 +1866,8 @@ signals:
       ══ STAGE-031 CLOSE, 2026-11-27: walked, stays watch, no new instance. SPEC-093's
       allocation tests run in the debug re-run inside just test. ══
       ══ STAGE-034 CLOSE, 2026-11-29: walked, stays watch, no new instance. ══
+      ══ STAGE-042 CLOSE, 2026-12-04: walked, stays watch, no new instance in SPEC-115 to
+      SPEC-119 or PATCH-005. ══
 
   - id: generated-artifact-filenames-near-the-path-limit
     type: process-debt
@@ -2050,7 +2087,7 @@ signals:
     status: watch
     disposition_at: stage-close
     first_flagged: 2026-11-27
-    last_touched: 2026-11-29
+    last_touched: 2026-12-04
     raised_by: claude
     notes: |
       Capture, do NOT promote: N=2. The build's own fix (HANDOFF-204 reflection 3): write
@@ -2059,6 +2096,8 @@ signals:
       test-before-implementation constraint, which this does not yet change.
       ══ STAGE-034 CLOSE, 2026-11-29: walked, stays watch at N=2, no new instance in the four
       specs' reflections. ══
+      ══ STAGE-042 CLOSE, 2026-12-04: walked, stays watch, no new instance in SPEC-115 to
+      SPEC-119 or PATCH-005. ══
   - id: validate-does-not-parse-feedback-or-docs
     type: process-debt
     summary: "`just validate` parses front matter only under projects/ and decisions/, so feedback/ and docs/ front matter is never checked, and an AC that says 'validate parses it' is unenforced."
@@ -2108,7 +2147,7 @@ signals:
     status: watch
     disposition_at: stage-close
     first_flagged: 2026-11-21
-    last_touched: 2026-11-29
+    last_touched: 2026-12-04
     raised_by: claude
     notes: |
       Low priority. Revisit when a tier-B test gains a tool gate: derive the lists from
@@ -2117,6 +2156,8 @@ signals:
       ══ STAGE-032 CLOSE, 2026-11-25: walked, no new instance (release-only stage). ══
       ══ STAGE-033 CLOSE, 2026-11-25: walked, stays watch, no new instance. ══
       ══ STAGE-034 CLOSE, 2026-11-29: walked, stays watch, no new instance. ══
+      ══ STAGE-042 CLOSE, 2026-12-04: walked, stays watch, no new instance in SPEC-115 to
+      SPEC-119 or PATCH-005. ══
   - id: fuzz-red-proof-copies-files-a-target-includes
     type: process-debt
     summary: "scripts/lint-fuzz-red-proof.sh copies a hand-written list of paths into its temp dir, so a fuzz target that includes a file outside fuzz/ by path breaks the control build, and only CI's red-proof job notices."
@@ -2125,7 +2166,7 @@ signals:
     status: watch
     disposition_at: stage-close
     first_flagged: 2026-11-24
-    last_touched: 2026-11-29
+    last_touched: 2026-12-04
     raised_by: claude
     notes: |
       Two possible fixes if it recurs: copy every file the targets name by path (grep
@@ -2135,6 +2176,8 @@ signals:
       ══ STAGE-032 CLOSE, 2026-11-25: walked, no new instance (release-only stage). ══
       ══ STAGE-033 CLOSE, 2026-11-25: walked, stays watch, no new instance. ══
       ══ STAGE-034 CLOSE, 2026-11-29: walked, stays watch, no new instance. ══
+      ══ STAGE-042 CLOSE, 2026-12-04: walked, stays watch, no new instance in SPEC-115 to
+      SPEC-119 or PATCH-005. ══
   - id: fuzz-targets-without-a-ci-smoke-job
     type: process-debt
     summary: "Two of the eight fuzz targets, develop and demosaic, have no 60 s fuzz smoke job in CI, and demosaic has no just recipe either, so they run only when someone fuzzes them by hand."
@@ -2188,7 +2231,7 @@ signals:
     status: watch
     disposition_at: stage-close
     first_flagged: 2026-11-28
-    last_touched: 2026-12-03
+    last_touched: 2026-12-04
     raised_by: claude
     notes: |
       Recorded at the SPEC-098 ship. Not yet a calibration fix: the earlier PROJ-006 specs
@@ -2328,6 +2371,12 @@ signals:
       prototype suite run, then folding in the maintainer's answers in the same session),
       and the build ran over on hand-literal fixtures and two 600 s fuzz runs. Under 2x;
       stays at N=2.
+      ══ STAGE-042 CLOSE, 2026-12-04: walked, stays watch at N=2. ══ Five STAGE-042 specs:
+      SPEC-115 1.31x, SPEC-116 0.84x, SPEC-117 1.36x, SPEC-118 0.78x, SPEC-119 1.46x of their
+      estimates, 322.2M actual against 287M estimated (1.12x). None several-fold, every
+      estimate a four-cycle sum, so the remedy held five times; the shape left is that design
+      and build run over on hand-encoded fixtures and SDK cross-checks while verify lands. Not
+      codified.
   - id: single-perf-sweep-cannot-judge-a-thin-time-ceiling
     type: process-debt
     summary: "A pre-registered time ceiling with a margin under about 2 % cannot be judged from one just perf-bench sweep on this laptop: about one child process in five runs 25 to 35 % slow for its whole life and does not reproduce, and runs outside that mode still spread by a few percent. A single sweep under the ceiling can be luck; acceptance should rest on repeated runs of the target rows, or the harness should flag a slow-mode child."
@@ -2463,9 +2512,9 @@ signals:
     evidence: "N=1, SPEC-118 (2026-12-03), its design's Q5, answered at build: SPEC-118 edits no PROJ-007 file, and the staleness is recorded here at its ship. Stale lines in projects/PROJ-007-colour-cfa-dng-writer/specs/SPEC-102-cfa-plane-core-the-cfa-options-value-on-writeoptions-none-is.md: line 114 (byte-identical to 0.2.7's), line 243 (a CFA write with no list keeps backward 1.1.0.0, still true) and line 386 (backward 1.3.0.0 when a list is present, now the highest of 1.3.0.0 and every mandatory opcode's version), and AC1 at line 441 (the three oracle-2 MD5s stay as they are; the third moved from e5081b7d to c8346b20 in SPEC-118). SPEC-102's C1 to C3 CFA pins carry no opcode list, so they do not move."
     bar: null
     status: open
-    disposition_at: stage-close
+    disposition_at: project-close
     first_flagged: 2026-12-03
-    last_touched: 2026-12-03
+    last_touched: 2026-12-04
     raised_by: claude
     notes: |
       Recorded at the SPEC-118 ship; no PROJ-007 file was edited. Before SPEC-102's build
@@ -2474,6 +2523,11 @@ signals:
       item 5's walk takes the allow-list as an argument, so DEC-090 item 4 (an emptied list-1
       allow-list on an odd ActiveArea origin) is one argument at one call site. Closes when
       SPEC-102's spec is reworded, or when its build re-bases the pins on main.
+      ══ STAGE-042 CLOSE, 2026-12-04: kept OPEN, owner the PROJ-007 orchestrator. ══ It
+      concerns only PROJ-007 files (SPEC-102 AC1 and its versions line), which this close does
+      not edit. It closes when SPEC-102 is reworded or its build re-bases the pins on main;
+      disposition moves to project-close (PROJ-007's) so PROJ-006 stage closes do not carry
+      it.
   - id: dng-validate-does-not-check-backward-version-against-opcodes
     type: risk
     summary: "Adobe's dng_validate 1.7.1 does not compare DNGBackwardVersion with the versions of the mandatory opcodes below its 1.7.1.0 ceiling, so a clean dng_validate run on a written file shows the file is valid, not that DEC-099's version rule is right."
@@ -2482,7 +2536,7 @@ signals:
     status: watch
     disposition_at: stage-close
     first_flagged: 2026-12-03
-    last_touched: 2026-12-03
+    last_touched: 2026-12-04
     raised_by: claude
     notes: |
       Recorded at the SPEC-118 ship. DEC-099's rule rests on DNG 1.7.1.0 Appendix A issue 7,
@@ -2491,6 +2545,10 @@ signals:
       mismatch). Any later spec that cites dng_validate for a version tag should name the
       SDK check it relies on, or use an oracle of its own. A second spec leaning on the SDK
       for a rule it does not check would make this a lesson.
+      ══ STAGE-042 CLOSE, 2026-12-04: walked, stays watch, no second instance. ══ SPEC-119
+      leaned on dng_validate only for decoding, which the SDK does check, and named the SDK
+      path it relied on. A second spec citing dng_validate for a rule it does not check makes
+      this a lesson.
   - id: mono-writer-colour-rewrites-fail-dng-validate
     type: risk
     summary: "For PROJ-007: 9 of the 48 corpus re-writes through the mono writer (the colour Q2, Q3 and SL3 planes at three framings, carrying their colour opcode lists verbatim over one mono plane) fail dng_validate; the outputs are byte-identical on main, so it is not a regression, and the lists are valid over the CFA plane PROJ-007's writer will write."
@@ -2513,10 +2571,10 @@ signals:
     summary: "just handback-sync accepts only a SPEC-NNN id, so a patch's verify handback (cost and verdict) is transcribed into the patch's cost.sessions by hand and its synced_at stays null."
     evidence: "N=1, PATCH-005 ship (2026-12-03): just handback-sync PATCH-005 exits 1 with 'Unknown argument: PATCH-005'. HANDOFF-239's verify cost (3,044,088 tokens, 3.03 USD) was copied into PATCH-005's cost.sessions by the ship session. The patch template's Ship section says to append the verify session but names no tool for it."
     bar: null
-    status: open
-    disposition_at: stage-close
+    status: accepted
+    disposition_at: project-close
     first_flagged: 2026-12-03
-    last_touched: 2026-12-03
+    last_touched: 2026-12-04
     raised_by: claude
     notes: |
       Recorded at the PATCH-005 ship. Either handback-sync takes a PATCH-NNN (find_spec
@@ -2524,13 +2582,18 @@ signals:
       says the verify session is copied by hand and synced_at is left null. Until one
       lands, a patch ship can forget the verify session with nothing to catch it unless
       cost-audit requires it.
+      ══ STAGE-042 CLOSE, 2026-12-04: ACCEPTED, owner the pre-release hygiene patch. ══
+      Scheduled beside fuzz-targets-without-a-ci-smoke-job and ljpeg-private-doc-links-break-
+      the-private-items-doc-build: either handback-sync takes a PATCH-NNN or the patch
+      template names the hand copy. Only one patch shipped this stage, so no second instance
+      yet. Disposition moves to project-close with the other accepted hygiene items.
   - id: reshaped-ljpeg-tile-support
     type: product
     summary: "A Compression-7 tile whose lossless-JPEG frame has the tile's sample count but a different width, length or component count is valid DNG (1.7.1, Compression 7) and Adobe's reader decodes it in flat TIFF order, but irradiance refuses it with LjpegReshapedTileUnsupported after SPEC-119; supporting it is a follow-up of expected size M to L."
     evidence: "N=1, SPEC-119 design (2026-12-03), FU-1, answered by the maintainer on 2026-12-04 (Q2: tile support as a follow-up). dng_validate 1.7.1 decodes three hand-encoded reshaped tiles in flat order; no held file has one (582 corpus frames all match), and Adobe's SDK writer never writes one. Without the tile shape check, a reshaped edge tile decodes Ok with wrong samples, so support needs real work, not a relaxed guard."
     bar: null
     status: open
-    disposition_at: stage-close
+    disposition_at: project-close
     first_flagged: 2026-12-04
     last_touched: 2026-12-04
     raised_by: claude
@@ -2545,3 +2608,25 @@ signals:
       SPEC-119 shipped 2026-12-04 with this still open: the ship added tests that a reshaped
       second tile and reshaped partial final tiles are refused too, so the refusal is
       pinned in every tile position that support would have to change.
+      ══ STAGE-042 CLOSE, 2026-12-04: kept OPEN as the Q2 follow-up FU-1, size M to L. ══
+      Owner: the PROJ-006 orchestrator, who frames it as a spec in a later stage after the
+      release stage (the maintainer asked for it in Q2, 2026-12-04). The refusal is typed and
+      pinned in every tile position, so nothing decodes wrong meanwhile. Disposition moves to
+      project-close so each stage close does not re-walk it; a real file with a reshaped tile
+      or a consumer asking brings it forward.
+
+  - id: spec-cost-totals-not-checked-against-sessions
+    type: process-debt
+    summary: "A shipped spec's cost.totals can disagree with the sum of its cost.sessions and nothing catches it: just cost-audit checks that the metered cycles carry a tokens_total, not that the totals add up."
+    evidence: "N=1, STAGE-042 close (2026-12-04). SPEC-117's totals read 60,043,121 tokens and 41.43 USD while its four sessions, re-summed at its ship, add to 67,981,784 and 47.75. The ship wrote the totals before it re-summed the design, build and verify transcripts. The STAGE-042 backlog line already carried 68.0M and 47.75, so the error showed only when the close summed the files; the close corrected the totals."
+    bar: null
+    status: watch
+    disposition_at: stage-close
+    first_flagged: 2026-12-04
+    last_touched: 2026-12-04
+    raised_by: claude
+    notes: |
+      Recorded at the STAGE-042 close. Cheap fix: cost-audit compares each shipped spec's
+      and patch's totals.tokens_total and totals.estimated_usd with the sum of its sessions
+      (USD within a cent) and names the file that disagrees. A second instance, or the next
+      tooling patch, decides whether it lands.
