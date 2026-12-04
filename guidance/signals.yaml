@@ -2516,3 +2516,21 @@ signals:
       says the verify session is copied by hand and synced_at is left null. Until one
       lands, a patch ship can forget the verify session with nothing to catch it unless
       cost-audit requires it.
+  - id: reshaped-ljpeg-tile-support
+    type: product
+    summary: "A Compression-7 tile whose lossless-JPEG frame has the tile's sample count but a different width, length or component count is valid DNG (1.7.1, Compression 7) and Adobe's reader decodes it in flat TIFF order, but irradiance refuses it with LjpegReshapedTileUnsupported after SPEC-119; supporting it is a follow-up of expected size M to L."
+    evidence: "N=1, SPEC-119 design (2026-12-03), FU-1, answered by the maintainer on 2026-12-04 (Q2: tile support as a follow-up). dng_validate 1.7.1 decodes three hand-encoded reshaped tiles in flat order; no held file has one (582 corpus frames all match), and Adobe's SDK writer never writes one. Without the tile shape check, a reshaped edge tile decodes Ok with wrong samples, so support needs real work, not a relaxed guard."
+    bar: null
+    status: open
+    disposition_at: stage-close
+    first_flagged: 2026-12-04
+    last_touched: 2026-12-04
+    raised_by: claude
+    notes: |
+      Recorded at the SPEC-119 design on the maintainer's Q2 answer; to be picked up after
+      STAGE-042, not inside it. Support means reconstructing each tile in JPEG coordinates
+      and placing samples through the tile window, edge padding included: either a scratch
+      buffer per tile (against DEC-016 and the *_alloc tests, or a caller-owned scratch
+      API) or a per-sample index map in the decode's inner loop (needs a STAGE-041-style
+      perf check). Trigger: a real file with a reshaped tile, or a consumer asking. The
+      STAGE-042 close decides whether it becomes a spec in a later stage or stays on watch.
