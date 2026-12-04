@@ -80,6 +80,12 @@ output value, so every output byte is unchanged.
    `crop_and_orient_from_active_into`. `A2` and the gather pass go. This amends `DEC-084`
    item 5 ("the mono develop's own passes run unchanged") for the mix only; the mono
    develop keeps its passes.
+   *Amended by `DEC-101` (the SPEC-120 ship, 2026-12-04):* the mono develop no longer keeps
+   its passes. It runs this same framed warp (`warp_framed_into`, which now takes a row
+   stride: `aw` from a compacted `ActiveArea`, the plane width `W` from a plane copy
+   normalized in place), so its second `ActiveArea` buffer and its gather pass go too. The
+   "What does not change" line about the mono develop's `scratch_len` is superseded by
+   `DEC-101` item 4 (`A` with a warp alone, `P` with the fix and a warp).
 3. **One strip.** The mix's rows go through the band traversal as one band: rows
    `start..end` (the framed rows without a warp, the `ActiveArea` rows with one), and with
    the CA step rows `start − H .. end + H` clamped to the plane, one `CaDelay` keeping

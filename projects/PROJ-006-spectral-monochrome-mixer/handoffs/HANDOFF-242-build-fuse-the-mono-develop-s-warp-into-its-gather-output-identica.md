@@ -58,7 +58,7 @@ handback:
   pr: 456
   completed_at: 2026-12-04         # YYYY-MM-DD
   notes: "FLOOR measured live after the PR opened, before the CI wait, over transcript 8be6110c-1620-4859-b52e-f3867444a9e9.jsonl (75 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 150 + cache-creation 172,687 (all 1-hour) + cache-read 12,331,577 + output 49,590. estimated_usd is at list rate with no cache discount (5 and 25 USD per million), as the build brief asked; per component under docs/cost-tracking.md Pricing (cache reads 0.1x, 1-hour writes 2x) it is 9.13. The ship re-sums."  # if unusual; double-quote it — an unquoted " #" starts a YAML comment
-  synced_at: null                  # stamped by `just handback-sync` — do not edit
+  synced_at: 2026-12-04
 ---
 
 # HANDOFF-242: Fuse the mono develop's warp into its gather, output-identical

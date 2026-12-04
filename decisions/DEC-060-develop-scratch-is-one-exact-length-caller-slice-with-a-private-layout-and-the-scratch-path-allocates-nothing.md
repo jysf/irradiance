@@ -111,6 +111,22 @@ Lengths are computed with checked arithmetic. An overflow is reported as
 `scratch_len`. That follows the crate's `u64::MAX` convention for unrepresentable
 lengths.
 
+*Amended by `DEC-101` (the SPEC-120 ship, 2026-12-04):* the mono develop's warp no longer
+needs a warped buffer, and with the fix it no longer needs a normalized one. The warp
+writes straight into `dst` through the framed warp (`DEC-095` item 2), and with `fbp` the
+plane copy is normalized in place and the warp reads it at stride `W`. The layout is now:
+
+| `fbp` | `warp` | `scratch_len` | plane copy | normalized |
+|---|---|---|---|---|
+| no | no | 0 | | |
+| yes | no | P | `[0, P)` | |
+| no | yes | A | | `[0, A)` |
+| yes | yes | P | `[0, P)`, normalized in place | |
+
+The dead-plane-copy reuse above goes with the warped buffer. §1's exact-length rule is
+reaffirmed (the maintainer confirmed it on 2026-12-04): a caller holding a 0.2.2 to 0.2.7
+length (`2A` or `P + A`) gets `DevelopScratchWrongLength` carrying the new one.
+
 ### 4. `develop_with_into` uses the same core
 
 `develop_with_into` (and therefore `develop_into`) runs the same core. It allocates one
@@ -118,6 +134,12 @@ lengths.
 allocates, and allocates nothing when the length is 0. Output and error order are
 unchanged. The allocation count on a Q2M frame drops from six to one, and the peak
 develop memory from `P + 2A` to `P + A` samples.
+
+*Amended by `DEC-101` (the SPEC-120 ship, 2026-12-04):* the one allocation is still exactly
+`scratch_len` samples, now `P` with the fix and a warp (was `P + A`) and `A` with a warp
+alone (was `2A`). The peak develop scratch on a warped Q3 or SL3 drops from 120,992,768 to
+60,496,384 samples; the measured mono `develop` peak is 0.786x to 0.798x of
+`reports/perf/spec-112-verify.toml` on the warped bodies (Q3 577 to 456 MB).
 
 ## Context
 

@@ -58,7 +58,7 @@ handback:
   pr: 457
   completed_at: 2026-12-04         # YYYY-MM-DD
   notes: "Verify in a side session started by the PROJ-006 orchestrator. A FLOOR measured before the final commit and the CI wait over transcript 24d28d28-7741-4119-8f47-a30d70483dbf.jsonl (79 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 157 + cache-creation 179,751 (all 1-hour) + cache-read 13,676,972 + output 51,934, priced per component at 5 and 25 USD per million (cache reads 0.1x, 1-hour writes 2x); 70.58 at list rate with no cache discount. Verdict approved with no source change: V-1 and V-2 tests, V-3 CHANGELOG wording."
-  synced_at: null                  # stamped by `just handback-sync` — do not edit
+  synced_at: 2026-12-04
 ---
 
 # HANDOFF-243: Fuse the mono develop's warp into its gather, output-identical
