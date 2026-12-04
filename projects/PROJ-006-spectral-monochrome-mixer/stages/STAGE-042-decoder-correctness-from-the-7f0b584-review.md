@@ -23,7 +23,7 @@ shipped_at: null
 value_contribution:
   advances: "the mixer's inputs are only as right as the decoder under them: this stage fixes the reader and writer departures from TIFF 6.0, ITU-T T.81 and the DNG spec that an external review found at 7f0b584"  # one sentence; which part of project.value.thesis
   delivers: ["lossless-JPEG planes with restart intervals decode as T.81 says", "uncompressed packed rows whose bit width is not a whole byte decode with TIFF's per-row padding", "a pre-1.1 DNG's category-16 code is decoded by its own convention or refused, never silently mis-synchronised", "the public writer declares a DNGBackwardVersion no lower than any mandatory opcode it carries", "the package check inspects the archive it just built"]  # user-visible capabilities this stage delivers
-  explicitly_does_not: ["change any held file's output unless that file hits one of the findings (each spec checks the corpus and says)", "touch PROJ-007's colour writer files or stages", "release (the pixel-changing fixes ship in PROJ-006's release stage with the DEVELOP_VERSION bump)", "support reshaped JPEG frames unless its spec's design decides to (finding 5 is a refusal today, not wrong output)"]  # what this stage is NOT trying to do
+  explicitly_does_not: ["change any held file's output unless that file hits one of the findings (each spec checks the corpus and says)", "touch PROJ-007's colour writer files or stages", "release (the pixel-changing fixes ship in PROJ-006's release stage with the DEVELOP_VERSION bump)", "support reshaped JPEG frames unless its spec's design decides to (finding 6 is a refusal today, not wrong output)"]  # what this stage is NOT trying to do
 
 # Orchestration cost — the spend that has no spec to attach to (roadmap:
 # orchestration + framing cost attribution). Framing a stage, deciding the spec
@@ -166,9 +166,9 @@ Ordered by risk of silent wrong output, then by size.
 - [x] SPEC-117 [S] — a pre-1.1 DNG's category-16 code decodes by its own convention (finding 3; shipped on 2026-12-03). Design PR 437, build PR 438, verify PR 439; DEC-098 accepted: decode the pre-1.1 convention, chosen by `DNGVersion`; a versionless or malformed version follows T.81; no held file changes; rides DEVELOP_VERSION 9; 68.0M tokens, 47.75 USD against 50M
 - [x] SPEC-118 [S] — the writer's versions cover every mandatory opcode (finding 4; shipped on 2026-12-03). Design PR 442, build PR 443, verify PR 444; DEC-099 accepted, amending DEC-075 item 3: `DNGBackwardVersion` covers every mandatory opcode in all three lists and `DNGVersion` at least that, a mandatory opcode newer than 1.7.1.0 is refused with the existing `UnsupportedOpcodeVersion`; only the Q2 Monochrom re-writes change, in one byte; no pixel, no `DEVELOP_VERSION` change; 48.6M tokens, 36.56 USD against 62M
 - [x] PATCH-005 (not a spec; `just new-patch`) — the package check inspects the archive it built (finding 5; shipped on 2026-12-03). Patch PR 446, verify PR 447 (approved, notes N-1 to N-4 closed at ship); tooling only, no `src/` or pixel change; `cargo package --target-dir` into the run's own temp dir, five-scenario red-proof in CI; 16.2M tokens, 13.53 USD
-- [ ] (not yet written) [M] — reshaped JPEG frames: support or documented refusal (finding 6)
+- [ ] SPEC-119 [S] — a reshaped lossless-JPEG strip decodes in TIFF order (finding 6; design 2026-12-03). DEC-100 proposed, amending DEC-047 rule 1: a strip binds its frame's sample count, so a frame with a different width, length or component count decodes in TIFF order as DNG 1.7.1 and Adobe's reader do; a reshaped tile stays refused, as a new `LjpegReshapedTileUnsupported` (`Unsupported`); no held file has a reshaped frame, so no output changes and no `DEVELOP_VERSION` bump; estimate 60M
 
-**Count:** 4 shipped / 0 active / 1 pending (plus PATCH-005, shipped)
+**Count:** 4 shipped / 1 active / 0 pending (plus PATCH-005, shipped)
 
 ## Design Notes
 
