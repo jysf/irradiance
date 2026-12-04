@@ -202,38 +202,136 @@ this — it transcribes it. The reflection questions are part of completion.*
 
 ### Execution notes
 
-- **Branch / PR:** [link]
-- **Completed at:** YYYY-MM-DD
-- **All acceptance criteria met?** yes/no (if no, explain)
-- **For `verify`:** the verdict — ✅ APPROVED (at commit SHA) / ⚠ PUNCH LIST / ❌ REJECTED
+- **Branch / PR:** `feat/spec-120-mono-fused-warp`, PR __PR__
+- **Completed at:** 2026-12-04
+- **All acceptance criteria met?** yes. Every number below is from this build, on
+  Mac16,8 (M4 Pro), release, the corpus at
+  `~/PSeven/experiments/crustimg_redo_plus/images`.
+- **Commits:** `5af15b7` the failing tests (the design's diff, applied unchanged);
+  `e0bfe47` the change, its doc text and the CHANGELOG entry; `c8622b8` rustfmt of
+  the design's tests (whitespace and trailing commas only, checked by diffing the
+  diff with both removed); then the report, this handback and the timeline.
+- **Red first.** With only the tests applied: eight integration tests failed
+  (`scratch_len_per_case_and_alpha`, `scratch_len_on_a_hostile_header_is_checked`,
+  `a_scratch_of_the_released_length_is_refused_with_the_new_one`,
+  `wrong_length_scratch_is_refused_before_any_write`, `scratch_len_on_held_files`,
+  `develop_with_into_allocates_once`, `ac4_held_files_match_the_oracle_and_the_digests`,
+  `mono_scratch_len_is_p_with_the_fix_and_a_with_the_warp_alone`); the lib's unit
+  tests did not compile (E0061, the stride argument); `the_fused_mono_warp_holds_mains_pins`
+  was green (it pins `main`). Log in the notes folder,
+  `spec-120-build-red-on-branch.txt`.
+- **The change.** `RadialMap::with_stride` (crate-private). `warp_framed_into` takes
+  the stride; its map and identity arms share one row walk (`framed_walk`, a
+  generic over a per-row value and a per-pixel read, so each arm is monomorphised
+  and the hot loop has no branch), and the identity reads the strided view itself.
+  `normalize_active_area_in_place_for` dispatches the same four `(Blacks, gains)`
+  closures to a row loop that reads and writes each `ActiveArea` sample at its raw
+  index with `(raw_x, raw_y)`. `run_passes`' two warp arms call neither
+  `apply_warp_into` nor the gather; `layout_len` is `A` and `P`. The gather
+  `crop_and_orient_from_active_into` is now `#[cfg(test)]`: its only caller left
+  is the framed warp's test oracle `warp_then_gather`.
+- **Green.** `just test` with the corpus: 1,199 passed, 0 failed (lib 295,
+  `develop_scratch` 14, `develop_scratch_alloc` 14, `developed_mix` 26,
+  `mono_fused_warp` 4, the alloc re-run included). `just lint-ci`, `just fmt-check`,
+  `just doc-check` (0 rustdoc warnings), `just lint-no-allow`, `just wasm-check`,
+  `just validate`, `just cost-audit`, `just decisions-audit` (0 structural errors):
+  all pass. `just fuzz-develop 630`: 18,746,042 runs in 631 s, no crash.
+- **Mutants** (a scratch worktree of the branch, `git checkout` after each, never
+  in `src/`; lib `framed_warp` tests plus `mono_fused_warp`, `develop_scratch`,
+  `develop_scratch_alloc`, corpus set):
+  - M1, the fix arm at stride `aw`: red on `the_fused_mono_warp_holds_mains_pins`,
+    `scratch_output_matches_the_pins`, `output_does_not_depend_on_scratch_contents`,
+    `each_case_equals_its_composition_from_public_parts`. AC3 does not see it (it
+    tests `warp_framed_into` directly; the stride choice is in `run_passes`).
+  - M2, the view from `left` only, and from `top·W` only: each red on the pins
+    test and `each_case_equals_its_composition_from_public_parts`.
+  - M3, `(ax, ay)` to the level closure: red on the pins test.
+  - M4, the whole plane normalised: no test fails, as the spec predicted
+    (equivalent; the border is never read).
+  - M5, the identity arm through the `aw` gather (the gather's `#[cfg(test)]`
+    lifted so the mutant compiles): red on
+    `framed_warp_reads_the_active_area_in_place_at_the_plane_stride`.
+  - M6, `layout_len` at `2A`, and at `P + A`: red on the AC2 tests
+    (`mono_scratch_len_is_p_with_the_fix_and_a_with_the_warp_alone`,
+    `scratch_len_per_case_and_alpha`, `scratch_len_on_held_files`,
+    `scratch_len_on_a_hostile_header_is_checked`,
+    `a_scratch_of_the_released_length_is_refused_with_the_new_one`,
+    `develop_with_into_allocates_once`; `P + A` also
+    `wrong_length_scratch_is_refused_before_any_write`).
+  - M7, the fix arm into a separate `[P, P + A)` at stride `aw`, with the length:
+    red on the same seven length tests only; every pin green, as the spec
+    predicted (output-equivalent).
+  - M8, the scratch check `<`: red on `wrong_length_scratch_is_refused_before_any_write`,
+    `a_scratch_of_the_released_length_is_refused_with_the_new_one`,
+    `scratch_develop_allocates_nothing`.
+  Summary in the notes folder, `spec-120-build-mutants.txt`.
+- **AC6, the corpus sweep** (`spec-120-design-sweep.rs.txt` copied to `examples/` in
+  two scratch worktrees, `main` `23234b5` and the branch, never committed): 1,984
+  lines a side; every digest (1,004) and refusal (324) line identical; every line
+  but `SCRATCHLEN` byte-identical; 96 `SCRATCHLEN` lines differ, all
+  `mono_luma_*` at `warp_alpha` 1, 0.5 and 0.37, both framings, orientation on and
+  off, on the eight warped files: Q2 and Q2 Monochrom ×3 to 47,443,968, Q3 and SL3
+  to 60,496,384 (`P`), Pixel 7 Pro to 11,350,968 and Pixel 3a to 12,192,768 (`A`).
+  No mix line differs. Diff in the notes folder, `spec-120-build-sweep-diff.txt`.
+- **AC7, peaks** (`reports/perf/spec-120.toml`, one full sweep at the defaults from
+  `c8622b8`, 477 s, load 6.2 at the start from macOS indexing daemons and 3.9 at
+  the end, exit 0 against the baseline, every digest equal), against
+  `spec-112-verify.toml`: mono `develop` Q2 0.798, Q3 0.790, SL3 0.786, Q2
+  Monochrom 0.798, Pixel 7 Pro 0.786 (ceiling 0.84); M11 `develop` 1.000; every
+  other row at most 1.002 (ceiling 1.02). Q3 577.1 to 456.1 MB. Highest time row
+  1.063 (Q2 `unpack`, untouched; sanity bound 1.10).
+- **AC8, rounds** (`just perf-bench --rounds 5 --against` `main` `23234b5`'s
+  `perf-bench` built in a scratch worktree with its own `target/`, `--entry
+  develop`, one body per run, 14:15 to 14:35, load 2.1 to 4.1, none of my own jobs
+  running; median-of-bests, branch over `main`; no SLOW-CHILD, every child's
+  digest equal):
+  - mono `develop`: Q3 0.662 [401.4–416.5 vs 607.8–642.2 ms, disjoint], Q2 0.662,
+    SL3 0.646, Q2 Monochrom 0.662 (ceiling 0.72); Pixel 7 Pro 0.878 (ceiling 0.93);
+    M11 1.029 [87.6–89.2 vs 85.0–88.6, overlapping] (ceiling 1.04).
+  - `developed_mix` / `developed_mix_scratch`: Q3 0.995 / 1.000, Q2 0.999 / 0.996,
+    SL3 1.000 / 0.998, Pixel 7 Pro 1.001 / 1.003, M11 0.998 / 0.997 (ceiling 1.04).
+  Output in the notes folder, `spec-120-build-rounds-output.txt`.
+- **Versions.** `DEVELOP_VERSION` `"9"` and `MONO_MIX_VERSION` `"1"` unchanged; no
+  output changed.
 
 ### Cost self-report
 
-Mirror what you put in the `handback:` front-matter, and say where the number
-came from. **This is the number that lands in the spec** — the orchestrator
-transcribes it via `just handback-sync`, it does not estimate it.
-
-- **Tokens (total):** <real number, or null + why>
-- **Estimated USD:** <number, or null>
-- **Duration (minutes):** <estimate>
-- **Source of the number:** `/cost` | API `usage` | harness report | none available
+- **Tokens (total):** __TOKENS__
+- **Estimated USD:** __USD__
+- **Duration (minutes):** __MIN__
+- **Source of the number:** this session's own transcript (`8be6110c-…jsonl`, the
+  scratchpad's session id), per `docs/cost-tracking.md` "Measuring a cycle":
+  deduplicated by `message.id`, largest `output_tokens` per message, input + cache
+  creation + cache read + output. Taken while the session was live, so a floor.
 
 ### Drift and new artifacts
 
-- **New decisions emitted:**
-  - `DEC-NNN` — <title> (if any)
+- **New decisions emitted:** none (`DEC-101` stays proposed until the ship).
 - **Deviations from spec:**
-  - [list]
+  - `crop_and_orient_from_active_into` is `#[cfg(test)]` now (no non-test caller
+    remains); the spec did not say what to do with it. Its doc says it is the
+    framed warp's test oracle.
+  - The design's test files were not rustfmt-clean; a separate commit formats them
+    (no value or assertion changed).
+  - `warp_framed_into` keeps its `out_height` parameter (as `_out_height`) so the
+    spec's signature and the tests' calls hold; the walk needs only the width.
 - **Follow-up work identified:**
-  - [any new specs that should be added to the stage's backlog]
+  - none new. SPEC-121 (threaded develop) can band `normalize_active_area_in_place`
+    and `framed_walk` by rows as written.
 
 ### Reflection (3 questions, short answers)
 
 1. **What was unclear in the spec or handoff that slowed you down?**
-   — <answer>
+   — Very little. The fate of the now-unused gather was not stated, and M1's
+   distinguishing test is listed as "AC3 and AC1" though only AC1 (and the other
+   develop pins) can see it, since AC3 calls `warp_framed_into` directly.
 
 2. **Was there a constraint or decision that should have been listed but wasn't?**
-   — <answer>
+   — That the design's failing tests should be committed rustfmt-clean (or that
+   the build may format them in its own commit); `just fmt-check` would fail on
+   them as written.
 
 3. **If you did this task again, what would you do differently?**
-   — <answer>
+   — Write the mutant patches against a test-only helper with its `cfg` in mind
+   from the start (M5 first failed to compile), and run `cargo fmt` before the
+   test commit so the formatting lands with the tests.
