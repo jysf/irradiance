@@ -55,7 +55,7 @@ handback:
   estimated_usd: 7.94              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
   duration_minutes: 55
   branch: verify/spec-119-reshaped-ljpeg-strips
-  pr: null
+  pr: 452
   completed_at: 2026-12-04         # YYYY-MM-DD
   notes: "Verify in a side session started by the PROJ-006 orchestrator. A FLOOR measured before the handback commit over transcript 00215345-e358-4392-95a5-7e47cc385378.jsonl plus its one web-fetch subagent (62 unique message.ids, largest output_tokens each; claude-opus-5-5, the subagent claude-haiku-5-5, priced at Opus rates, a slight over-count): input 134 + cache-creation 185,758 (176,915 1-hour, 8,843 5-minute) + cache-read 10,469,875 + output 35,002, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x, 5-minute writes 1.25x. The commit, PR and CI wait come after; the ship re-sums the whole transcript."
   synced_at: null
@@ -127,7 +127,7 @@ If you cannot complete the task:
 
 ### Execution notes
 
-- **Branch / PR:** `verify/spec-119-reshaped-ljpeg-strips`, stacked on `fix/spec-119-reshaped-ljpeg-strips` (PR 451).
+- **Branch / PR:** `verify/spec-119-reshaped-ljpeg-strips`, stacked on `fix/spec-119-reshaped-ljpeg-strips` (PR 451), https://github.com/jysf/irradiance/pull/452
 - **Completed at:** 2026-12-04
 - **Build head checked:** `9e5247b`, equal to `origin/fix/spec-119-reshaped-ljpeg-strips` (read with `/usr/bin/git`).
 - **All acceptance criteria met?** Yes, AC1 to AC9, each checked with my own evidence below. The lint, fmt, doc, no-allow, wasm and fuzz gates are taken from the build's handback and CI, not re-run here.
