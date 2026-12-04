@@ -3190,7 +3190,7 @@ mod tests {
                             let n = (out.0 * out.1) as usize;
                             let mut got = vec![SENTINEL; n];
                             let mut want = vec![0u16; n];
-                            warp_framed_into(warp, &g, out.0, out.1, &active, &mut got).unwrap();
+                            warp_framed_into(warp, &g, out.0, out.1, &active, g.active_width as usize, &mut got).unwrap();
                             warp_then_gather(warp, &g, out, &active, &mut want);
                             let case = format!(
                                 "{name} o{orientation} full {full} orient {apply_orientation} {warp:?}"
@@ -3204,6 +3204,122 @@ mod tests {
             }
         }
         assert_eq!(cases, 3 * 4 * 8 * 4);
+    }
+
+    /// SPEC-120 AC3 (`DEC-101` item 2): the framed warp reads its `ActiveArea`
+    /// from a plane-shaped buffer in place, at row stride `W` from the
+    /// `ActiveArea`'s top-left, which is how the mono develop with
+    /// `FixBadPixelsConstant` reads its fixed and normalised plane copy. For
+    /// planes with the `ActiveArea` inset on every side (so a stride of `aw`,
+    /// a missing row offset or a missing column offset reads the border, which
+    /// holds values no `ActiveArea` sample has), every orientation, both
+    /// framings, orientation applied or not, crops at odd origins and one less
+    /// than the area, four warps (the identity among them), the write equals
+    /// the warp then the gather over the compacted `ActiveArea`, and writes
+    /// every `dst` sample. With the stride equal to `aw` and no border it is
+    /// today's call.
+    #[test]
+    fn framed_warp_reads_the_active_area_in_place_at_the_plane_stride() {
+        const SENTINEL: u16 = 0xBEEF;
+        const BORDER: u16 = 0xFFF1;
+        let w = |kr: [f64; 4], cx: f64, cy: f64| crate::opcode::WarpRect {
+            kr,
+            kt: [0.0, 0.0],
+            cx,
+            cy,
+            planes: 1,
+        };
+        let warps = [
+            w([0.999251106, -0.0613765129, -0.0939155414, 0.0558820092], 0.5, 0.5),
+            w([1.0, -0.35, 0.12, -0.04], 0.37, 0.61),
+            w([0.97, 0.21, 0.08, 0.03], 0.5, 0.5),
+            w([1.0, 0.0, 0.0, 0.0], 0.5, 0.5),
+        ];
+        // (plane width, plane height, left, top, aw, ah)
+        let planes = [
+            (31u32, 22u32, 3u32, 2u32, 23u32, 17u32),
+            (9, 8, 4, 3, 1, 4),
+            (9, 8, 2, 5, 6, 1),
+            (5, 5, 2, 2, 1, 1),
+            (23, 17, 0, 0, 23, 17),
+        ];
+        let mut cases = 0;
+        for (pw, ph, left, top, aw, ah) in planes {
+            let value = |x: u32, y: u32| -> u16 {
+                u16::try_from(((y * aw + x) * 7919 + 1234) % 60000 + 17).unwrap()
+            };
+            let active: Vec<u16> = (0..ah)
+                .flat_map(|y| (0..aw).map(move |x| (x, y)))
+                .map(|(x, y)| value(x, y))
+                .collect();
+            let mut plane = vec![BORDER; (pw * ph) as usize];
+            for y in 0..ah {
+                for x in 0..aw {
+                    plane[((top + y) * pw + left + x) as usize] = value(x, y);
+                }
+            }
+            let origin = (top * pw + left) as usize;
+            let crops = [
+                (1u32.min(aw - 1), 1u32.min(ah - 1), aw - 1u32.min(aw - 1), ah - 1u32.min(ah - 1)),
+                (0, 0, aw, ah),
+            ];
+            for warp in &warps {
+                for (ox, oy, cw, ch) in crops {
+                    for orientation in 1..=8u32 {
+                        for full in [false, true] {
+                            for apply_orientation in [true, false] {
+                                let options = DevelopOptions {
+                                    framing: if full {
+                                        Framing::FullActiveArea
+                                    } else {
+                                        Framing::StandardCrop
+                                    },
+                                    apply_orientation,
+                                    ..DevelopOptions::default()
+                                };
+                                let geometry = Geometry {
+                                    active_left: left,
+                                    active_top: top,
+                                    active_width: aw,
+                                    active_height: ah,
+                                    crop_origin_x: ox,
+                                    crop_origin_y: oy,
+                                    crop_width: cw.max(1),
+                                    crop_height: ch.max(1),
+                                    orientation,
+                                };
+                                let g = apply_options(geometry, &options);
+                                let out =
+                                    oriented_dimensions(g.orientation, g.crop_width, g.crop_height);
+                                let n = (out.0 * out.1) as usize;
+                                let mut want = vec![0u16; n];
+                                warp_then_gather(warp, &g, out, &active, &mut want);
+                                let mut got = vec![SENTINEL; n];
+                                warp_framed_into(
+                                    warp,
+                                    &g,
+                                    out.0,
+                                    out.1,
+                                    &plane[origin..],
+                                    pw as usize,
+                                    &mut got,
+                                )
+                                .unwrap();
+                                let case = format!(
+                                    "{pw}x{ph} at ({left}, {top}) {aw}x{ah} crop ({ox}, {oy}) \
+                                     o{orientation} full {full} orient {apply_orientation} {warp:?}"
+                                );
+                                assert_eq!(got, want, "{case}");
+                                assert!(!want.contains(&SENTINEL), "{case}: oracle hit the sentinel");
+                                assert!(!got.contains(&BORDER), "{case}: read the border");
+                                cases += 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(cases, 5 * 4 * 2 * 8 * 4);
     }
 
     /// SPEC-112 AC3: the framed warp keeps `apply_warp_into`'s refusals and
@@ -3231,12 +3347,12 @@ mod tests {
         };
         let mut dst = vec![7u16; 12];
         assert!(matches!(
-            warp_framed_into(&bad, &geometry, 4, 3, &active, &mut dst),
+            warp_framed_into(&bad, &geometry, 4, 3, &active, 4, &mut dst),
             Err(Error::UnsupportedWarpTangentialTerms { .. })
         ));
         bad.cx = f64::NAN;
         assert!(matches!(
-            warp_framed_into(&bad, &geometry, 4, 3, &active, &mut dst),
+            warp_framed_into(&bad, &geometry, 4, 3, &active, 4, &mut dst),
             Err(Error::NonFiniteWarpCoefficients)
         ));
         assert_eq!(dst, vec![7u16; 12], "nothing written on refusal");
@@ -3305,7 +3421,7 @@ mod tests {
                                     let n = (out.0 * out.1) as usize;
                                     let mut got = vec![SENTINEL; n];
                                     let mut want = vec![0u16; n];
-                                    warp_framed_into(warp, &g, out.0, out.1, &active, &mut got)
+                                    warp_framed_into(warp, &g, out.0, out.1, &active, g.active_width as usize, &mut got)
                                         .unwrap();
                                     warp_then_gather(warp, &g, out, &active, &mut want);
                                     assert_eq!(

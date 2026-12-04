@@ -1236,13 +1236,14 @@ fn ac4_held_files_match_the_oracle_and_the_digests() {
             );
         }
         // Pixel 3a and 7 Pro: the mono develop's own warp scratch for mono_of
-        // is 2A; the mix's is A + T since SPEC-112 (it was the same 2A).
+        // is A since SPEC-120 (2A before it); the mix's is A + T since
+        // SPEC-112 (it was the same 2A).
         if held.file.starts_with("GOOGLE-PIXEL-3A") || held.file.starts_with("GOOGLE-PIXEL-7") {
             let o = DevelopOptions::default();
             let mono = scratch_len(&mono_of(&sensor), &o).unwrap();
             assert_same!(
                 scratch_len(&sensor, &with_mix(&o, LUMINANCE)),
-                Ok::<usize, Error>(mono / 2 + strip_t(sensor.width, sensor.height) as usize),
+                Ok::<usize, Error>(mono + strip_t(sensor.width, sensor.height) as usize),
                 "{}",
                 held.file
             );

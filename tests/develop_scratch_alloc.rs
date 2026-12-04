@@ -517,6 +517,15 @@ fn develop_with_into_allocates_once() {
         "both: one allocation of scratch_len samples"
     );
 
+    // SPEC-120 (DEC-101 item 3): both is P and a warp alone is A samples.
+    assert_eq!(n, 80, "both: P");
+    let warp_only = case_sensor(false, true, 1);
+    let mut dst = vec![0u16; dst_len(&warp_only, &options)];
+    let (result, allocations, bytes) =
+        counted(|| develop_with_into(&warp_only, &src, &mut dst, &options).is_ok());
+    assert!(result);
+    assert_eq!((allocations, bytes), (1, 42 * 2), "warp only: one allocation of A samples");
+
     let neither = case_sensor(false, false, 1);
     let mut dst = vec![0u16; dst_len(&neither, &options)];
     let (result, allocations, _) =
@@ -532,8 +541,8 @@ fn develop_with_into_allocates_once() {
         assert!(result, "{path}: develops");
         assert_eq!(
             (allocations, bytes),
-            (1, 189_415_424),
-            "{path}: one allocation of P + A samples (6 / 283,943,504 before SPEC-065)"
+            (1, 94_887_936),
+            "{path}: one allocation of P samples (P + A = 189,415,424 bytes before SPEC-120; 6 / 283,943,504 before SPEC-065)"
         );
     }
 }
