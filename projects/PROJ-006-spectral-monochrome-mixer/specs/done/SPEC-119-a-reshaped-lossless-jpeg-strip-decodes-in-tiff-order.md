@@ -6,19 +6,19 @@
 task:
   id: SPEC-119
   type: story                      # epic | story | task | bug | chore
-  cycle: verify  # frame | design | build | verify | ship
+  cycle: ship  # frame | design | build | verify | ship
   blocked: false
   priority: medium                 # critical | high | medium | low
   complexity: S                    # XS | S | M | L | XL | XXL — the EXPECTED size, set at design
                                    #   (XL/XXL almost certainly means it's a stage, not a spec)
-  complexity_actual: null          # stamped at ship: what it ACTUALLY took, same scale.
+  complexity_actual: S             # stamped at ship: what it ACTUALLY took, same scale.
                                    #   Expected-vs-actual drift is what `just calibration` reads.
-  verify_verdict: null             # approved | punch-list | rejected — the OUTCOME of the verify
+  verify_verdict: approved  # approved | punch-list | rejected — the OUTCOME of the verify
                                    #   cycle, stamped by `just advance-cycle` when the spec leaves
                                    #   verify (same three verdicts Prompt 4 already returns).
                                    #   Recorded in front-matter, not just prose, so "verify never
                                    #   rejects anything" stops being a hunch and becomes a number.
-  verify_rounds: []                # every verify outcome, oldest first, appended by
+  verify_rounds: [approved]  # every verify outcome, oldest first, appended by
                                    #   `just advance-cycle` each time the spec leaves verify.
                                    #   verify_verdict keeps only the LAST one, so a spec sent
                                    #   back and then approved read as "approved": irradiance's
@@ -73,15 +73,45 @@ cost:
       agent: claude-opus-5-5
       interface: other
       basis: transcript
-      tokens_total: 24666328
-      estimated_usd: 17.08
+      tokens_total: 40807013
+      estimated_usd: 26.11
       duration_minutes: 20
       recorded_at: 2026-12-03
-      notes: "Design in a side session started by the PROJ-006 orchestrator. A hand T.81 lossless-JPEG encoder in a scratch Python script built 14 reshaped and matching frames in tiny LinearRaw DNGs. Adobe dng_validate 1.7.1 stage 1 was the oracle (it caught one encoder bug), read back by a separate script. A scratch probe crate ran them on main, on a one-call-site prototype and on a tile-guard mutant. The SDK reader and writer sources and the DNG 1.7.1 PDF were read for the rule. A 17-file corpus header walk of every SOF-3 frame. The prototype's full suite with the corpus set: 1,156 passed, the 4 pre-approved moves. Then DEC-100, this design, HANDOFF-240 and the build prompt. No repo source edited. A FLOOR measured just before the commit over transcript 8bc93e6f-3195-4a65-a35a-736fd9634e73.jsonl (113 unique message.ids, all claude-opus-5-5, no subagents): input 225 + cache-creation 263,906 (all 1-hour) + cache-read 24,310,686 + output 91,511, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The commit, PR and CI wait come after; the ship re-sums the whole transcript."
+      notes: "Design in a side session started by the PROJ-006 orchestrator. A hand T.81 lossless-JPEG encoder in a scratch Python script built 14 reshaped and matching frames in tiny LinearRaw DNGs. Adobe dng_validate 1.7.1 stage 1 was the oracle (it caught one encoder bug), read back by a separate script. A scratch probe crate ran them on main, on a one-call-site prototype and on a tile-guard mutant. The SDK reader and writer sources and the DNG 1.7.1 PDF were read for the rule. A 17-file corpus header walk of every SOF-3 frame. The prototype's full suite with the corpus set: 1,156 passed, the 4 pre-approved moves. Then DEC-100, this design, HANDOFF-240 and the build prompt. No repo source edited. A FLOOR measured just before the commit over transcript 8bc93e6f-3195-4a65-a35a-736fd9634e73.jsonl (113 unique message.ids, all claude-opus-5-5, no subagents): input 225 + cache-creation 263,906 (all 1-hour) + cache-read 24,310,686 + output 91,511, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The commit, PR and CI wait come after; the ship re-sums the whole transcript. RE-SUMMED AT SHIP over the whole transcript (160 unique message.ids, all claude-opus-5-5, no subagents): input 333 + cache-creation 311,135 (all 1-hour) + cache-read 40,383,255 + output 112,290, same prices. The 24,666,328 floor above was taken before the commit; the rest is the commit, the PR and folding in the maintainer's Q1 to Q5 answers."
+    - cycle: build
+      handoff: HANDOFF-240
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 25199563
+      estimated_usd: 16.8
+      duration_minutes: 75
+      recorded_at: 2026-12-04
+      notes: "A FLOOR measured just before the handback commit over transcript 61eefdc8-919a-4fea-9545-4eb64e5ccd30.jsonl (93 unique message.ids, all claude-opus-5-5, no subagents): input 193 + cache-creation 235,746 (all 1-hour) + cache-read 20,989,412 + output 68,393, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The handback commit, the push and the CI wait come after; the ship re-sums the whole transcript. RE-SUMMED AT SHIP over the whole transcript, the handback commit and PR included (106 unique message.ids, all claude-opus-5-5, no subagents): input 223 + cache-creation 245,145 (all 1-hour) + cache-read 24,877,954 + output 76,241, same prices; HANDOFF-240 keeps the 21,293,744 floor it reported."
+    - cycle: verify
+      handoff: HANDOFF-241
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 13965168
+      estimated_usd: 10.06
+      duration_minutes: 55
+      recorded_at: 2026-12-04
+      notes: "Verify in a side session started by the PROJ-006 orchestrator. A FLOOR measured before the handback commit over transcript 00215345-e358-4392-95a5-7e47cc385378.jsonl plus its one web-fetch subagent (62 unique message.ids, largest output_tokens each; claude-opus-5-5, the subagent claude-haiku-5-5, priced at Opus rates, a slight over-count): input 134 + cache-creation 185,758 (176,915 1-hour, 8,843 5-minute) + cache-read 10,469,875 + output 35,002, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x, 5-minute writes 1.25x. The commit, PR and CI wait come after; the ship re-sums the whole transcript. RE-SUMMED AT SHIP over the whole transcript plus the subagent (76 unique message.ids): input 166 + cache-creation 202,285 (193,442 1-hour, 8,843 5-minute) + cache-read 13,714,290 + output 48,427, same prices; HANDOFF-241 keeps the 10,690,769 floor it reported."
+    - cycle: ship
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 7888643
+      estimated_usd: 5.88
+      duration_minutes: 45
+      recorded_at: 2026-12-04
+      notes: "Ship in a side session started by the PROJ-006 orchestrator: verify note N-2 fixed (the tile message test pins decodes to 32x8 and the 16x16 tile, red under V4 in a scratch copy, green on the real code); N-4 fixed (a reshaped second tile and reshaped partial final tiles, from the verify's probes, all 12 cases red with the tile check removed in a scratch copy, green on the real code); N-1, N-3, N-5 no action; the design, build and verify sessions re-summed over their whole transcripts; the full corpus suite (1,193 passed, 1 ignored, 17 of 17 files); the gates; the archive. A FLOOR measured before the commit over transcript 8048a95b-60b3-4879-b24b-6195f4ddd2f5.jsonl (53 unique message.ids, all claude-opus-5-5, no subagents): input 109 + cache-creation 140,574 (all 1-hour) + cache-read 7,723,382 + output 24,578, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The commit, PR and CI wait come after."
   totals:
-    tokens_total: 0
-    estimated_usd: 0
-    session_count: 0
+    tokens_total: 87860387
+    estimated_usd: 58.85
+    session_count: 4
+shipped_at: 2026-12-04
 ---
 
 # SPEC-119: a reshaped lossless-JPEG strip decodes in TIFF order
@@ -547,40 +577,44 @@ comment changes (it now decodes).
 
 ## Follow-ups
 
+Raised at design (`FU-1`) and in HANDOFF-241 (verify), numbered as the verify
+numbered them. Nothing in the shipped code is open.
+
 | ID | Finding | Disposition |
 |---|---|---|
 | `FU-1` | Design (Q2): a reshaped lossless-JPEG tile, valid DNG and decoded by Adobe's reader in flat TIFF order, stays refused as `LjpegReshapedTileUnsupported`. Supporting it means reconstructing each tile in JPEG coordinates and placing the samples through the tile window, including an edge tile's padding, which needs a scratch buffer per tile (against `DEC-016` and the `*_alloc` tests, or a caller-owned scratch API) or a per-sample index map in the decode's inner loop (a STAGE-041 perf check). Expected size M to L. No held file and no checked writer needs it | `deferred` — maintainer, 2026-12-04: a follow-up after STAGE-042, not part of SPEC-119; tracked as the signal `reshaped-ljpeg-tile-support` (`guidance/signals.yaml`). Trigger: a real file with a reshaped tile, or a request from a consumer |
+| `N-1` | Approval: the strip change is right against Adobe's SDK reader and the verify's own T.81 decoder; the tile refusal holds for full, edge, partial final and later tiles | `no action` — an approval, not a finding |
+| `N-2` | `reshaped_tile_display_says_unsupported` checked that "32x8" and "16x16" both appear, not which is which, so V4 (the two shapes swapped in the message) was caught only by `tile_guard_red_proof`'s message prefix | `fixed` — the fast test's needles are now "decodes to 32x8" and "the 16x16 tile". Under V4 in a scratch copy it fails ("decodes to 32x8" missing from "... decodes to 16x16 ..., the 32x8 tile's ..."; 9 passed, 1 failed); green on the real code |
+| `N-3` | The verify could not re-read the DNG 1.7.1.0 PDF (Adobe refuses automated fetches); the `Compression` 7 quote is the design's, and the behaviour was checked in the SDK 1.7.1 reader source | `no action` — the rule rests on two independent checks (the design's PDF quote and the verify's SDK source read), which agree; no local PDF copy is needed to ship |
+| `N-4` | No build test put a reshaped tile anywhere but as the only tile | `fixed` — `tests/ljpeg_reshaped_frames.rs` `a_reshaped_second_tile_is_refused` (a 32 x 16 plane, [T1, T2] and [T1, T3]) and `a_reshaped_partial_final_tile_is_refused` (20 x 5 [T1, T2] and [T1, T3]; 20 x 20 with only the bottom-right tile reshaped, and with only the top-right one), both byte orders, both decode paths, expecting `LjpegReshapedTileUnsupported { 16, 16, 32, 8 }`. With the tile check replaced by the strip's sample-count check in a scratch copy, both tests fail and a per-case probe shows all 12 cases red; on the real code all 12 pass |
+| `N-5` | The fuzz hook's new invariant was not re-fuzzed by the verify | `no action` — the build's 600 s `fuzz-ljpeg` and `fuzz-plane` runs (13.9M and 15.2M runs, no crash) and CI's fuzz job cover it, and the ship changes no `src/` |
 
 ## Reflection
 
-*Appended during **ship**. Three questions, short answers.*
-
 1. **What would I do differently next time?**
-   — <answer>
+   — Write a message test's needles as the phrase around each number, not the
+   number alone, whenever a message carries two values of the same form (two
+   sizes here). Both sizes appearing proves nothing about which is which, and V4
+   lived until the red-proof's prefix caught it. And put a tile-level rule's
+   cases in every tile position (later, partial final) from the start, not only
+   the only tile; the ship added them in a few lines from the verify's probes.
 
 2. **Does any template, constraint, or decision need updating?**
-   — <answer — if yes but not done this session, record it in
-   `/guidance/signals.yaml`: `type: lesson` (with its N-count) for a recurring
-   coding pattern, `type: process-debt` for tooling/process friction. A close
-   then forces the decision. See `docs/signals.md`.>
+   — No. DEC-100 (amending DEC-047) holds as accepted. FU-1 stays the open signal
+   `reshaped-ljpeg-tile-support` for the STAGE-042 close to dispose of.
 
 3. **Is there a follow-up spec I should write now before I forget?**
-   — <answer>
+   — Not now. Reshaped-tile support (FU-1, size M to L) is wanted after
+   STAGE-042, not inside it; the stage close decides where it lands.
 
-4. **Where was the worst defect caught?** — one word from a fixed vocabulary so
-   the defect-escape distribution is greppable across specs:
-   `design` | `build` | `verify` | `ship` | `escaped` (reached prod/runtime) |
-   `none` (clean first try).
-   — <one word>
-   *(Runtime/operational defects — the escape-prone class — only exist once the
-   artifact meets its real host. `escaped` here is a signal to strengthen the
-   §12 behavioral pre-flight for that surface.)*
+4. **Where was the worst defect caught?** — design
+   *(R5's hand frame, the oracle's input, was first encoded with its post-restart
+   line predicted from line 0; `dng_validate` caught it at design. No code defect
+   reached verify; the verify's notes were test gaps, closed here.)*
 
-5. **What can a user do now that they couldn't before?** — one sentence,
-   before → after; quote the confirming number if one exists, name the outcome
-   if not. Write `none` if this spec has no user-visible outcome — that is a
-   real, greppable result, not a blank. This is the line a downstream work-log's
-   `impact` field is transcribed from, and both halves are already written above
-   (## Context is the before, ## Goal is the after): confirm the prediction,
-   don't reconstruct it from memory.
-   — <answer | none>
+5. **What can a user do now that they couldn't before?** — Before, a
+   `Compression 7` strip whose lossless-JPEG frame held the strip's sample count in
+   another shape (DNG 1.7.1 allows it, and Adobe's reader decodes it) was refused
+   as corrupt. After, it decodes in TIFF raster order, matching `dng_validate` on
+   all 14 hand-encoded frames, and a reshaped tile is refused as unsupported with
+   its own error instead of as corrupt; no held corpus file's output changed.

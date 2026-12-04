@@ -58,7 +58,7 @@ handback:
   pr: 451
   completed_at: 2026-12-03         # YYYY-MM-DD
   notes: "A FLOOR measured just before the handback commit over transcript 61eefdc8-919a-4fea-9545-4eb64e5ccd30.jsonl (93 unique message.ids, all claude-opus-5-5, no subagents): input 193 + cache-creation 235,746 (all 1-hour) + cache-read 20,989,412 + output 68,393, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The handback commit, the push and the CI wait come after; the ship re-sums the whole transcript."  # if unusual; double-quote it — an unquoted " #" starts a YAML comment
-  synced_at: null                  # stamped by `just handback-sync` — do not edit
+  synced_at: 2026-12-04
 ---
 
 # HANDOFF-240: a reshaped lossless-JPEG strip decodes in TIFF order
