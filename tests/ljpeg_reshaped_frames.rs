@@ -639,7 +639,94 @@ fn reshaped_tile_display_says_unsupported() {
         decoded_height: 8,
     }
     .to_string();
-    for needle in ["32x8", "16x16", "reshaped", "unsupported"] {
+    // The two shapes are pinned to their roles (SPEC-119 verify note N-2): a
+    // message with the frame's and the tile's shapes swapped still contains
+    // both "32x8" and "16x16", so the needles carry the words around them.
+    for needle in [
+        "decodes to 32x8",
+        "the 16x16 tile",
+        "reshaped",
+        "unsupported",
+    ] {
         assert!(msg.contains(needle), "{needle:?} missing from {msg:?}");
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SPEC-119 verify note N-4: a reshaped tile that is not the only tile
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// A plane of `16 × 16` tiles, one `chunks` entry per tile in row-major order.
+fn tile_grid_dng(order: Order, size: (u32, u32), chunks: &[&[u8]]) -> Vec<u8> {
+    let organisation = Organisation::Tiles {
+        tile_width: 16,
+        tile_length: 16,
+        edge_fill: 0,
+    };
+    write(order, size.0, size.1, organisation, chunks)
+}
+
+/// The plane validates, and both decode paths refuse it with the reshaped-tile
+/// error for a 16 × 16 tile decoded as 32 × 8 (T2 and T3 both hold 256
+/// samples as 32 × 8 by `samples_per_line × components`). The plane may hold
+/// earlier tiles' samples when the refusal comes, so it is not checked.
+fn assert_reshaped_tile_refused(label: &str, data: &[u8]) {
+    let (v, u) = unpack(data);
+    assert!(v.is_ok(), "{label}: validate does not decode, got {v:?}");
+    let (err, _) = u.expect_err(label);
+    assert!(
+        matches!(
+            err,
+            Error::LjpegReshapedTileUnsupported {
+                tile_width: 16,
+                tile_length: 16,
+                decoded_width: 32,
+                decoded_height: 8,
+            }
+        ),
+        "{label}: got {err:?}"
+    );
+    assert_eq!(err.kind(), ErrorKind::Unsupported, "{label}");
+    let unit_err = unpack_by_units(data).expect_err(label);
+    assert_eq!(
+        format!("{unit_err:?}"),
+        format!("{err:?}"),
+        "{label}: the same error unit by unit"
+    );
+}
+
+#[test]
+fn a_reshaped_second_tile_is_refused() {
+    // A 32 × 16 plane of two full tiles: T1 (the matching control) first,
+    // then a reshaped tile.
+    for order in [Order::Little, Order::Big] {
+        for (label, second) in [("[T1, T2]", &T2[..]), ("[T1, T3]", &T3[..])] {
+            let data = tile_grid_dng(order, (32, 16), &[&T1, second]);
+            assert_reshaped_tile_refused(&format!("32x16 {label} {order:?}"), &data);
+        }
+    }
+}
+
+/// One tile-grid case: its label, plane size and tiles in row-major order.
+type GridCase = (&'static str, (u32, u32), &'static [&'static [u8]]);
+
+#[test]
+fn a_reshaped_partial_final_tile_is_refused() {
+    let cases: [GridCase; 4] = [
+        // 20 × 5: the second tile shows 4 × 5 of its 16 × 16.
+        ("20x5 [T1, T2]", (20, 5), &[&T1, &T2]),
+        ("20x5 [T1, T3]", (20, 5), &[&T1, &T3]),
+        // 20 × 20, a 2 × 2 grid: only the bottom-right (partial both ways)
+        // tile is reshaped.
+        ("20x20 [T1, T1, T1, T3]", (20, 20), &[&T1, &T1, &T1, &T3]),
+        // The same grid with the top row's partial tile reshaped and the
+        // bottom row matching.
+        ("20x20 [T1, T2, T1, T1]", (20, 20), &[&T1, &T2, &T1, &T1]),
+    ];
+    for order in [Order::Little, Order::Big] {
+        for (label, size, chunks) in cases {
+            let data = tile_grid_dng(order, size, chunks);
+            assert_reshaped_tile_refused(&format!("{label} {order:?}"), &data);
+        }
     }
 }

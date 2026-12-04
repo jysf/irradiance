@@ -2320,6 +2320,14 @@ signals:
       with no decoder pixels to digest and a six-file corpus comparison needed less than the
       decoder-correctness specs' 60M; the floor-of-60M reading above was sized from those.
       Not an undershoot; stays at N=2.
+      ══ SPEC-119 SHIP, 2026-12-04: a mild undershoot, an S spec, about 1.46 times ══
+      Estimate 60M as a four-cycle sum (design 20M, build 18M, verify 14M, ship 8M); actual,
+      re-summed from the transcripts: design 40.8M, build 25.2M, verify 14.0M, ship 7.9M
+      as a floor, 87.9M in all (58.85 USD). The verify and ship landed; the design doubled
+      its guess (a hand T.81 encoder, 14 frames through dng_validate, a corpus walk, a
+      prototype suite run, then folding in the maintainer's answers in the same session),
+      and the build ran over on hand-literal fixtures and two 600 s fuzz runs. Under 2x;
+      stays at N=2.
   - id: single-perf-sweep-cannot-judge-a-thin-time-ceiling
     type: process-debt
     summary: "A pre-registered time ceiling with a margin under about 2 % cannot be judged from one just perf-bench sweep on this laptop: about one child process in five runs 25 to 35 % slow for its whole life and does not reproduce, and runs outside that mode still spread by a few percent. A single sweep under the ceiling can be luck; acceptance should rest on repeated runs of the target rows, or the harness should flag a slow-mode child."
@@ -2534,3 +2542,6 @@ signals:
       API) or a per-sample index map in the decode's inner loop (needs a STAGE-041-style
       perf check). Trigger: a real file with a reshaped tile, or a consumer asking. The
       STAGE-042 close decides whether it becomes a spec in a later stage or stays on watch.
+      SPEC-119 shipped 2026-12-04 with this still open: the ship added tests that a reshaped
+      second tile and reshaped partial final tiles are refused too, so the refusal is
+      pinned in every tile position that support would have to change.
