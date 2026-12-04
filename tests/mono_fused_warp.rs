@@ -20,8 +20,8 @@
 mod opcode_support;
 
 use irradiance::develop::{
-    develop_with_into, develop_with_scratch_into, output_dimensions_with, scratch_len,
-    BlackLevels, DevelopOptions, Framing,
+    develop_with_into, develop_with_scratch_into, output_dimensions_with, scratch_len, BlackLevels,
+    DevelopOptions, Framing,
 };
 use irradiance::ifd::{ActiveArea, DefaultCropOrigin, DefaultCropSize, Sensor};
 
@@ -252,37 +252,160 @@ fn digest(f: Fixture, case: Case, levels: Levels) -> u64 {
     }
     // Most of the 128 options values develop; a pin made only of refusals
     // could not see the warp.
-    assert!(developed >= 64, "{f:?} {case:?} {levels:?}: {developed} developed");
+    assert!(
+        developed >= 64,
+        "{f:?} {case:?} {levels:?}: {developed} developed"
+    );
     h
 }
 
 /// `(fixture, case, levels, pin)`, taken on `main` `426aa93` (before
 /// `SPEC-120`). A pin that misses is reported, never edited.
 const PINS: [(&str, Case, Levels, u64); 24] = [
-    ("bordered 10x8", Case::WarpOnly, Levels::Uniform, 0x551fdf1f7cc610ed),
-    ("bordered 10x8", Case::WarpOnly, Levels::Pattern, 0x346c3da886aaf4bd),
-    ("bordered 10x8", Case::WarpOnly, Levels::Gain, 0x4bd6340e4c172f75),
-    ("bordered 10x8", Case::FixAndWarp, Levels::Uniform, 0xf57fcf734f64c17d),
-    ("bordered 10x8", Case::FixAndWarp, Levels::Pattern, 0xa297a9ddf5e4bdad),
-    ("bordered 10x8", Case::FixAndWarp, Levels::Gain, 0xe92bbae46d81ed1d),
-    ("odd 37x29", Case::WarpOnly, Levels::Uniform, 0x0950352d38fcc48d),
-    ("odd 37x29", Case::WarpOnly, Levels::Pattern, 0xcf5988e128904135),
-    ("odd 37x29", Case::WarpOnly, Levels::Gain, 0xb1bb27350a50381d),
-    ("odd 37x29", Case::FixAndWarp, Levels::Uniform, 0xf8dce9de2c81f1e5),
-    ("odd 37x29", Case::FixAndWarp, Levels::Pattern, 0xff1c6ff7b0c8556d),
-    ("odd 37x29", Case::FixAndWarp, Levels::Gain, 0x105caade3dfb9dbd),
-    ("one column 6x9", Case::WarpOnly, Levels::Uniform, 0xe091fbc8d6ff76e5),
-    ("one column 6x9", Case::WarpOnly, Levels::Pattern, 0x70081c4b3f95d6d5),
-    ("one column 6x9", Case::WarpOnly, Levels::Gain, 0xa3dbcde30c13c505),
-    ("one column 6x9", Case::FixAndWarp, Levels::Uniform, 0x7759eeb6ad334ea5),
-    ("one column 6x9", Case::FixAndWarp, Levels::Pattern, 0x9bec05324b2c4e25),
-    ("one column 6x9", Case::FixAndWarp, Levels::Gain, 0x221d5975a5c5be25),
-    ("one pixel 5x5", Case::WarpOnly, Levels::Uniform, 0x654a22e8ee570065),
-    ("one pixel 5x5", Case::WarpOnly, Levels::Pattern, 0x76bfa7f59144fe65),
-    ("one pixel 5x5", Case::WarpOnly, Levels::Gain, 0xb5c1d230d39e42a5),
-    ("one pixel 5x5", Case::FixAndWarp, Levels::Uniform, 0x654a22e8ee570065),
-    ("one pixel 5x5", Case::FixAndWarp, Levels::Pattern, 0x76bfa7f59144fe65),
-    ("one pixel 5x5", Case::FixAndWarp, Levels::Gain, 0xb5c1d230d39e42a5),
+    (
+        "bordered 10x8",
+        Case::WarpOnly,
+        Levels::Uniform,
+        0x551fdf1f7cc610ed,
+    ),
+    (
+        "bordered 10x8",
+        Case::WarpOnly,
+        Levels::Pattern,
+        0x346c3da886aaf4bd,
+    ),
+    (
+        "bordered 10x8",
+        Case::WarpOnly,
+        Levels::Gain,
+        0x4bd6340e4c172f75,
+    ),
+    (
+        "bordered 10x8",
+        Case::FixAndWarp,
+        Levels::Uniform,
+        0xf57fcf734f64c17d,
+    ),
+    (
+        "bordered 10x8",
+        Case::FixAndWarp,
+        Levels::Pattern,
+        0xa297a9ddf5e4bdad,
+    ),
+    (
+        "bordered 10x8",
+        Case::FixAndWarp,
+        Levels::Gain,
+        0xe92bbae46d81ed1d,
+    ),
+    (
+        "odd 37x29",
+        Case::WarpOnly,
+        Levels::Uniform,
+        0x0950352d38fcc48d,
+    ),
+    (
+        "odd 37x29",
+        Case::WarpOnly,
+        Levels::Pattern,
+        0xcf5988e128904135,
+    ),
+    (
+        "odd 37x29",
+        Case::WarpOnly,
+        Levels::Gain,
+        0xb1bb27350a50381d,
+    ),
+    (
+        "odd 37x29",
+        Case::FixAndWarp,
+        Levels::Uniform,
+        0xf8dce9de2c81f1e5,
+    ),
+    (
+        "odd 37x29",
+        Case::FixAndWarp,
+        Levels::Pattern,
+        0xff1c6ff7b0c8556d,
+    ),
+    (
+        "odd 37x29",
+        Case::FixAndWarp,
+        Levels::Gain,
+        0x105caade3dfb9dbd,
+    ),
+    (
+        "one column 6x9",
+        Case::WarpOnly,
+        Levels::Uniform,
+        0xe091fbc8d6ff76e5,
+    ),
+    (
+        "one column 6x9",
+        Case::WarpOnly,
+        Levels::Pattern,
+        0x70081c4b3f95d6d5,
+    ),
+    (
+        "one column 6x9",
+        Case::WarpOnly,
+        Levels::Gain,
+        0xa3dbcde30c13c505,
+    ),
+    (
+        "one column 6x9",
+        Case::FixAndWarp,
+        Levels::Uniform,
+        0x7759eeb6ad334ea5,
+    ),
+    (
+        "one column 6x9",
+        Case::FixAndWarp,
+        Levels::Pattern,
+        0x9bec05324b2c4e25,
+    ),
+    (
+        "one column 6x9",
+        Case::FixAndWarp,
+        Levels::Gain,
+        0x221d5975a5c5be25,
+    ),
+    (
+        "one pixel 5x5",
+        Case::WarpOnly,
+        Levels::Uniform,
+        0x654a22e8ee570065,
+    ),
+    (
+        "one pixel 5x5",
+        Case::WarpOnly,
+        Levels::Pattern,
+        0x76bfa7f59144fe65,
+    ),
+    (
+        "one pixel 5x5",
+        Case::WarpOnly,
+        Levels::Gain,
+        0xb5c1d230d39e42a5,
+    ),
+    (
+        "one pixel 5x5",
+        Case::FixAndWarp,
+        Levels::Uniform,
+        0x654a22e8ee570065,
+    ),
+    (
+        "one pixel 5x5",
+        Case::FixAndWarp,
+        Levels::Pattern,
+        0x76bfa7f59144fe65,
+    ),
+    (
+        "one pixel 5x5",
+        Case::FixAndWarp,
+        Levels::Gain,
+        0xb5c1d230d39e42a5,
+    ),
 ];
 
 /// `SPEC-120` AC1: every mono warp case develops to `main`'s bytes (and
@@ -294,7 +417,9 @@ fn the_fused_mono_warp_holds_mains_pins() {
         let f = FIXTURES.iter().find(|f| f.name == name).unwrap();
         let got = digest(*f, case, levels);
         if got != pin {
-            misses.push(format!("(\"{name}\", Case::{case:?}, Levels::{levels:?}, 0x{got:016x}),"));
+            misses.push(format!(
+                "(\"{name}\", Case::{case:?}, Levels::{levels:?}, 0x{got:016x}),"
+            ));
         }
     }
     assert!(misses.is_empty(), "pins missed:\n{}", misses.join("\n"));
@@ -316,7 +441,8 @@ fn mono_scratch_len_is_p_with_the_fix_and_a_with_the_warp_alone() {
                     let mut s = sensor(f, case, levels, Q2M_KR, (0.5, 0.5));
                     s.orientation = Some(orientation);
                     for framing in [Framing::StandardCrop, Framing::FullActiveArea] {
-                        let label = format!("{} {case:?} {levels:?} {orientation} {framing:?}", f.name);
+                        let label =
+                            format!("{} {case:?} {levels:?} {orientation} {framing:?}", f.name);
                         let one = options(framing, 1.0, true, levels);
                         let zero = options(framing, 0.0, true, levels);
                         assert_eq!(scratch_len(&s, &one).ok(), Some(at_one), "{label} α 1");

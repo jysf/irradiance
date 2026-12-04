@@ -524,7 +524,11 @@ fn develop_with_into_allocates_once() {
     let (result, allocations, bytes) =
         counted(|| develop_with_into(&warp_only, &src, &mut dst, &options).is_ok());
     assert!(result);
-    assert_eq!((allocations, bytes), (1, 42 * 2), "warp only: one allocation of A samples");
+    assert_eq!(
+        (allocations, bytes),
+        (1, 42 * 2),
+        "warp only: one allocation of A samples"
+    );
 
     let neither = case_sensor(false, false, 1);
     let mut dst = vec![0u16; dst_len(&neither, &options)];

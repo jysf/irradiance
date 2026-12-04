@@ -287,11 +287,31 @@ fn scratch_len_on_held_files() {
     let warped = [
         // FixBadPixelsConstant and a warp: P.
         ("LEICA-Q2/L1000750.DNG", 47_443_968, 47_443_968, 94_707_712),
-        ("LEICA-Q3-PB/leica_q3_01.dng", 60_496_384, 60_496_384, 120_992_768),
-        ("LEICA-SL3-PB/leica_sl3_01.dng", 60_496_384, 60_496_384, 120_992_768),
+        (
+            "LEICA-Q3-PB/leica_q3_01.dng",
+            60_496_384,
+            60_496_384,
+            120_992_768,
+        ),
+        (
+            "LEICA-SL3-PB/leica_sl3_01.dng",
+            60_496_384,
+            60_496_384,
+            120_992_768,
+        ),
         // A warp alone: A.
-        ("GOOGLE-PIXEL-7-PRO/PXL_20221204_063131635.dng", 11_350_968, 0, 22_701_936),
-        ("GOOGLE-PIXEL-3A/IMG_20190918_164153.dng", 12_192_768, 0, 24_385_536),
+        (
+            "GOOGLE-PIXEL-7-PRO/PXL_20221204_063131635.dng",
+            11_350_968,
+            0,
+            22_701_936,
+        ),
+        (
+            "GOOGLE-PIXEL-3A/IMG_20190918_164153.dng",
+            12_192_768,
+            0,
+            24_385_536,
+        ),
     ];
     for (path, at_one, at_zero, before) in warped {
         let Some((sensor, _, _)) = corpus_sensor(path) else {
@@ -303,7 +323,10 @@ fn scratch_len_on_held_files() {
             "{path}: default options ({before} before SPEC-120)"
         );
         assert_eq!(
-            dbg(scratch_len(&sensor, &opts(Framing::StandardCrop, 0.0, true))),
+            dbg(scratch_len(
+                &sensor,
+                &opts(Framing::StandardCrop, 0.0, true)
+            )),
             dbg(Ok::<usize, Error>(at_zero)),
             "{path}: warp_alpha 0"
         );
