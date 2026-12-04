@@ -25,7 +25,7 @@ task:
 
 project:
   id: PROJ-006
-  stage: STAGE-XXX
+  # No `stage:` — a patch attaches to the PROJECT, not a stage (projects/_templates/patch.md).
 repo:
   id: irradiance
 

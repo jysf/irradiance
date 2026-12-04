@@ -10,8 +10,9 @@
 # archive of the same name-version was lying in `$ROOT/target/package/`.
 #
 # Every scenario runs the check over a temp copy of the crate (with the check
-# itself copied in, so its `$ROOT` is the copy) with CARGO_TARGET_DIR pointed
-# OUTSIDE the copy. The working tree is never written to.
+# itself copied in, so its `$ROOT` is the copy) with the target dir pointed
+# OUTSIDE the copy: by CARGO_TARGET_DIR in 1-3, and by the two other ways cargo
+# takes one in 4-5. The working tree is never written to.
 #
 #   1. CONTROL — a clean copy, nothing planted. The check must pass. (Before
 #      the fix: "cargo package succeeded but …/target/package/….crate is
@@ -27,6 +28,18 @@
 #      and an archive built from the clean copy is planted as in 2. The check
 #      must FAIL at the packaged build. (Before the fix: a false green — it
 #      built the planted archive, not the broken one cargo had just written.)
+#   4. STALE BAD ARCHIVE, TARGET DIR FROM A CARGO CONFIG — as 2, but the target
+#      dir comes from `build.target-dir` in the copy's `.cargo/config.toml`, with
+#      CARGO_TARGET_DIR unset. The check must pass.
+#   5. STALE BAD ARCHIVE, TARGET DIR FROM CARGO_BUILD_TARGET_DIR — as 2, with
+#      CARGO_TARGET_DIR unset. The check must pass.
+#   4 and 5 are what pin `--target-dir`: a half-fix that reads the archive from
+#   `${CARGO_TARGET_DIR:-$ROOT/target}` passes 1-3 but fails both (ship of
+#   PATCH-005, verify note N-1).
+#
+# Scenario 1 is the negative control (DEC-009): if the check fails a clean
+# crate, the other scenarios cannot say which archive it inspected, and the
+# summary says so instead of blaming the archive.
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
@@ -82,10 +95,26 @@ plant() { # archive copy
 FAILED=()
 miss() { printf '✗ %s\n' "$1" >&2; FAILED+=("$1"); }
 
-# Run the copied check with CARGO_TARGET_DIR outside the copy. Sets out/rc.
-run_check() { # copy
+# Run the copied check with the target dir outside the copy, taken from one
+# source: env (CARGO_TARGET_DIR), config (build.target-dir in the copy's
+# .cargo/config.toml) or build-env (CARGO_BUILD_TARGET_DIR). The other target-dir
+# variables are unset, so the caller's environment cannot pick the source.
+# Sets out/rc.
+run_check() { # copy source
+    local copy="$1" source="$2" dir="${TMP}/elsewhere-$2"
     set +e
-    out="$(CARGO_TARGET_DIR="${TMP}/elsewhere" "$1/scripts/package-targets-check.sh" 2>&1)"
+    case "$source" in
+        env)
+            out="$(env -u CARGO_BUILD_TARGET_DIR CARGO_TARGET_DIR="$dir" "$copy/scripts/package-targets-check.sh" 2>&1)" ;;
+        config)
+            mkdir -p "$copy/.cargo"
+            printf '[build]\ntarget-dir = "%s"\n' "$dir" > "$copy/.cargo/config.toml"
+            out="$(env -u CARGO_TARGET_DIR -u CARGO_BUILD_TARGET_DIR "$copy/scripts/package-targets-check.sh" 2>&1)" ;;
+        build-env)
+            out="$(env -u CARGO_TARGET_DIR CARGO_BUILD_TARGET_DIR="$dir" "$copy/scripts/package-targets-check.sh" 2>&1)" ;;
+        *)
+            fail "run_check: unknown target-dir source '$source'" ;;
+    esac
     rc=$?
     set -e
 }
@@ -101,16 +130,20 @@ BAD="$(package_copy "${TMP}/bad-src" "${TMP}/bad-target")"
 
 # ── 1. CONTROL: clean copy, CARGO_TARGET_DIR elsewhere — must pass. ─────────
 make_copy "${TMP}/s1"
-run_check "${TMP}/s1"
-[ "$rc" -eq 0 ] \
-    || miss "control: with CARGO_TARGET_DIR outside the crate, the check failed on a clean crate (rc ${rc}): ${out}"
-printf '%s\n' "$out" | grep -q "${NAME_VERSION}" \
-    || miss "control: the check passed but did not name ${NAME_VERSION}: ${out}"
+run_check "${TMP}/s1" env
+CONTROL_OK=0
+if [ "$rc" -ne 0 ]; then
+    miss "control: with CARGO_TARGET_DIR outside the crate, the check failed on a clean crate (rc ${rc}): ${out}"
+elif ! printf '%s\n' "$out" | grep -q "${NAME_VERSION}"; then
+    miss "control: the check passed but did not name ${NAME_VERSION}: ${out}"
+else
+    CONTROL_OK=1
+fi
 
 # ── 2. STALE BAD ARCHIVE planted — the check must still pass. ───────────────
 make_copy "${TMP}/s2"
 plant "${BAD}" "${TMP}/s2"
-run_check "${TMP}/s2"
+run_check "${TMP}/s2" env
 [ "$rc" -eq 0 ] \
     || miss "stale bad archive: the check failed on a clean crate because it inspected the planted ${TMP}/s2/target/package/${NAME_VERSION}.crate, not the archive it built (rc ${rc}): ${out}"
 
@@ -128,13 +161,28 @@ open(path, "w").write(text)
 PY
 grep -q '"/src/lib.rs",' "${TMP}/s3/Cargo.toml" || fail "broken-package mutation did not land"
 plant "${GOOD}" "${TMP}/s3"
-run_check "${TMP}/s3"
+run_check "${TMP}/s3" env
+# The check names the failed step; step 2's build is the packaged crate's.
+STEP2_FAILED="cargo build .* failed in step 2, the packaged crate's default build"
 if [ "$rc" -eq 0 ]; then
     miss "stale good archive: the copy's package omits every module and cannot build, yet the check passed — it inspected the planted ${TMP}/s3/target/package/${NAME_VERSION}.crate, not the archive it built: ${out}"
-elif ! printf '%s\n' "$out" | grep -q 'cargo build .* failed'; then
-    miss "stale good archive: the check failed, but not at the packaged build (want 'cargo build … failed'): ${out}"
+elif ! printf '%s\n' "$out" | grep -q "${STEP2_FAILED}"; then
+    miss "stale good archive: the check failed, but not at step 2's build of the packaged crate (want 'cargo build … failed in step 2, the packaged crate's default build'): ${out}"
 fi
 
-[ "${#FAILED[@]}" -eq 0 ] || fail "${#FAILED[@]} scenario(s) failed — the check does not inspect the archive it built (see above)"
+# ── 4-5. STALE BAD ARCHIVE, target dir from a config or CARGO_BUILD_TARGET_DIR.
+for source in config build-env; do
+    make_copy "${TMP}/s-${source}"
+    plant "${BAD}" "${TMP}/s-${source}"
+    run_check "${TMP}/s-${source}" "${source}"
+    [ "$rc" -eq 0 ] \
+        || miss "stale bad archive (target dir from ${source}): the check failed on a clean crate — it did not package into a target dir of its own, so it read the planted ${TMP}/s-${source}/target/package/${NAME_VERSION}.crate or found no archive (rc ${rc}): ${out}"
+done
 
-printf '✓ package-targets-check red-proof: with CARGO_TARGET_DIR outside the crate, the check passes a clean crate (control), ignores a stale bad %s.crate planted under target/package (no false red), and fails a package that cannot build despite a stale good archive planted there (no false green).\n' "$NAME_VERSION"
+if [ "${#FAILED[@]}" -ne 0 ]; then
+    [ "$CONTROL_OK" -eq 1 ] \
+        || fail "${#FAILED[@]} scenario(s) failed, the control among them — the check does not pass a clean crate, so the other scenarios cannot say which archive it inspects (see above)"
+    fail "${#FAILED[@]} scenario(s) failed — the check does not inspect the archive it built (see above)"
+fi
+
+printf '✓ package-targets-check red-proof: with CARGO_TARGET_DIR outside the crate, the check passes a clean crate (control), ignores a stale bad %s.crate planted under target/package (no false red), and fails at step 2 a package that cannot build despite a stale good archive planted there (no false green); with the target dir from a cargo config or CARGO_BUILD_TARGET_DIR instead, it still ignores the stale bad archive.\n' "$NAME_VERSION"
