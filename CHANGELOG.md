@@ -90,6 +90,15 @@ the patch lane files fixes here (`[Unreleased] → Fixed`), and a release spec
 
 ### Changed
 
+- **A reshaped lossless-JPEG tile is refused as unsupported** (SPEC-119, STAGE-042,
+  PROJ-006, DEC-100). A `Compression 7` tile whose frame holds the tile's sample
+  count in another shape, valid DNG that irradiance does not decode, is refused with
+  the new `Error::LjpegReshapedTileUnsupported { tile_width, tile_length,
+  decoded_width, decoded_height }` (`ErrorKind::Unsupported`), no longer
+  `LjpegPlaneShapeMismatch` (`Corrupt`). A caller that matched the old variant for
+  tiles must add the new one. `Error` is `#[non_exhaustive]`, so the variant is
+  additive. A tile frame whose sample count differs, including a clipped-size edge
+  frame, is still `LjpegPlaneShapeMismatch`.
 - **The warped colour develop is faster** (SPEC-114, STAGE-041, PROJ-006,
   DEC-095). The colour develops of a file with a mandatory lens warp
   (`develop_color_into`, `develop_color_f32_into` and their threaded forms)
@@ -334,6 +343,17 @@ the patch lane files fixes here (`[Unreleased] → Fixed`), and a release spec
   five-scenario red-proof (`just package-targets-check-red-proof`, CI job
   `package-surface-red-proof`) covers all three target-dir sources. Tooling only:
   no library or pixel change.
+- **A lossless-JPEG strip coded in another shape now decodes** (SPEC-119, STAGE-042
+  finding 6, PROJ-006, DEC-100, amending DEC-047). DNG 1.7.1 says a lossless-JPEG
+  strip's frame need not match the strip's width, length or component count, only
+  its total sample count, as Adobe's reader also does. A `Compression 7` strip whose
+  frame had the strip's sample count but a different width, line count or component
+  count was refused with `LjpegPlaneShapeMismatch`; it now decodes, its samples in
+  TIFF raster order. A frame whose sample count differs is still refused with
+  `LjpegPlaneShapeMismatch`, whose message now says "strip or tile" and "a different
+  number of samples". Only inputs that were refused now decode: no input that
+  decoded before decodes differently, and no held corpus file has such a frame, so
+  `DEVELOP_VERSION` stays `"9"`.
 
 ## [0.2.7] - 2026-11-25
 

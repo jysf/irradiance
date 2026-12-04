@@ -450,10 +450,12 @@ fn unpack_byte_aligned(
 ///   in-file offset/count bounds (for a tiled plane: the tile grid and each
 ///   tile's in-file bounds). `n` is bounded **only by `max_pixels`**, not
 ///   by the file length (a few hundred compressed bytes legitimately expand to
-///   a multi-megapixel plane). `validate` does not decode, so the strip's SOF-3
-///   frame-shape binding ([`Error::LjpegPlaneShapeMismatch`], `DEC-047`) and
-///   the sample decode itself (the `Ljpeg*` / [`Error::Truncated`] family)
-///   are still enforced by [`unpack_into`] at decode time.
+///   a multi-megapixel plane). `validate` does not decode, so the SOF-3
+///   frame binding (a strip binds the frame's sample count, a tile its shape:
+///   [`Error::LjpegPlaneShapeMismatch`] and
+///   [`Error::LjpegReshapedTileUnsupported`], `DEC-100`) and the sample
+///   decode itself (the `Ljpeg*` / [`Error::Truncated`] family) are still
+///   enforced by [`unpack_into`] at decode time.
 ///
 /// The develop-side buffers need no separate preflight: `demosaic_into` and
 /// `to_linear_f32_into` write a fixed `3 · n` samples (`3 × 2` bytes per pixel
@@ -564,8 +566,9 @@ pub fn validate(
 ///   tile's byte count is not its full packed size; [`Error::Truncated`] if a
 ///   tile runs past `file`; [`Error::StripBytesExceedFile`] (uncompressed) if
 ///   the tile byte counts sum past `file.len()`; and for a Compression-7 tile,
-///   [`Error::LjpegPlaneShapeMismatch`] if its frame is not `TileWidth ×
-///   TileLength`.
+///   [`Error::LjpegPlaneShapeMismatch`] if its frame does not hold `TileWidth ×
+///   TileLength` samples, or [`Error::LjpegReshapedTileUnsupported`] if it
+///   holds them in another shape (`DEC-100` item 3).
 /// - [`Error::MissingRowsPerStrip`] if a multi-strip plane (`N > 1`) carries no
 ///   usable `RowsPerStrip`.
 /// - [`Error::PackedSizeMismatch`] if any strip's `StripByteCounts` is not its
@@ -580,8 +583,9 @@ pub fn validate(
 ///   a forged file trips it).
 /// - For a `Compression = 7` plane, after the structural checks above pass for
 ///   **every** strip: [`Error::LjpegPlaneShapeMismatch`] when a strip's SOF-3
-///   frame shape disagrees with the strip's declared geometry (`DEC-047`), and
-///   any typed error from the SOF-3 decoder — the `Ljpeg*` /
+///   frame does not hold the strip's sample count, `ImageWidth × rows` (`DEC-100`
+///   item 1, amending `DEC-047`; any shape with that count decodes, in TIFF
+///   order), and any typed error from the SOF-3 decoder — the `Ljpeg*` /
 ///   [`Error::Truncated`] family on a malformed, subsampled, or truncated strip
 ///   — never a panic.
 ///
@@ -1028,8 +1032,9 @@ pub fn units<'a>(
 /// - [`Error::PlaneBufferWrongLength`] with `expected = row_count · width` if
 ///   `dst` is not exactly the band;
 /// - for a Compression-7 strip or tile row, the decode-time errors
-///   [`unpack_into`] documents for it ([`Error::LjpegPlaneShapeMismatch`] and
-///   the `Ljpeg*` / [`Error::Truncated`] family) — the same error
+///   [`unpack_into`] documents for it ([`Error::LjpegPlaneShapeMismatch`],
+///   [`Error::LjpegReshapedTileUnsupported`] for a tile, and the `Ljpeg*` /
+///   [`Error::Truncated`] family) — the same error
 ///   [`unpack_into`] stops at when it reaches this unit.
 ///
 /// Each call re-checks the whole plane layout, which walks every strip or
@@ -1782,20 +1787,23 @@ fn decode_unit(
             let span = strip_span(sensor, kind, strip, file)?;
             let strip = strip_bytes(file, &span)?;
 
-            // Bind the frame's SHAPE to this strip before decoding (`DEC-047`).
-            // `decode_into` fills `band` row-major by the frame's own width and
-            // checks only its AREA, so an equal-area transpose (a 4×6 frame in
-            // a 6×4 band) would decode to a silently mis-strided plane. The
-            // frame's effective width is `samples_per_line × components` (the
-            // `Nf=2` column interleave is `2·X` wide — SPEC-046); it must equal
-            // the sensor width, and its `lines` this strip's row count.
+            // Bind the frame's SAMPLE COUNT to this strip before decoding
+            // (`DEC-100` items 1 and 2, amending `DEC-047`). DNG 1.7.1 lets a
+            // lossless-JPEG strip be coded with another width, line count or
+            // component count; only the counts must match. The count is
+            // enough: the frame is reconstructed in its own JPEG coordinates
+            // (predictors, restart intervals and the `Nf=2` interleave use its
+            // own `X`, `Nf` and `Y`), and `band` is this strip's own contiguous
+            // row band, so the frame's JPEG raster order is the strip's TIFF
+            // raster order. The frame's effective width is `samples_per_line ×
+            // components` (SPEC-046).
             //
             // The header is parsed ONCE (SPEC-074): the decode below starts
             // from this parse, so errors are identical to `decode_into`'s by
             // construction -- the same parse on the same bytes runs first, the
-            // shape check second, and the scan starts at the same offset.
+            // count check second, and the scan starts at the same offset.
             let (frame, tables, entropy_at) = crate::ljpeg::parse_headers(strip)?;
-            check_strip_shape(&frame, sensor.width, span.rows)?;
+            check_strip_samples(&frame, sensor.width, span.rows)?;
             check_precision(&frame, sensor.bits_per_sample)?;
 
             // Every malformed / truncated strip returns a typed `Error`, never
@@ -1926,14 +1934,16 @@ fn decode_tile_row(
             }
             PlaneKind::Jpeg => {
                 // Bind the frame's SHAPE to the tile before decoding (DEC-047
-                // for tiles): an equal-area transpose would otherwise decode to
-                // a silently mis-strided tile. Real edge tiles are coded at
-                // full tile size (SPEC-058 probe), so a clipped-size edge frame
-                // is refused here too. The decode below reuses this one parse
-                // (SPEC-074), so the shape check still runs before any sample
-                // is decoded and errors are unchanged.
+                // for tiles, kept by DEC-100 item 3): the window writes frame
+                // line `r` to tile row `r`, so a frame with the tile's count in
+                // another shape would decode to a silently mis-placed tile. It
+                // is refused as unsupported. Real edge tiles are coded at full
+                // tile size (SPEC-058 probe), so a clipped-size edge frame is
+                // refused here too, as a count mismatch. The decode below
+                // reuses this one parse (SPEC-074), so the shape check still
+                // runs before any sample is decoded and errors are unchanged.
                 let (frame, tables, entropy_at) = crate::ljpeg::parse_headers(tile)?;
-                check_strip_shape(&frame, grid.tile_width, grid.tile_length)?;
+                check_tile_shape(&frame, grid.tile_width, grid.tile_length)?;
                 check_precision(&frame, sensor.bits_per_sample)?;
                 let window = crate::ljpeg::Window {
                     stride: width,
@@ -1954,15 +1964,17 @@ fn decode_tile_row(
     Ok(())
 }
 
-/// Bind a parsed SOF-3 frame's shape to the geometry its strip declares
-/// (`DEC-047`): the frame's effective plane width `samples_per_line ×
-/// components` (the `Nf=2` column interleave is `2·X` wide — `SPEC-046`) must
-/// equal `expected_width`, and its `lines` must equal `expected_height`.
+/// Bind a parsed SOF-3 frame's shape to a declared geometry (`DEC-047`, kept
+/// for tiles by `DEC-100` item 3): the frame's effective plane width
+/// `samples_per_line × components` (the `Nf=2` column interleave is `2·X`
+/// wide — `SPEC-046`) must equal `expected_width`, and its `lines` must equal
+/// `expected_height`.
 ///
-/// `ljpeg::decode_into` checks only the destination's AREA, so without this an
-/// equal-area transpose decodes to a silently mis-strided plane. Called by
-/// the unit kernel before each strip or tile is decoded, and by the `ljpeg`
-/// fuzz hook on every parsed header.
+/// `ljpeg::decode_into` checks only the destination's AREA, and a tile is
+/// reconstructed straight into the plane through its window, so without this
+/// a reshaped tile frame decodes to a silently mis-placed tile. Called for
+/// tiles through [`check_tile_shape`]; a strip binds only its sample count
+/// ([`check_strip_samples`]).
 ///
 /// # Errors
 ///
@@ -1987,6 +1999,75 @@ pub(crate) fn check_strip_shape(
         });
     }
     Ok(())
+}
+
+/// Bind a parsed SOF-3 frame's SAMPLE COUNT to the strip it codes (`DEC-100`
+/// item 1, amending `DEC-047`): `samples_per_line × components × lines` must
+/// equal `expected_width × expected_height`, the sensor width times the
+/// strip's rows. DNG 1.7.1 (`Compression` 7) allows the frame any shape with
+/// that count, and the strip decode writes its samples in JPEG raster order,
+/// which is the strip's TIFF raster order (`DEC-100` item 2).
+///
+/// The products are `u64`, so they cannot overflow (`u16 × u8 × u16` and `u32
+/// × u32` both fit).
+///
+/// # Errors
+///
+/// [`Error::LjpegPlaneShapeMismatch`] when the counts differ, with the frame's
+/// effective width and lines.
+pub(crate) fn check_strip_samples(
+    frame: &crate::ljpeg::Frame,
+    expected_width: u32,
+    expected_height: u32,
+) -> Result<(), Error> {
+    let decoded_height = u32::from(frame.lines);
+    // As in `check_strip_shape`: `u16 × u8` fits a `u32`.
+    let decoded_width =
+        u32::from(frame.samples_per_line).saturating_mul(u32::from(frame.components));
+    let decoded = u64::from(decoded_width).saturating_mul(u64::from(decoded_height));
+    let expected = u64::from(expected_width).saturating_mul(u64::from(expected_height));
+    if decoded != expected {
+        return Err(Error::LjpegPlaneShapeMismatch {
+            expected_width,
+            expected_height,
+            decoded_width,
+            decoded_height,
+        });
+    }
+    Ok(())
+}
+
+/// Bind a parsed SOF-3 frame to the tile it codes (`DEC-100` item 3): the
+/// shape check ([`check_strip_shape`]) runs first, as before `DEC-100`. When
+/// it fails but the frame holds the tile's sample count, the frame is a valid
+/// reshaped tile that irradiance does not decode; otherwise the counts differ
+/// (a clipped-size edge frame among them, `DEC-056` §3) and the shape error
+/// stands.
+///
+/// # Errors
+///
+/// [`Error::LjpegReshapedTileUnsupported`] for the tile's count in another
+/// shape; [`Error::LjpegPlaneShapeMismatch`] for a different count.
+pub(crate) fn check_tile_shape(
+    frame: &crate::ljpeg::Frame,
+    tile_width: u32,
+    tile_length: u32,
+) -> Result<(), Error> {
+    match check_strip_shape(frame, tile_width, tile_length) {
+        Err(Error::LjpegPlaneShapeMismatch {
+            decoded_width,
+            decoded_height,
+            ..
+        }) if check_strip_samples(frame, tile_width, tile_length).is_ok() => {
+            Err(Error::LjpegReshapedTileUnsupported {
+                tile_width,
+                tile_length,
+                decoded_width,
+                decoded_height,
+            })
+        }
+        other => other,
+    }
 }
 
 /// The widest sample a lossless-JPEG (SOF-3) frame stores, in bits: the

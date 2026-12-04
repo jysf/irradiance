@@ -244,6 +244,18 @@ fn dec_051_table() -> Vec<(Error, ErrorKind)> {
             Error::LjpegUnsupportedSampling { factor: 0x21 },
             Unsupported,
         ),
+        // SPEC-119, DEC-100 item 3: a lossless-JPEG tile frame with the tile's
+        // sample count in another shape, valid DNG that irradiance does not
+        // decode.
+        (
+            Error::LjpegReshapedTileUnsupported {
+                tile_width: 16,
+                tile_length: 16,
+                decoded_width: 32,
+                decoded_height: 8,
+            },
+            Unsupported,
+        ),
         // SPEC-062, DEC-057: a preview layout this library does not return as
         // one zero-copy slice (tiled, old-style JPEG, non-contiguous strips).
         (
@@ -543,8 +555,8 @@ fn every_variant_classified() {
     // this number, and DEC-051 together.
     assert_eq!(
         declared.len(),
-        84,
-        "parsed {} variants from src/lib.rs; DEC-051 (+ DEC-053, DEC-056, DEC-057, DEC-058, DEC-059, DEC-060, DEC-061, DEC-063, DEC-069, the 2026-11 review fixes, DEC-077, DEC-078, DEC-075, DEC-079, DEC-083, DEC-087 and DEC-096) classified 84",
+        85,
+        "parsed {} variants from src/lib.rs; DEC-051 (+ DEC-053, DEC-056, DEC-057, DEC-058, DEC-059, DEC-060, DEC-061, DEC-063, DEC-069, the 2026-11 review fixes, DEC-077, DEC-078, DEC-075, DEC-079, DEC-083, DEC-087, DEC-096 and DEC-100) classified 85",
         declared.len()
     );
 
@@ -569,10 +581,11 @@ fn every_variant_classified() {
     // Corrupt; the 2026-11 review fixes three Unsupported and one
     // CallerError; DEC-077 two Unsupported and one Corrupt; DEC-078 one
     // Corrupt; DEC-075 one CallerError and one Unsupported; DEC-079 one
-    // CallerError; DEC-087 one Unsupported; DEC-096 one Corrupt).
+    // CallerError; DEC-087 one Unsupported; DEC-096 one Corrupt; DEC-100 one
+    // Unsupported).
     let count = |kind| table.iter().filter(|(_, k)| *k == kind).count();
     assert_eq!(count(ErrorKind::CallerError), 21);
-    assert_eq!(count(ErrorKind::Unsupported), 29);
+    assert_eq!(count(ErrorKind::Unsupported), 30);
     assert_eq!(count(ErrorKind::Corrupt), 34);
 }
 

@@ -57,6 +57,14 @@ both closing silent-success paths (review finding #2 and the
    **effective plane width** `samples_per_line × components` to equal
    `sensor.width` and its height `lines` to equal this strip's `rows_in_strip`.
    On a mismatch return a new typed `Error::LjpegPlaneShapeMismatch`.
+
+   *Amended by `DEC-100` (SPEC-119): a strip now binds only the
+   frame's sample count, `samples_per_line × components × lines` against
+   `sensor.width × rows_in_strip`, since DNG 1.7.1 lets a lossless-JPEG strip
+   be coded in another shape and the strip decode writes such a frame in TIFF
+   order. A tile keeps this shape binding; a tile frame with the tile's count
+   in another shape is refused as `Error::LjpegReshapedTileUnsupported`
+   (`Unsupported`). Rule 2 is unchanged.*
 2. **Sampling-factor rejection.** In `parse_frame_header` (`src/ljpeg.rs:436`),
    reject any component spec whose `Hi/Vi` byte is not `0x11` (H=1, V=1) with a
    new typed `Error::LjpegUnsupportedSampling`.

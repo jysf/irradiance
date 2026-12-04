@@ -11,6 +11,13 @@
 //! `DEC-047` binds the frame's effective shape (`samples_per_line × components`
 //! by `lines`) to the strip before decoding, and rejects `Hi/Vi != 0x11`.
 //!
+//! `SPEC-119` (`DEC-100`) amends rule 1: a STRIP binds only the frame's sample
+//! count, because DNG 1.7.1 lets a lossless-JPEG strip be coded in another
+//! shape and the strip decode already writes such a frame in TIFF order. The
+//! transpose cases here now decode; their placement is proved independently by
+//! the hand-encoded frames in `tests/ljpeg_reshaped_frames.rs`. A TILE keeps
+//! the shape binding, so the shape red-proof now proves the tile guard.
+//!
 //! Every fixture is hand-built tier A (`tests/support/tiff.rs`); the one tier-B
 //! check (`corpus_comp7_files_still_bit_exact`) skips loud, naming the file,
 //! when the corpus is absent. The two red-proofs replay mutated copies of the
@@ -19,6 +26,8 @@
 
 #[path = "support/corpus.rs"]
 mod corpus;
+#[path = "support/dng_writer.rs"]
+mod dng_writer;
 #[path = "support/md5.rs"]
 mod md5;
 #[path = "support/tiff.rs"]
@@ -70,44 +79,40 @@ fn comp7_with_frame(
     tiff::compression7_dng_with_strip(order, width, height, precision, &strip)
 }
 
-// The transpose fixture shared with the shape red-proof: the IFD declares
-// 6 × 4, the single-component frame is 4 wide × 6 lines — the same 24 samples.
+// The transpose fixture: the IFD declares 6 × 4, the single-component frame is
+// 4 wide × 6 lines — the same 24 samples.
 const DECLARED: (u32, u32) = (6, 4);
 const TRANSPOSED: (usize, usize) = (4, 6);
 
 // ─────────────────────────────────────────────────────────────────────────────
-// AC1 — equal-area shape mismatch rejected
+// AC1 — an equal-count transposed strip decodes (SPEC-119, DEC-100 item 1)
 // ─────────────────────────────────────────────────────────────────────────────
 
+/// `DEC-047` refused this frame; `DEC-100` decodes it, because a strip binds
+/// only its sample count. This is an `encode_scan` round trip: the frame codes
+/// the samples in JPEG raster order, which is the strip's TIFF order. The
+/// independent proof of that placement is `tests/ljpeg_reshaped_frames.rs`,
+/// whose frames are encoded by hand.
 #[test]
-fn equal_area_transposed_frame_is_rejected() {
+fn equal_count_transposed_strip_decodes() {
     let (w, h) = DECLARED;
     let (fc, fr) = TRANSPOSED;
     assert_eq!(
         (w * h) as usize,
         fc * fr,
-        "the transpose must be EQUAL AREA, or the old length check would already catch it"
+        "the transpose must be EQUAL COUNT, or the count binding would refuse it"
     );
     assert_ne!(w as usize, fc, "and it must actually be a different shape");
 
     for order in [Order::Little, Order::Big] {
         let data = comp7_with_frame(order, DECLARED, TRANSPOSED, 1, 0x11);
-        match unpack_synthetic(&data, w, h) {
-            Err(Error::LjpegPlaneShapeMismatch {
-                expected_width,
-                expected_height,
-                decoded_width,
-                decoded_height,
-            }) => {
-                assert_eq!((expected_width, expected_height), (w, h), "{order:?}");
-                assert_eq!(
-                    (decoded_width, decoded_height),
-                    (fc as u32, fr as u32),
-                    "{order:?}"
-                );
-            }
-            other => panic!("{order:?}: expected Err(LjpegPlaneShapeMismatch), got {other:?}"),
-        }
+        let got = unpack_synthetic(&data, w, h)
+            .unwrap_or_else(|e| panic!("{order:?}: an equal-count strip must decode: {e}"));
+        assert_eq!(
+            got,
+            samples(fc * fr, 12),
+            "{order:?}: TIFF order is JPEG order"
+        );
     }
 }
 
@@ -131,6 +136,8 @@ fn line_count_mismatch_is_a_shape_mismatch() {
     );
 }
 
+/// `DEC-100` item 4: the variant now means "the sample counts differ", for a
+/// strip or a tile, and its message says so.
 #[test]
 fn shape_mismatch_display_names_both_shapes() {
     let msg = Error::LjpegPlaneShapeMismatch {
@@ -142,6 +149,7 @@ fn shape_mismatch_display_names_both_shapes() {
     .to_string();
     assert!(msg.contains("4x6"), "{msg}");
     assert!(msg.contains("6x4"), "{msg}");
+    assert!(msg.contains("strip or tile"), "{msg}");
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -185,22 +193,12 @@ fn nf2_effective_width_is_twice_samples_per_line() {
     let ok = comp7_with_frame(Order::Little, (w, h), (6, 4), 2, 0x11);
     unpack_synthetic(&ok, w, h).expect("2 × samples_per_line == ImageWidth must decode");
 
-    // Rejected: X = 2, Nf = 2, 6 lines — effective 4 × 6, equal area with the
-    // declared 6 × 4.
-    let bad = comp7_with_frame(Order::Little, (w, h), (4, 6), 2, 0x11);
-    let err = unpack_synthetic(&bad, w, h).expect_err("an Nf=2 transpose must be rejected");
-    assert!(
-        matches!(
-            err,
-            Error::LjpegPlaneShapeMismatch {
-                expected_width: 6,
-                expected_height: 4,
-                decoded_width: 4,
-                decoded_height: 6,
-            }
-        ),
-        "got {err:?}"
-    );
+    // Decodes since SPEC-119 (DEC-100 item 1): X = 2, Nf = 2, 6 lines, an
+    // effective 4 × 6 with the declared 6 × 4's 24 samples. An `encode_scan`
+    // round trip, as in `equal_count_transposed_strip_decodes`.
+    let reshaped = comp7_with_frame(Order::Little, (w, h), (4, 6), 2, 0x11);
+    let got = unpack_synthetic(&reshaped, w, h).expect("an equal-count Nf=2 strip must decode");
+    assert_eq!(got, samples(24, 12), "TIFF order is JPEG order");
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -360,9 +358,10 @@ struct Guard {
     needle: &'static str,
 }
 
-/// `DEC-047` rule 1, in `src/plane.rs::check_strip_shape` (called by
-/// `unpack_jpeg` before each strip is decoded).
-const SHAPE_GUARD: Guard = Guard {
+/// `DEC-047` rule 1 as kept for tiles by `DEC-100` item 3, in
+/// `src/plane.rs::check_strip_shape` (called through `check_tile_shape` before
+/// each tile is decoded; a strip binds its count in `check_strip_samples`).
+const TILE_SHAPE_GUARD: Guard = Guard {
     file: "src/plane.rs",
     needle: "if decoded_width != expected_width || decoded_height != expected_height {",
 };
@@ -481,7 +480,8 @@ fn build_and_run_probe(dir: &Path, fixture: &Path) -> String {
 
 /// Control then mutant for one guard. `honest_err_prefix` is the start of the
 /// honest tree's rejection message; the mutant must instead decode `Ok`.
-fn red_proof(label: &str, data: &[u8], guard: &Guard, honest_err_prefix: &str) {
+/// Returns the mutant's probe line.
+fn red_proof(label: &str, data: &[u8], guard: &Guard, honest_err_prefix: &str) -> String {
     let fixture_dir = TempDir::new(&format!("{label}-fixture"));
     let fixture = fixture_dir.0.join(format!("{label}.dng"));
     std::fs::write(&fixture, data).expect("write fixture");
@@ -515,27 +515,77 @@ fn red_proof(label: &str, data: &[u8], guard: &Guard, honest_err_prefix: &str) {
     );
 
     eprintln!("RED-PROOF ({label}): control={control:?} mutant={mutant:?}");
+    mutant
 }
 
-#[test]
-fn shape_red_proof() {
-    let (w, h) = DECLARED;
-    let data = comp7_with_frame(Order::Little, DECLARED, TRANSPOSED, 1, 0x11);
+/// SPEC-119's E1: a 6 × 4 plane whose only tile, 16 × 16, is coded as a 32 × 8
+/// single-component frame of the tile's own samples `1000 + 100 × row + col`
+/// (tile coordinates). An edge tile, so most of the frame is padding.
+fn reshaped_edge_tile() -> Vec<u8> {
+    let tile: Vec<u16> = (0..16u32)
+        .flat_map(|r| (0..16u32).map(move |c| (1000 + 100 * r + c) as u16))
+        .collect();
+    let chunk = tiff::lj92_strip_components(&tile, 32, 8, 12, 1, 0x11);
+    dng_writer::write_dng(&dng_writer::DngDescription {
+        order: Order::Little,
+        layout: dng_writer::IfdLayout::SensorInIfd0,
+        width: 6,
+        height: 4,
+        bits_per_sample: 12,
+        kind: dng_writer::PlaneKind::LinearRaw,
+        organisation: dng_writer::Organisation::Tiles {
+            tile_width: 16,
+            tile_length: 16,
+            edge_fill: 0,
+        },
+        payload: dng_writer::Payload::Encoded {
+            compression: 7,
+            chunks: vec![chunk],
+        },
+        meta: dng_writer::DngMeta::default(),
+        opcode_lists: [None, None, None],
+        extra_tags: Vec::new(),
+        fault: None,
+    })
+    .expect("the E1 description is valid")
+}
 
-    // The honest tree, in-process: the transpose test's own expectation.
+/// `DEC-100` item 3 (AC9): the tile shape guard is what stops a reshaped tile
+/// from decoding to silently wrong samples. With it forced false, the window
+/// writes frame line `r`'s visible prefix to plane row `r`, so plane row `r`
+/// holds tile row `2r`: `1000 + 200 × r + c` where the tile is `1000 + 100 ×
+/// r + c`.
+#[test]
+fn tile_guard_red_proof() {
+    let data = reshaped_edge_tile();
+
+    // The honest tree, in-process: AC5's expectation for E1.
     assert!(
         matches!(
-            unpack_synthetic(&data, w, h),
-            Err(Error::LjpegPlaneShapeMismatch { .. })
+            unpack_synthetic(&data, 6, 4),
+            Err(Error::LjpegReshapedTileUnsupported {
+                tile_width: 16,
+                tile_length: 16,
+                decoded_width: 32,
+                decoded_height: 8,
+            })
         ),
-        "the honest tree must reject the transposed frame, or the red below proves nothing"
+        "the honest tree must refuse the reshaped tile, or the red below proves nothing"
     );
 
-    red_proof(
-        "shape",
+    let mutant = red_proof(
+        "tile-shape",
         &data,
-        &SHAPE_GUARD,
-        "err lossless JPEG: strip frame decodes to 4x6",
+        &TILE_SHAPE_GUARD,
+        "err lossless JPEG: tile frame decodes to 32x8",
+    );
+    let wrong: Vec<String> = (0..4u32)
+        .flat_map(|r| (0..6u32).map(move |c| (1000 + 200 * r + c).to_string()))
+        .collect();
+    assert_eq!(
+        mutant,
+        format!("ok {}", wrong.join(",")),
+        "the unguarded decode must put frame line r on plane row r (tile row 2r)"
     );
 }
 

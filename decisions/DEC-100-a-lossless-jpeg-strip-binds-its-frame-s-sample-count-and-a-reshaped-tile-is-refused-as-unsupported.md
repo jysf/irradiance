@@ -21,9 +21,9 @@ repo:
 created_at: 2026-12-03
 supersedes: null
 superseded_by: null
-status: proposed                   # SPEC-119 design; open questions Q1 to Q5 await the maintainer
+status: accepted                   # SPEC-119 build, 2026-12-04: the maintainer answered Q1 to Q5 as the design recommends
 
-deciders: [claude]
+deciders: [claude, jysf]
 
 affected_scope:
   - src/plane.rs

@@ -8,4 +8,6 @@ Cycle prompts live in `prompts/SPEC-119-<cycle>.md`.
 ## Instructions
 
 - [x] **design** — completed 2026-12-03; the maintainer answered Q1 to Q5 as recommended on 2026-12-04: support reshaped strips, keep reshaped tiles refused (tile support is follow-up FU-1, signal `reshaped-ljpeg-tile-support`), the new `LjpegReshapedTileUnsupported`, the "strip or tile" message, no downloads
-- [ ] **build** — `prompts/SPEC-119-build.md`, HANDOFF-240
+- [x] **build** — completed 2026-12-03, `prompts/SPEC-119-build.md`, HANDOFF-240 (built to the answers: reshaped strips decode by sample count, reshaped tiles refused as `LjpegReshapedTileUnsupported`, the "strip or tile" message; `DEC-100` accepted)
+- [ ] **verify**
+- [ ] **ship**

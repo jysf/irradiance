@@ -695,23 +695,18 @@ fn compression7_valid_plane_validates_then_unpacks() {
     }
 
     // The SPEC-053 transpose: structurally fine (validate Ok — it reads no
-    // strip bytes), refused at decode by the shape binding.
+    // strip bytes), and since SPEC-119 (DEC-100 item 1) it decodes too: a
+    // strip binds only its frame's sample count, and the frame's JPEG order is
+    // the strip's TIFF order.
     let plane = samples(24, 12, 9);
     let strip = tiff::lj92_strip(&plane, 4, 6, 12);
     let data = tiff::compression7_dng_with_strip(Order::Little, 6, 4, 12, &strip);
     let (v, u) = both(&data);
     assert_eq!(v.ok(), Some(24), "validate does not decode");
-    assert!(
-        matches!(
-            u,
-            Err(Error::LjpegPlaneShapeMismatch {
-                expected_width: 6,
-                expected_height: 4,
-                decoded_width: 4,
-                decoded_height: 6,
-            })
-        ),
-        "the shape binding still fires at decode: {u:?}"
+    assert_eq!(
+        u.ok(),
+        Some(plane),
+        "an equal-count strip decodes in TIFF order"
     );
 }
 

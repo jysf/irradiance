@@ -239,13 +239,17 @@ pub const DEVELOP_VERSION: &str = "9";
 /// held to the five-lint panic-free policy because it is compiled under
 /// `--all-features`.
 ///
-/// `SPEC-053` (`DEC-047`): on every header that parses it also runs the strip
-/// shape binding (`plane::check_strip_shape`) and returns whether the shape
-/// invariants held — the frame's own effective shape (`samples_per_line ×
-/// components` by `lines`) is accepted, its non-square transpose is rejected
-/// with [`Error::LjpegPlaneShapeMismatch`], and a `decode_into` `Ok` returns
-/// the same frame the pre-decode parse saw (so `Ok` implies the decoded shape
-/// is the buffer's intended shape). The sampling-factor guard
+/// `SPEC-053` (`DEC-047`, amended by `SPEC-119`, `DEC-100`): on every header
+/// that parses it also runs both frame bindings, the strip's sample-count
+/// check (`plane::check_strip_samples`) and the tile's shape check
+/// (`plane::check_tile_shape`), and returns whether their invariants held —
+/// the frame's own effective shape (`samples_per_line × components` by
+/// `lines`) passes both; its non-square transpose passes the strip check and
+/// the tile check refuses it with [`Error::LjpegReshapedTileUnsupported`]; a
+/// shape one line shorter is refused by both with
+/// [`Error::LjpegPlaneShapeMismatch`]; and a `decode_into` `Ok` returns the
+/// same frame the pre-decode parse saw (so `Ok` implies the decoded shape is
+/// the buffer's intended shape). The sampling-factor guard
 /// ([`Error::LjpegUnsupportedSampling`]) runs inside `parse_headers` on every
 /// input. `false` is an invariant violation the fuzz target turns into a
 /// crash; a rejected or oversized input is `true` (a typed error is success).
@@ -262,22 +266,44 @@ pub fn __fuzz_ljpeg(data: &[u8]) -> bool {
         return true;
     };
 
-    // The shape binding (`DEC-047`), on every parsed header: the frame's own
-    // effective shape must pass, and — when it is not square — its transpose
-    // (the equal-area wrong shape) must be refused with the typed error.
+    // The frame bindings (`DEC-100`), on every parsed header. A strip binds
+    // the sample count and a tile the shape, so: the frame's own effective
+    // shape passes both; when it is not square, its transpose (the same count
+    // in another shape) passes the strip check and is refused by the tile
+    // check as unsupported; and a shape one line shorter (a different count)
+    // is refused by both as a shape mismatch.
     let effective_width =
         u32::from(frame.samples_per_line).saturating_mul(u32::from(frame.components));
     let lines = u32::from(frame.lines);
-    if plane::check_strip_shape(&frame, effective_width, lines).is_err() {
+    if plane::check_strip_samples(&frame, effective_width, lines).is_err()
+        || plane::check_tile_shape(&frame, effective_width, lines).is_err()
+    {
         return false;
     }
     if effective_width != lines
-        && !matches!(
-            plane::check_strip_shape(&frame, lines, effective_width),
-            Err(Error::LjpegPlaneShapeMismatch { .. })
-        )
+        && (plane::check_strip_samples(&frame, lines, effective_width).is_err()
+            || !matches!(
+                plane::check_tile_shape(&frame, lines, effective_width),
+                Err(Error::LjpegReshapedTileUnsupported { .. })
+            ))
     {
         return false;
+    }
+    // One line shorter. A frame of zero lines has no shorter shape, and with a
+    // zero effective width every shape holds zero samples (the counts agree),
+    // so only a nonzero width and line count are checked.
+    if let Some(shorter) = lines.checked_sub(1) {
+        if effective_width != 0
+            && (!matches!(
+                plane::check_strip_samples(&frame, effective_width, shorter),
+                Err(Error::LjpegPlaneShapeMismatch { .. })
+            ) || !matches!(
+                plane::check_tile_shape(&frame, effective_width, shorter),
+                Err(Error::LjpegPlaneShapeMismatch { .. })
+            ))
+        {
+            return false;
+        }
     }
 
     // `Nf · X · Y`: the two-component column-interleave plane is `2·X` wide
@@ -1144,20 +1170,40 @@ pub enum Error {
         got: usize,
     },
 
-    /// `SPEC-053` (`DEC-047`). A `Compression = 7` strip's SOF-3 frame decodes
-    /// to a shape other than the strip's declared geometry. The frame's
-    /// effective plane width (`samples_per_line × components` — the
-    /// two-component column interleave is `2·X` wide) must equal the sensor's
-    /// `ImageWidth`, and its `lines` must equal the strip's row count. An
-    /// equal-area transpose would otherwise pass the
-    /// [`Error::LjpegPlaneWrongLength`] area check and be written with the
-    /// wrong row stride, so the shape — not just the area — is bound before
-    /// any sample is decoded.
+    /// `SPEC-053` (`DEC-047`, amended by `SPEC-119`, `DEC-100`). A
+    /// `Compression = 7` strip's or tile's SOF-3 frame does not hold the
+    /// unit's number of samples. The frame's count is its effective plane
+    /// width (`samples_per_line × components` — the two-component column
+    /// interleave is `2·X` wide) times its `lines`; a strip's is `ImageWidth`
+    /// times its row count, a tile's `TileWidth × TileLength`. Checked before
+    /// any sample is decoded. A strip frame with the right count decodes in
+    /// any shape (`DEC-100` item 1); a tile frame with the right count in
+    /// another shape is [`Error::LjpegReshapedTileUnsupported`].
     LjpegPlaneShapeMismatch {
-        /// The strip's declared width (`ImageWidth`).
+        /// The strip's declared width (`ImageWidth`), or the tile's
+        /// `TileWidth`.
         expected_width: u32,
-        /// The strip's declared row count.
+        /// The strip's declared row count, or the tile's `TileLength`.
         expected_height: u32,
+        /// The frame's effective width, `samples_per_line × components`.
+        decoded_width: u32,
+        /// The frame's `lines` (`Y`).
+        decoded_height: u32,
+    },
+
+    /// `SPEC-119` (`DEC-100` item 3). A `Compression = 7` tile's SOF-3 frame
+    /// holds the tile's sample count in another shape: its effective width
+    /// (`samples_per_line × components`) is not `TileWidth`, or its `lines`
+    /// is not `TileLength`. DNG 1.7.1 allows such a frame, but irradiance
+    /// reconstructs a tile straight into the plane through its tile window,
+    /// which needs the frame's lines to be the tile's rows, so it does not
+    /// decode one. Refused before any sample is decoded. A tile frame with a
+    /// different sample count is [`Error::LjpegPlaneShapeMismatch`] instead.
+    LjpegReshapedTileUnsupported {
+        /// The tile's declared width (`TileWidth`).
+        tile_width: u32,
+        /// The tile's declared length (`TileLength`).
+        tile_length: u32,
         /// The frame's effective width, `samples_per_line × components`.
         decoded_width: u32,
         /// The frame's `lines` (`Y`).
@@ -1881,9 +1927,23 @@ impl fmt::Display for Error {
             } => {
                 write!(
                     f,
-                    "lossless JPEG: strip frame decodes to {decoded_width}x{decoded_height} \
-                     (samples_per_line x components by lines), but the strip declares \
-                     {expected_width}x{expected_height}"
+                    "lossless JPEG: frame decodes to {decoded_width}x{decoded_height} \
+                     (samples_per_line x components by lines), but its strip or tile declares \
+                     {expected_width}x{expected_height}, a different number of samples"
+                )
+            }
+            Error::LjpegReshapedTileUnsupported {
+                tile_width,
+                tile_length,
+                decoded_width,
+                decoded_height,
+            } => {
+                write!(
+                    f,
+                    "lossless JPEG: tile frame decodes to {decoded_width}x{decoded_height} \
+                     (samples_per_line x components by lines), the {tile_width}x{tile_length} \
+                     tile's sample count in another shape; a reshaped tile frame is valid DNG \
+                     but unsupported"
                 )
             }
             Error::LjpegUnsupportedSampling { factor } => {
@@ -2125,6 +2185,9 @@ impl Error {
             | Error::LjpegUnsupportedPrecision { .. }
             | Error::LjpegUnsupportedPredictor { .. }
             | Error::LjpegUnsupportedSampling { .. }
+            // SPEC-119 (DEC-100 item 3): a valid DNG tile layout irradiance
+            // does not decode, not a broken file.
+            | Error::LjpegReshapedTileUnsupported { .. }
             | Error::UnsupportedOpcodeForFraming { .. } => ErrorKind::Unsupported,
 
             // Malformed, truncated, inconsistent or hostile bytes, including
