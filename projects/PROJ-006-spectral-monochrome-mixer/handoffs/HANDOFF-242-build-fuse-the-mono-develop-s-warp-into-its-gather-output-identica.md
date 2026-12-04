@@ -18,7 +18,7 @@ handoff:
   from_role: architect
   to_role: implementer             # implementer | verifier
   created_at: 2026-12-04
-  status: pending                  # pending | accepted | completed | rejected
+  status: completed                # pending | accepted | completed | rejected
 
 task:
   spec_id: SPEC-120
@@ -46,18 +46,18 @@ repo:
 # write why in `notes` — then set `cost.metering_source: none` in
 # .repo-context.yaml so the gate stops asking. Do not invent a number.
 handback:
-  status: null                     # completed | blocked | rejected
-  agent: null                      # the model that ACTUALLY ran (message.model) —
+  status: completed                # completed | blocked | rejected
+  agent: claude-opus-5-5           # the model that ACTUALLY ran (message.model) —
                                    #   to_agent above is a prediction from tier_map
   verdict: null                    # verify handoffs: approved | punch-list | rejected
-  basis: null                      # transcript | agent-result | slash-cost | api-usage | estimate
-  tokens_total: null               # REAL combined count — what cost-audit reads
-  estimated_usd: null              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
-  duration_minutes: null
-  branch: null
-  pr: null
-  completed_at: null               # YYYY-MM-DD
-  notes: null                      # if unusual; double-quote it — an unquoted " #" starts a YAML comment
+  basis: transcript                # transcript | agent-result | slash-cost | api-usage | estimate
+  tokens_total: 12554004           # REAL combined count — what cost-audit reads
+  estimated_usd: 63.76             # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
+  duration_minutes: 72
+  branch: feat/spec-120-mono-fused-warp
+  pr: 456
+  completed_at: 2026-12-04         # YYYY-MM-DD
+  notes: "FLOOR measured live after the PR opened, before the CI wait, over transcript 8be6110c-1620-4859-b52e-f3867444a9e9.jsonl (75 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 150 + cache-creation 172,687 (all 1-hour) + cache-read 12,331,577 + output 49,590. estimated_usd is at list rate with no cache discount (5 and 25 USD per million), as the build brief asked; per component under docs/cost-tracking.md Pricing (cache reads 0.1x, 1-hour writes 2x) it is 9.13. The ship re-sums."  # if unusual; double-quote it — an unquoted " #" starts a YAML comment
   synced_at: null                  # stamped by `just handback-sync` — do not edit
 ---
 
@@ -202,7 +202,7 @@ this — it transcribes it. The reflection questions are part of completion.*
 
 ### Execution notes
 
-- **Branch / PR:** `feat/spec-120-mono-fused-warp`, PR __PR__
+- **Branch / PR:** `feat/spec-120-mono-fused-warp`, PR 456 (https://github.com/jysf/irradiance/pull/456)
 - **Completed at:** 2026-12-04
 - **All acceptance criteria met?** yes. Every number below is from this build, on
   Mac16,8 (M4 Pro), release, the corpus at
@@ -296,9 +296,9 @@ this — it transcribes it. The reflection questions are part of completion.*
 
 ### Cost self-report
 
-- **Tokens (total):** __TOKENS__
-- **Estimated USD:** __USD__
-- **Duration (minutes):** __MIN__
+- **Tokens (total):** 12,554,004 (a floor: measured live after the PR opened, before the CI wait)
+- **Estimated USD:** 63.76 at list rate with no cache discount (5 and 25 USD per million), as the build brief asked; 9.13 per component under `docs/cost-tracking.md` "Pricing" (cache reads 0.1x, 1-hour writes 2x)
+- **Duration (minutes):** 72 (first to last transcript line at measurement)
 - **Source of the number:** this session's own transcript (`8be6110c-…jsonl`, the
   scratchpad's session id), per `docs/cost-tracking.md` "Measuring a cycle":
   deduplicated by `message.id`, largest `output_tokens` per message, input + cache
