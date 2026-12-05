@@ -107,7 +107,7 @@ Regenerate after adding or superseding one; `just decisions-index --check` fails
 | [DEC-098](DEC-098-a-pre-1-1-dng-s-lossless-jpeg-category-16-code-carries-16-extra-bits-and-a-versionless-stream-follows-t-81.md) | A pre-1.1 DNG's lossless-JPEG category-16 code carries 16 extra bits, and a versionless stream follows T.81 | 0.9 | accepted | PROJ-006 | — |
 | [DEC-099](DEC-099-the-writer-s-backward-version-covers-every-mandatory-opcode-and-one-newer-than-1-7-1-is-refused.md) | The writer's DNGBackwardVersion covers every mandatory opcode, and a mandatory opcode newer than 1.7.1.0 is refused | 0.9 | accepted | PROJ-006 | — |
 | [DEC-100](DEC-100-a-lossless-jpeg-strip-binds-its-frame-s-sample-count-and-a-reshaped-tile-is-refused-as-unsupported.md) | A lossless-JPEG strip binds its frame's sample count, not its shape, and a reshaped tile frame is refused as unsupported | 0.85 | accepted | PROJ-006 | — |
-| [DEC-101](DEC-101-the-mono-develop-warps-straight-into-its-frame-from-a-plane-normalised-in-place-and-its-scratch-stays-exact.md) | the mono develop warps straight into its frame, from a plane normalised in place, and its scratch stays exact | 0.85 | proposed | PROJ-006 | — |
+| [DEC-101](DEC-101-the-mono-develop-warps-straight-into-its-frame-from-a-plane-normalised-in-place-and-its-scratch-stays-exact.md) | the mono develop warps straight into its frame, from a plane normalised in place, and its scratch stays exact | 0.85 | accepted | PROJ-006 | — |
 
 ## Superseded
 

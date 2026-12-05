@@ -21,7 +21,7 @@ repo:
 created_at: 2026-12-04
 supersedes: null
 superseded_by: null
-status: proposed                   # proposed by SPEC-120's design (2026-12-04). Item 4 (the exact-length scratch contract) confirmed by the maintainer on 2026-12-04 ("Keep exact length"); the whole record is accepted at the SPEC-120 ship
+status: accepted                   # proposed by SPEC-120's design (2026-12-04); item 4 (the exact-length scratch) confirmed by the maintainer on 2026-12-04 ("Keep exact length"); accepted at the SPEC-120 ship, 2026-12-04 (verify HANDOFF-243 approved it); jysf accepts by merging the ship PR
 deciders: [claude, jysf]
 
 affected_scope:
@@ -188,13 +188,44 @@ buffer on the Leicas, so it is part of this decision rather than a follow-up.
 - **Neutral:** the unwarped develops, the developed mix and every file without a warp do
   not move.
 
+## Accepted at the SPEC-120 ship (2026-12-04)
+
+Design PR 455 (merged as `23234b5`), build PR 456 (merged as `bbd40d9`), verify PR 457
+(approved, merged into the build and on `main` at `57304b9`).
+
+- **The build's two departures stand.** `crop_and_orient_from_active_into` is now
+  test-only: its one remaining caller is the framed warp's test oracle, and keeping it in
+  the library would trip `dead_code`. `warp_framed_into` keeps an unused `out_height`
+  parameter so the design's call shape and the tests' calls hold; dropping it is a later
+  tidy, not part of this record.
+- **Tileable by rows, with two notes for the threaded develop.** The in-place normalise
+  reads and writes each sample at one index with no carried state, and the framed walk
+  carries nothing between crop rows but the map's row. But the warp's taps can reach any
+  `ActiveArea` row, so the normalise must finish before any warp band starts; and under
+  orientations 5 to 8 a band of crop rows is a band of output columns, so banding `dst` by
+  output rows means banding crop columns there (legal, since each pixel's value is
+  independent).
+- **Two tests the verify added.** V-1 (the in-place normalise at the edges, under a
+  reverse one-row tiling) and V-2 (a short view and overflowing strides into the framed
+  warp's identity arm); 12 own mutants, every one red. One `CHANGELOG` correction (V-3):
+  the old lengths have been released since 0.2.2, not 0.2.7.
+- **Measured.** A main-versus-branch sweep of 1,984 lines a side at the build and again at
+  the verify: every digest (1,004), refusal (324) and mix line identical, 96 `SCRATCHLEN`
+  lines changed, each by rule 4. Five alternating rounds against `main`'s binary at the
+  verify, equal-length links: the mono `develop` 0.642x to 0.672x on the warped Leicas
+  (Q3 about 600 to 400 ms, ranges disjoint) and 0.869x on the Pixel 7 Pro; the unwarped
+  M11 noise at 0.993x to 1.007x around a null of 1.001x; the developed mix 0.988x to
+  1.028x. Peaks 0.786x to 0.798x of `reports/perf/spec-112-verify.toml` on the warped bodies
+  (Q3 577.1 to 456.1 MB), M11 1.000x.
+
 ## Amends
 
-Recorded at the SPEC-120 ship, as amendment lines in the earlier records:
+Recorded at the SPEC-120 ship (2026-12-04), as amendment lines in the earlier records
+(written there in italics):
 
 - `DEC-060` §3: the layout table becomes rule 4's (`A` with a warp alone, `P` with the fix
   and a warp); the dead-plane-copy reuse goes. §1 (exact length) is reaffirmed (the maintainer
-  confirmed it on 2026-12-04). §4's "peak develop memory `P + A`" becomes `P`.
+  confirmed it on 2026-12-04). §4's "peak develop memory `P + A`" becomes `P` (`A` with a warp alone).
 - `DEC-095` item 2: "the mono develop keeps its passes" no longer holds; the mono develop
   runs the same framed warp. Its "What does not change" line about the mono develop's
   `scratch_len` is superseded by rule 4.

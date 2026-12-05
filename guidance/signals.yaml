@@ -2377,6 +2377,13 @@ signals:
       estimate a four-cycle sum, so the remedy held five times; the shape left is that design
       and build run over on hand-encoded fixtures and SDK cross-checks while verify lands. Not
       codified.
+      ══ SPEC-120 SHIP, 2026-12-04: a mild undershoot, an S spec, about 1.21 times ══
+      Estimate 65M as a four-cycle sum (design 20M, build 25M, verify 16M, ship 4M); actual,
+      re-summed from the transcripts: design 42.0M, build 14.6M, verify 16.1M, ship 5.8M
+      as a floor, 78.4M in all (53.80 USD). The build came in under its guess and the
+      verify landed; the design doubled it (a probe of every corpus DNG's opcode lists, a
+      prototype with its failing tests and mutants, the 1,984-line corpus sweep and five
+      rounds per body, all in the design), as SPEC-119's design did. Under 2x; stays at N=2.
   - id: single-perf-sweep-cannot-judge-a-thin-time-ceiling
     type: process-debt
     summary: "A pre-registered time ceiling with a margin under about 2 % cannot be judged from one just perf-bench sweep on this laptop: about one child process in five runs 25 to 35 % slow for its whole life and does not reproduce, and runs outside that mode still spread by a few percent. A single sweep under the ceiling can be luck; acceptance should rest on repeated runs of the target rows, or the harness should flag a slow-mode child."
@@ -2470,6 +2477,16 @@ signals:
       same length (a link in one directory, as the harness now does), or use just perf-bench
       --against. If a by-hand comparison is ever needed again, check a self-versus-copy
       control first: it should read 1.00x within the round's spread.
+      ══ SPEC-120 SHIP, 2026-12-04: a reading the verify attributes to launch paths. ══
+      The build's rounds (just perf-bench --rounds 5 --against main's binary, built in a
+      scratch worktree) put the untouched M11 mono develop at 1.029x, ranges overlapping. The
+      verify started both binaries from hard links of equal length in its scratchpad and read
+      the same row at 1.002x, 0.993x and 1.007x, with main against a byte copy of itself at
+      1.001x; it judged the build's 1.029x the edge of the noise and named the build's
+      launch (its own binary by a relative cargo run path, main's by a long absolute one) as
+      the likeliest cause. Not shown by a control, and under the 1.04x ceiling either way, so
+      no count change; recorded so the close can check whether the harness's own links cover
+      the path the build passed.
   - id: single-sweep-sanity-bound-trips-on-load
     type: process-debt
     summary: "The 1.10x sanity bound a STAGE-041 spec puts on the build's single full perf-bench sweep (no row over 1.10x its row in the last verify's file) can fail from machine load alone, on rows the change never runs; a row over it should be re-run in rounds against main's binary before it is reported, and both readings reported."
@@ -2630,3 +2647,17 @@ signals:
       and patch's totals.tokens_total and totals.estimated_usd with the sum of its sessions
       (USD within a cent) and names the file that disagrees. A second instance, or the next
       tooling patch, decides whether it lands.
+  - id: design-failing-tests-not-rustfmt-clean
+    type: process-debt
+    summary: "A design that writes the failing tests as a diff for the build to apply does not run rustfmt on them, so the build either fails just fmt-check or formats them in a commit of its own, mixing a whitespace diff into the red-first record."
+    evidence: "N=1, SPEC-120 build (HANDOFF-242, 2026-12-04). The design's failing tests applied unchanged and went red as designed, but were not rustfmt-clean; the build formatted them in a separate commit (c8622b8, whitespace and trailing commas only, checked by diffing the diff with both removed) so that just fmt-check passed."
+    bar: "N=2 same-outcome"
+    status: watch
+    disposition_at: stage-close
+    first_flagged: 2026-12-04
+    last_touched: 2026-12-04
+    raised_by: claude
+    notes: |
+      Recorded at the SPEC-120 ship. Cheap fix, for the design prompt: run cargo fmt over the
+      failing-test files in the design's scratch worktree before writing their diff, or let
+      the build fold formatting into its test commit and say so. A second instance decides.

@@ -6,19 +6,19 @@
 task:
   id: SPEC-120
   type: story                      # epic | story | task | bug | chore
-  cycle: design                    # frame | design | build | verify | ship
+  cycle: ship  # frame | design | build | verify | ship
   blocked: false
   priority: medium                 # critical | high | medium | low
   complexity: S                    # XS | S | M | L | XL | XXL — the EXPECTED size, set at design
                                    #   (XL/XXL almost certainly means it's a stage, not a spec)
-  complexity_actual: null          # stamped at ship: what it ACTUALLY took, same scale.
+  complexity_actual: S             # stamped at ship: what it ACTUALLY took, same scale.
                                    #   Expected-vs-actual drift is what `just calibration` reads.
-  verify_verdict: null             # approved | punch-list | rejected — the OUTCOME of the verify
+  verify_verdict: approved  # approved | punch-list | rejected — the OUTCOME of the verify
                                    #   cycle, stamped by `just advance-cycle` when the spec leaves
                                    #   verify (same three verdicts Prompt 4 already returns).
                                    #   Recorded in front-matter, not just prose, so "verify never
                                    #   rejects anything" stops being a hunch and becomes a number.
-  verify_rounds: []                # every verify outcome, oldest first, appended by
+  verify_rounds: [approved]  # every verify outcome, oldest first, appended by
                                    #   `just advance-cycle` each time the spec leaves verify.
                                    #   verify_verdict keeps only the LAST one, so a spec sent
                                    #   back and then approved read as "approved": irradiance's
@@ -72,16 +72,46 @@ cost:
     - cycle: design
       agent: claude-opus-5-5
       interface: other
-      basis: estimate
-      tokens_total: null
-      estimated_usd: null
-      duration_minutes: null
+      basis: transcript
+      tokens_total: 42006916
+      estimated_usd: 27.27
+      duration_minutes: 72
       recorded_at: 2026-12-04
-      notes: "main-loop, not separately metered (AGENTS.md §4). Design in a side session started by the PROJ-006 orchestrator. A probe of every corpus DNG's opcode lists and scratch_len found every held warped Leica in the P + A case, so fusing alone would free no memory there; the design added in-place normalisation at stride W. A prototype in a scratch worktree of main 426aa93 (main's suite: 1,164 passed and the six pre-approved moves), the failing tests written against main (eight red, the lib's unit tests not compiling, the pins guard green) and green on the prototype, three mutants shown red, SPEC-112's corpus sweep main against the prototype (1,984 lines a side, every digest and refusal identical, 96 SCRATCHLEN lines changed), and five alternating perf-bench rounds per body against main's binary. Then DEC-101, this design, HANDOFF-242 and the build prompt. No repo source edited. The ship re-sums the transcript if it measures design cycles."
+      notes: "Design in a side session started by the PROJ-006 orchestrator. A probe of every corpus DNG's opcode lists and scratch_len found every held warped Leica in the P + A case, so fusing alone would free no memory there; the design added in-place normalisation at stride W. A prototype in a scratch worktree of main 426aa93 (main's suite: 1,164 passed and the six pre-approved moves), the failing tests written against main (eight red, the lib's unit tests not compiling, the pins guard green) and green on the prototype, three mutants shown red, SPEC-112's corpus sweep main against the prototype (1,984 lines a side, every digest and refusal identical, 96 SCRATCHLEN lines changed), and five alternating perf-bench rounds per body against main's binary. Then DEC-101, this design, HANDOFF-242 and the build prompt. No repo source edited. Recorded null at the design; MEASURED AT THE SHIP over the whole transcript c1bb56a5-c8e7-4ae1-ac52-b189c7d81d39.jsonl, as SPEC-112 and SPEC-114 recorded their designs (146 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents, no compaction): input 297 + cache-creation 360,429 (all 1-hour) + cache-read 41,530,201 + output 115,989 = 42,006,916, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Duration is the transcript first-to-last timestamp, the PR and its CI wait included. Counted here, so the STAGE-041 orchestration cost must not count this transcript again."
+    - cycle: build
+      handoff: HANDOFF-242
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 14560820
+      estimated_usd: 10.35
+      duration_minutes: 85
+      recorded_at: 2026-12-04
+      notes: "FLOOR measured live after the PR opened, before the CI wait, over transcript 8be6110c-1620-4859-b52e-f3867444a9e9.jsonl (75 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 150 + cache-creation 172,687 (all 1-hour) + cache-read 12,331,577 + output 49,590. estimated_usd is at list rate with no cache discount (5 and 25 USD per million), as the build brief asked; per component under docs/cost-tracking.md Pricing (cache reads 0.1x, 1-hour writes 2x) it is 9.13. The ship re-sums. RE-SUMMED AT THE SHIP over the whole transcript (84 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents, no compaction): input 170 + cache-creation 182,299 (all 1-hour) + cache-read 14,323,696 + output 54,655 = 14,560,820, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x, so 10.35 USD; duration is the transcript first-to-last timestamp, the CI wait included. CORRECTED AT THE SHIP: the handback's estimated_usd of 63.76 was list rate with no cache discount because the orchestrator's build brief asked for it in error; docs/cost-tracking.md Pricing withdraws that rule and every STAGE-041 spec since SPEC-110 records the per-component figure, so this entry does too (the floor's per-component figure was 9.13)."
+    - cycle: verify
+      handoff: HANDOFF-243
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 16098616
+      estimated_usd: 11.28
+      duration_minutes: 94
+      recorded_at: 2026-12-04
+      notes: "Verify in a side session started by the PROJ-006 orchestrator. A FLOOR measured before the final commit and the CI wait over transcript 24d28d28-7741-4119-8f47-a30d70483dbf.jsonl (79 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 157 + cache-creation 179,751 (all 1-hour) + cache-read 13,676,972 + output 51,934, priced per component at 5 and 25 USD per million (cache reads 0.1x, 1-hour writes 2x); 70.58 at list rate with no cache discount. Verdict approved with no source change: V-1 and V-2 tests, V-3 CHANGELOG wording. RE-SUMMED AT THE SHIP over the whole transcript (88 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents, no compaction): input 177 + cache-creation 191,067 (all 1-hour) + cache-read 15,849,503 + output 57,869 = 16,098,616, same pricing, so 11.28 USD; duration is the transcript first-to-last timestamp, the commit, the PR and the CI wait included."
+    - cycle: ship
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 5758948
+      estimated_usd: 4.90
+      duration_minutes: 35
+      recorded_at: 2026-12-04
+      notes: "Ship in a side session started by the PROJ-006 orchestrator: the design, build and verify transcripts re-summed (the build's USD corrected from list rate to per component), DEC-101 accepted with an acceptance section and amendment lines in DEC-060 sections 3 and 4 and DEC-095 item 2, the decisions index, a new signal and two signal notes, the follow-ups table, the reflection, the timeline, archive, the STAGE-041 backlog and the brief. A FLOOR, measured from transcript a9824ea0-26fd-4ef0-92dd-9eff9c887d79.jsonl (40 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents) before the commit, the PR and the CI watch: input 79 + cache-creation 141459 (all 1-hour) + cache-read 5589910 + output 27500, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Duration is approximate wall time."
   totals:
-    tokens_total: 0
-    estimated_usd: 0
-    session_count: 0
+    tokens_total: 78425300
+    estimated_usd: 53.80
+    session_count: 4
+shipped_at: 2026-12-04
 ---
 
 # SPEC-120: Fuse the mono develop's warp into its gather, output-identical
@@ -476,22 +506,33 @@ and names the failing test.
 *Appended during **ship**. Three questions, short answers.*
 
 1. **What would I do differently next time?**
-   — <answer>
+   — Say in the design what happens to a function the change leaves without a caller (the
+   gather became test-only at the build, unasked), and commit the design's failing tests
+   rustfmt-clean so the build need not format them in a commit of its own. And write
+   "tileable by rows" as crop rows: under orientations 5 to 8 a band of crop rows is a band
+   of output columns, which the verify had to work out for SPEC-121.
 
 2. **Does any template, constraint, or decision need updating?**
-   — <answer — if yes but not done this session, record it in
-   `/guidance/signals.yaml`: `type: lesson` (with its N-count) for a recurring
-   coding pattern, `type: process-debt` for tooling/process friction. A close
-   then forces the decision. See `docs/signals.md`.>
+   — `DEC-101` is accepted, with an "Accepted at the SPEC-120 ship" section; amendment lines
+   go into `DEC-060` §3 (the new layout table, exact length reaffirmed) and §4 (the one
+   allocation is `P` or `A`), and `DEC-095` item 2 (the mono develop runs the framed warp
+   too). No template change now. Signals: `design-failing-tests-not-rustfmt-clean` is new
+   (process debt, watch, N=1); `worktree-path-length-biases-a-cross-binary-timing` gets the
+   verify's reading of the build's M11 1.029x; `token-estimate-undershoots-corpus-probing-specs`
+   records this spec's overshoot. The cost totals were checked against the four sessions
+   (`spec-cost-totals-not-checked-against-sessions`): they add up.
 
 3. **Is there a follow-up spec I should write now before I forget?**
-   — <answer>
+   — No spec now. The verify's two notes for the threaded develop (the normalise finishes
+   before any warp band; under orientations 5 to 8 a band of output rows is a band of crop
+   columns) and the optional `out_height` tidy join the STAGE-041 threaded developed and
+   mono develop candidate line (SPEC-121 candidate), which is next.
 
 4. **Where was the worst defect caught?** — one word from a fixed vocabulary so
    the defect-escape distribution is greppable across specs:
    `design` | `build` | `verify` | `ship` | `escaped` (reached prod/runtime) |
    `none` (clean first try).
-   — <one word>
+   — none
    *(Runtime/operational defects — the escape-prone class — only exist once the
    artifact meets its real host. `escaped` here is a signal to strengthen the
    §12 behavioral pre-flight for that surface.)*
@@ -503,4 +544,26 @@ and names the failing test.
    `impact` field is transcribed from, and both halves are already written above
    (## Context is the before, ## Goal is the after): confirm the prediction,
    don't reconstruct it from memory.
-   — <answer | none>
+   — Before, the warped mono develop (onyx's Monochrom export path) normalised the
+   `ActiveArea` into one buffer, warped it into a second and gathered the crop from it, with
+   `scratch_len` `P + A` on every held warped Leica (Q3 120,992,768 samples) and `2A` on the
+   Pixels; now it normalises the fixed plane in place and warps straight into `dst`, so
+   `scratch_len` is `P` or `A` (Q3 60,496,384), the peak is 0.786x to 0.798x (Q3 577 to
+   456 MB) and the time 0.642x to 0.672x of `main` on the warped Leicas (Q3 about 600 to
+   400 ms) and 0.869x on the Pixel 7 Pro, every output byte unchanged.
+
+## Follow-ups
+
+Raised in HANDOFF-242 (build) and HANDOFF-243 (verify), which did not number them;
+numbered here in the order raised. Nothing in the shipped code is open.
+
+| id | finding | disposition |
+|---|---|---|
+| `F-1` | The spec did not say what becomes of `crop_and_orient_from_active_into` once the develop stops calling it; the build made it test-only (the framed warp's oracle) | `closed` — accepted at the verify and recorded in `DEC-101`'s acceptance section; keeping it in the library would trip `dead_code` |
+| `F-2` | The design's failing tests were not rustfmt-clean, so the build formatted them in a commit of its own (`c8622b8`, whitespace only) | `signal: design-failing-tests-not-rustfmt-clean` |
+| `F-3` | The spec listed M1's distinguishing test as "AC3 and AC1", but AC3 calls `warp_framed_into` directly and cannot see the stride chosen in `run_passes` | `closed` — the build showed M1 red on AC1 and three other develop pins; a wording slip in a shipped spec, no test missing |
+| `F-4` | For the threaded develop: the warp's taps can reach any `ActiveArea` row, so the in-place normalise must finish before any warp band; under orientations 5 to 8 a band of output rows is a band of crop columns | `spec: STAGE-041 candidate line` — carried on the threaded developed and mono develop line (SPEC-121 candidate) |
+| `F-5` | `warp_framed_into` keeps an unused `out_height` (as `_out_height`) | `spec: STAGE-041 candidate line` — an optional tidy on the same threaded develop line, which touches `warp_framed_into` anyway |
+| `F-6` | The build's rounds started its own binary and `main`'s from paths of different length; its M11 row read 1.029x where the verify's equal-length links read 0.993x to 1.007x around a null of 1.001x | `signal: worktree-path-length-biases-a-cross-binary-timing` — evidence added |
+| `F-7` | `develop_into`'s "Errors" still names `apply_warp_into`, which the develop no longer calls | `closed` — the framed warp returns the same refusals in the same order (`radial_plan`), so the listed set is right; the verify left it as is |
+| `F-8` | HANDOFF-242 recorded `estimated_usd` at list rate with no cache discount (63.76), because the build brief asked for it in error | `fixed` — this spec's build entry is the per-component figure, re-summed at the ship |
