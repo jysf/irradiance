@@ -7,7 +7,7 @@ Cycle prompts live in `prompts/SPEC-121-<cycle>.md`.
 
 ## Instructions
 
-- [x] **design** — completed 2026-12-04 (PR ⟨PR⟩); `DEC-102` proposed; failing tests in the notes folder (`spec-121-design-failing-tests.diff.txt`)
+- [x] **design** — completed 2026-12-04 (PR 460); `DEC-102` proposed; failing tests in the notes folder (`spec-121-design-failing-tests.diff.txt`)
 - [ ] **build** — `prompts/SPEC-121-build.md`, HANDOFF-244
 - [ ] **verify**
 - [ ] **ship**
