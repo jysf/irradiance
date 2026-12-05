@@ -1,0 +1,13 @@
+# SPEC-121 timeline
+
+Architect appends as cycles are designed. Executors update status as
+they go. Status markers: `[ ]` not started · `[~]` in progress · `[x]` complete · `[?]` blocked.
+
+Cycle prompts live in `prompts/SPEC-121-<cycle>.md`.
+
+## Instructions
+
+- [x] **design** — completed 2026-12-04 (PR ⟨PR⟩); `DEC-102` proposed; failing tests in the notes folder (`spec-121-design-failing-tests.diff.txt`)
+- [ ] **build** — `prompts/SPEC-121-build.md`, HANDOFF-244
+- [ ] **verify**
+- [ ] **ship**
