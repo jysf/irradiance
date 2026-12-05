@@ -434,7 +434,7 @@ fn scratch_len_threaded_is_one_band_region_per_band() {
                     ah
                 } else {
                     // The crop's rows: the output's height before orientation.
-                    let mut unrotated = o.clone();
+                    let mut unrotated = o;
                     unrotated.apply_orientation = false;
                     output_dimensions_with(&sensor, &unrotated).unwrap().1 as usize
                 };

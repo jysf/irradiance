@@ -182,7 +182,7 @@ fn calls() -> Vec<(String, Sensor, Vec<u16>, DevelopOptions)> {
             format!("mix orientation {orientation}"),
             plain,
             src.clone(),
-            mix.clone(),
+            mix,
         ));
         let mut warped = s.clone();
         warped.orientation = Some(orientation);
@@ -191,12 +191,12 @@ fn calls() -> Vec<(String, Sensor, Vec<u16>, DevelopOptions)> {
             format!("mix warped orientation {orientation}"),
             warped,
             src.clone(),
-            mix.clone(),
+            mix,
         ));
         let mut ca = s;
         ca.orientation = Some(orientation);
         developed_mix::set_list(&mut ca, 3, Some(developed_mix::ca_list(0.5, 0.5, 0)));
-        let mut full = mix.clone();
+        let mut full = mix;
         full.framing = Framing::StandardCrop;
         out.push((format!("mix CA orientation {orientation}"), ca, src, full));
     }
