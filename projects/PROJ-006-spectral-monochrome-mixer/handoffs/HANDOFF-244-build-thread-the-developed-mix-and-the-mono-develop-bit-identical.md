@@ -18,7 +18,7 @@ handoff:
   from_role: architect
   to_role: implementer             # implementer | verifier
   created_at: 2026-12-04
-  status: pending                  # pending | accepted | completed | rejected
+  status: completed                # pending | accepted | completed | rejected
 
 task:
   spec_id: SPEC-121
@@ -46,18 +46,18 @@ repo:
 # write why in `notes` — then set `cost.metering_source: none` in
 # .repo-context.yaml so the gate stops asking. Do not invent a number.
 handback:
-  status: null                     # completed | blocked | rejected
-  agent: null                      # the model that ACTUALLY ran (message.model) —
+  status: completed                # completed | blocked | rejected
+  agent: claude-opus-5-5           # the model that ACTUALLY ran (message.model) —
                                    #   to_agent above is a prediction from tier_map
   verdict: null                    # verify handoffs: approved | punch-list | rejected
-  basis: null                      # transcript | agent-result | slash-cost | api-usage | estimate
-  tokens_total: null               # REAL combined count — what cost-audit reads
-  estimated_usd: null              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
-  duration_minutes: null
-  branch: null
-  pr: null
-  completed_at: null               # YYYY-MM-DD
-  notes: null                      # if unusual; double-quote it — an unquoted " #" starts a YAML comment
+  basis: transcript                # transcript | agent-result | slash-cost | api-usage | estimate
+  tokens_total: 19278612            # REAL combined count — what cost-audit reads
+  estimated_usd: 13.41              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
+  duration_minutes: 95
+  branch: feat/spec-121-threaded-develop
+  pr: 461
+  completed_at: 2026-12-05         # YYYY-MM-DD
+  notes: "FLOOR measured after the PR opened, before the CI wait, over transcript 3407fd5d-90f0-439e-9398-53c7e355e085.jsonl (90 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 190 + cache-creation 228,442 (all 1-hour) + cache-read 18,984,744 + output 65,236, priced per component at 5 and 25 USD per million (cache reads 0.1x, 1-hour writes 2x). The ship re-sums."  # if unusual; double-quote it — an unquoted " #" starts a YAML comment
   synced_at: null                  # stamped by `just handback-sync` — do not edit
 ---
 
@@ -209,7 +209,7 @@ this — it transcribes it. The reflection questions are part of completion.*
 
 ### Execution notes
 
-- **Branch / PR:** `feat/spec-121-threaded-develop`, PR PR_PLACEHOLDER
+- **Branch / PR:** `feat/spec-121-threaded-develop`, https://github.com/jysf/irradiance/pull/461
 - **Completed at:** 2026-12-05
 - **All acceptance criteria met?** yes. Every measured number is inside its
   pre-registered bound on the first set of rounds; nothing was re-run.
@@ -305,9 +305,9 @@ that alone, as the handoff predicted.
 
 ### Cost self-report
 
-- **Tokens (total):** TOKENS_PLACEHOLDER
-- **Estimated USD:** USD_PLACEHOLDER
-- **Duration (minutes):** DURATION_PLACEHOLDER
+- **Tokens (total):** 19,278,612 (a floor: before the CI wait; the ship re-sums)
+- **Estimated USD:** 13.41 (input 190, cache-creation 228,442 at 2x, cache-read 18,984,744 at 0.1x, output 65,236; 5 and 25 USD per million)
+- **Duration (minutes):** about 95 (81 to the PR, plus the CI wait)
 - **Source of the number:** this session's transcript (`3407fd5d-…jsonl`),
   deduplicated by `message.id`, largest `output_tokens` each, per
   `docs/cost-tracking.md` "Measuring a cycle"; priced per component per its
