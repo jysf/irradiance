@@ -149,7 +149,7 @@ transposed mix) and runs the single-thread band body (`mix_strips_with` /
   (`spec-121-design-mutants.txt`): orientations 3 and 4 unflipped, 7 and 8 as 5 and 6, the
   fix banded, `B = 1`, `B` uncapped, the transposed mix's segments unflipped, the scratch
   checked against the single length.
-- **The corpus sweep** (`spec-121-design-thread-sweep.rs.txt`): 672 lines over 17 DNGs (568 develops, 104 refusals), each at threads 2, 8 and 64 through both threaded entries (4,032 threaded calls against `develop_with_into`): zero mismatches, 12 min 50 s (`spec-121-design-thread-sweep-output.txt`).
+- **The corpus sweep** (`spec-121-design-thread-sweep.rs.txt`): 672 lines over 16 DNGs (568 develops, 104 refusals), each at threads 2, 8 and 64 through both threaded entries (4,032 threaded calls against `develop_with_into`): zero mismatches, 12 min 50 s (`spec-121-design-thread-sweep-output.txt`).
 - **Time, five rounds per body** (`just perf-bench --rounds 5 --entry develop`, the
   prototype's binary alone, T = 8, 2026-12-04 21:10 to 21:22, load 2.8 to 6.0 from
   Safari and WindowServer; median-of-bests, threaded over its single-thread partner in the
@@ -314,7 +314,7 @@ handback with its cause, never fixed by widening the bound.
       orientations forced to 1 to 8 (1, 6 and 7 on bodies over 15 MP), both framings,
       `warp_alpha` 1, 0.37 and 0 (1 and 0 over 15 MP), at threads 2, 8 and 64 (`THREADS`),
       both threaded entries against `develop_with_into`: zero mismatches. The design's run:
-      672 lines over 17 DNGs (568 develops, 104 refusals), each at threads 2, 8 and 64 through both threaded entries (4,032 threaded calls against `develop_with_into`): zero mismatches, 12 min 50 s (`spec-121-design-thread-sweep-output.txt`).
+      672 lines over 16 DNGs (568 develops, 104 refusals), each at threads 2, 8 and 64 through both threaded entries (4,032 threaded calls against `develop_with_into`): zero mismatches, 12 min 50 s (`spec-121-design-thread-sweep-output.txt`).
 - [ ] **AC8, time (local, rounds).** On a quiet machine with the load recorded, the
       statistic per row is the median-of-bests (`DEC-091` item 9).
       - **The threaded rows**, judged within the branch's own binary (`main` has no such

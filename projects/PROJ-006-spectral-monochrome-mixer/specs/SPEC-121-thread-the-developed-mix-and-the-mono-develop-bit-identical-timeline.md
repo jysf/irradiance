@@ -9,5 +9,5 @@ Cycle prompts live in `prompts/SPEC-121-<cycle>.md`.
 
 - [x] **design** — completed 2026-12-04 (PR 460); `DEC-102` proposed; failing tests in the notes folder (`spec-121-design-failing-tests.diff.txt`)
 - [x] **build** — completed 2026-12-05 (PR 461), `prompts/SPEC-121-build.md`, HANDOFF-244
-- [ ] **verify**
+- [x] **verify** — completed 2026-12-05 (PR VERIFYPR), HANDOFF-245: ✅ APPROVED at `eeb7026`, no source change; findings FU-1 to FU-3, all follow-ups
 - [ ] **ship**
