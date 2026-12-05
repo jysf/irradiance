@@ -57,7 +57,7 @@ build:
 test:
     cargo run --quiet --all-features --profile corpus --example corpus-status
     cargo test --all-features --profile corpus
-    cargo test --all-features --test develop_scratch_alloc --test plane_units_alloc --test previews_alloc --test dng_write_alloc --test colour_ring_alloc
+    cargo test --all-features --test develop_scratch_alloc --test plane_units_alloc --test previews_alloc --test dng_write_alloc --test colour_ring_alloc --test develop_threaded_alloc
 
 # The same suite, unoptimised: the `dev`/`test` profile, exactly what `just
 # test` ran before SPEC-072 and what CI's test job runs. For the rare case an

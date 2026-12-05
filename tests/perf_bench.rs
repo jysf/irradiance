@@ -252,6 +252,7 @@ fn entries_for_cfa_and_mono() {
         [
             "unpack",
             "develop",
+            "develop_threaded",
             "colour_u16",
             "colour_f32",
             "colour_u16_threaded",
@@ -261,13 +262,14 @@ fn entries_for_cfa_and_mono() {
             "mix_plane",
             "developed_mix",
             "developed_mix_scratch",
+            "developed_mix_threaded",
         ]
     );
     let mono = entries_for(false);
-    assert_eq!(mono.len(), 11);
+    assert_eq!(mono.len(), 13);
     let measured: Vec<&str> = mono.iter().filter(|e| e.1).map(|e| e.0).collect();
-    assert_eq!(measured, ["unpack", "develop"]);
-    assert_eq!(mono.iter().filter(|e| !e.1).count(), 9);
+    assert_eq!(measured, ["unpack", "develop", "develop_threaded"]);
+    assert_eq!(mono.iter().filter(|e| !e.1).count(), 10);
 }
 
 fn args(list: &[&str]) -> Vec<String> {

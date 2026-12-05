@@ -45,8 +45,8 @@ use irradiance::color::{
     srgb_linear_plane_into,
 };
 use irradiance::develop::{
-    develop_into, develop_with_into, develop_with_scratch_into, output_dimensions,
-    output_dimensions_with, scratch_len, DevelopOptions,
+    develop_into, develop_with_into, develop_with_into_threaded, develop_with_scratch_into,
+    output_dimensions, output_dimensions_with, scratch_len, DevelopOptions,
 };
 use irradiance::ifd::{Container, Rational, Sensor};
 use irradiance::plane::unpack_into;
@@ -271,6 +271,16 @@ fn run_entry(c: &ChildArgs, s: &Sensor, src: &[u16]) -> Measured {
     mix.mono_mix = Some(LUMA);
     match c.entry.as_str() {
         "develop" => run_u16(c, out()?, |d| develop_into(s, src, d)),
+        "develop_threaded" => run_u16(c, out()?, |d| {
+            develop_with_into_threaded(s, src, d, &DevelopOptions::default(), threads)
+        }),
+        "developed_mix_threaded" => {
+            let (w, h) =
+                output_dimensions_with(s, &mix).map_err(|e| err("output_dimensions_with", e))?;
+            run_u16(c, (w as usize) * (h as usize), |d| {
+                develop_with_into_threaded(s, src, d, &mix, threads)
+            })
+        }
         "colour_u16" => run_u16(c, out()? * 3, |d| develop_color_into(s, src, d)),
         "colour_f32" => run_f32(c, out()? * 3, |d| develop_color_f32_into(s, src, d)),
         "colour_u16_threaded" => run_u16(c, out()? * 3, |d| {

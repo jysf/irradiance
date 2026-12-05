@@ -1337,7 +1337,8 @@ pub(crate) enum MixTarget {
 /// (clamped to the plane), runs one [`CaDelay`] over them on the ring, reading
 /// each column's geometry from the table it first writes, and mixes only its
 /// own rows from the corrected triples: [`mono_mix_plane_rows_into`]'s value.
-/// Allocates nothing.
+/// Allocates nothing. The threaded develop runs the same band body over `B`
+/// bands ([`developed_mix_bands`], `DEC-102` rule 3.5).
 // Nine arguments: the develop's resolved pieces, each borrowed separately so
 // `develop_core` keeps owning its plan; bundling them would only rename them.
 #[allow(clippy::too_many_arguments)]
@@ -1375,6 +1376,309 @@ pub(crate) fn developed_mix_strips(
     }
 }
 
+/// The plane rows the strip pass covers: the `ActiveArea`'s with a warp (into
+/// `A1`), the crop's without one (`DEC-102` rule 4's `rows`).
+pub(crate) fn mix_pass_rows(geometry: &Geometry, warp: bool) -> usize {
+    let rows = if warp {
+        geometry.active_height
+    } else {
+        geometry.crop_height
+    };
+    usize::try_from(rows).unwrap_or(usize::MAX)
+}
+
+/// One band of the threaded strip pass: its plane rows, where it writes, and
+/// its own `T + R + C` region of the scratch.
+type MixBand<'o> = ((usize, usize), BandSink<'o>, BandRegions<'o>);
+
+/// One band's regions of the scratch: the band working memory (`T`), the CA
+/// ring (`R`) and the CA column table (`C`).
+type BandRegions<'a> = (&'a mut [u16], &'a mut [u16], &'a mut [u16]);
+
+/// The developed mix's strip pass over `B = band_count(rows, threads)` bands
+/// of the pass's plane rows on [`run_bands`] (`DEC-102` rules 3.5 and 4):
+/// each band runs [`developed_mix_strips`]' band body on its own rows and its
+/// own `T + R + C` region of `band_scratch` (`B` regions, in band order), so
+/// every mixed value is the one-band pass's. With a warp (`Active`) a band of
+/// `ActiveArea` rows owns a contiguous run of `A1` rows. Without one
+/// (`Framed`), under orientations 1 to 4 a band is a band of output rows (crop
+/// rows flipped for 3 and 4), a contiguous slice of `out`; under 5 to 8 a band
+/// of crop rows writes one column segment of every output row, carved on the
+/// calling thread as [`carve_ring_segments`] carves the colour develop's
+/// (`DEC-093` item 3). Every slice is carved before any band runs; the band
+/// bookkeeping (the regions, the payloads, the segment lists) is the only
+/// allocation (`DEC-102` rule 5).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn developed_mix_bands(
+    sensor: &Sensor,
+    src: &[u16],
+    stage: &MixStageTwo<'_>,
+    row: &[i32; 3],
+    geometry: &Geometry,
+    target: MixTarget,
+    out: &mut [u16],
+    band_scratch: &mut [u16],
+    (strips_len, ring_len, columns_len): (usize, usize, usize),
+    shift: Option<&ChromaticShift>,
+    threads: usize,
+) -> Result<(), Error> {
+    let to_usize = |v: u32| usize::try_from(v).unwrap_or(usize::MAX);
+    let warp = matches!(target, MixTarget::Active);
+    let n = mix_pass_rows(geometry, warp);
+    let bands = band_count(n, threads);
+    // Band `i`'s pass rows, relative to the pass's first row.
+    let range = |i: usize| {
+        (
+            band_edge(n, bands, i),
+            band_edge(n, bands, i.saturating_add(1)),
+        )
+    };
+    // Unreachable: `develop_core` checked the scratch and `dst` lengths
+    // against exactly these bands before calling.
+    let scratch_short = |actual: usize| Error::DevelopScratchWrongLength {
+        expected: u64::MAX,
+        actual,
+    };
+    let out_short = |actual: usize| Error::DevelopBufferWrongLength {
+        expected: u64::MAX,
+        actual,
+    };
+    let per_band = strips_len
+        .saturating_add(ring_len)
+        .saturating_add(columns_len);
+    let mut regions = Vec::with_capacity(bands);
+    let mut rest = band_scratch;
+    for _ in 0..bands {
+        let remaining = rest.len();
+        let (region, tail) = rest
+            .split_at_mut_checked(per_band)
+            .ok_or_else(|| scratch_short(remaining))?;
+        let (work, region) = region.split_at_mut(strips_len.min(region.len()));
+        let (ring, columns) = region.split_at_mut(ring_len.min(region.len()));
+        regions.push((work, ring, columns));
+        rest = tail;
+    }
+
+    let mut payloads: Vec<MixBand<'_>> = Vec::with_capacity(bands);
+    match target {
+        MixTarget::Active => {
+            let top = to_usize(geometry.active_top);
+            let aw = to_usize(geometry.active_width);
+            let mut rest = out;
+            for (i, region) in regions.into_iter().enumerate() {
+                let (a0, a1) = range(i);
+                let remaining = rest.len();
+                let (piece, tail) = rest
+                    .split_at_mut_checked(a1.saturating_sub(a0).saturating_mul(aw))
+                    .ok_or_else(|| out_short(remaining))?;
+                rest = tail;
+                let sink = BandSink::Active(OffsetSink {
+                    slots: ActiveWindow::new(sensor.width, geometry),
+                    out: piece,
+                    first: a0.saturating_mul(aw),
+                });
+                let rows = (top.saturating_add(a0), top.saturating_add(a1));
+                payloads.push((rows, sink, region));
+            }
+        }
+        MixTarget::Framed => {
+            let crop_top = to_usize(geometry.active_top.saturating_add(geometry.crop_origin_y));
+            let (out_width, out_height) = oriented_dimensions(
+                geometry.orientation,
+                geometry.crop_width,
+                geometry.crop_height,
+            );
+            let out_w = to_usize(out_width);
+            if (5..=8).contains(&geometry.orientation) {
+                // Crop rows `c0..c1` are output columns `c0..c1` for 5 and 8,
+                // `ch − c1 .. ch − c0` for 6 and 7: each output row is carved
+                // into one column segment per band, in output-column order.
+                let flipped = matches!(geometry.orientation, 6 | 7);
+                let mut segments: Vec<Vec<&mut [u16]>> = (0..bands)
+                    .map(|_| Vec::with_capacity(to_usize(out_height)))
+                    .collect();
+                let mut order: Vec<usize> = (0..bands).collect();
+                if flipped {
+                    order.reverse();
+                }
+                for out_row in out.chunks_mut(out_w.max(1)) {
+                    let mut rest = out_row;
+                    for &i in &order {
+                        let (c0, c1) = range(i);
+                        let remaining = rest.len();
+                        let (piece, tail) = rest
+                            .split_at_mut_checked(c1.saturating_sub(c0))
+                            .ok_or_else(|| out_short(remaining))?;
+                        segments
+                            .get_mut(i)
+                            .ok_or_else(|| out_short(remaining))?
+                            .push(piece);
+                        rest = tail;
+                    }
+                }
+                for ((i, region), segments) in regions.into_iter().enumerate().zip(segments) {
+                    let (c0, c1) = range(i);
+                    let col0 = if flipped { n.saturating_sub(c1) } else { c0 };
+                    let sink = BandSink::Segments(SegmentSink {
+                        slots: CropScatter::from_geometry(sensor.width, geometry),
+                        out_width: out_w,
+                        segments,
+                        col0,
+                    });
+                    let rows = (crop_top.saturating_add(c0), crop_top.saturating_add(c1));
+                    payloads.push((rows, sink, region));
+                }
+            } else {
+                // Output rows `o0..o1` are crop rows `o0..o1` for 1 and 2,
+                // `ch − o1 .. ch − o0` for 3 and 4.
+                let flipped = matches!(geometry.orientation, 3 | 4);
+                let mut rest = out;
+                for (i, region) in regions.into_iter().enumerate() {
+                    let (o0, o1) = range(i);
+                    let remaining = rest.len();
+                    let (piece, tail) = rest
+                        .split_at_mut_checked(o1.saturating_sub(o0).saturating_mul(out_w))
+                        .ok_or_else(|| out_short(remaining))?;
+                    rest = tail;
+                    let (c0, c1) = if flipped {
+                        (n.saturating_sub(o1), n.saturating_sub(o0))
+                    } else {
+                        (o0, o1)
+                    };
+                    let sink = BandSink::Framed(OffsetSink {
+                        slots: CropScatter::from_geometry(sensor.width, geometry),
+                        out: piece,
+                        first: o0.saturating_mul(out_w),
+                    });
+                    let rows = (crop_top.saturating_add(c0), crop_top.saturating_add(c1));
+                    payloads.push((rows, sink, region));
+                }
+            }
+        }
+    }
+
+    let (levels, gains, fix) = (stage.levels, &stage.gains, stage.fix);
+    with_normalizer!(sensor, src, levels, gains, fix, |normalize| {
+        let normalize = &normalize;
+        run_bands(
+            payloads,
+            |(rows, mut sink, (work, ring, columns))| match shift {
+                None => mix_strips_with(sensor, normalize, row, rows, &mut sink, work),
+                Some(shift) => mix_strips_shifted(
+                    sensor,
+                    normalize,
+                    row,
+                    rows,
+                    &mut sink,
+                    work,
+                    MixCa {
+                        shift,
+                        ring,
+                        columns,
+                    },
+                ),
+            },
+        )
+        .map(|_| ())
+    })
+}
+
+/// Where the strip pass writes each mixed value of plane pixel `pixel`.
+trait MixSink {
+    fn put(&mut self, pixel: usize, value: u16);
+}
+
+/// The one-band sink: the slot `slots` gives, in the whole of `out`. The
+/// single-thread pass's write, unchanged by `SPEC-121`.
+struct SlotSink<'o, P> {
+    slots: P,
+    out: &'o mut [u16],
+}
+
+impl<P: PixelSlot> MixSink for SlotSink<'_, P> {
+    #[inline]
+    fn put(&mut self, pixel: usize, value: u16) {
+        let Some(slot) = self.slots.slot_of(pixel) else {
+            return;
+        };
+        if let Some(sample) = self.out.get_mut(slot) {
+            *sample = value;
+        }
+    }
+}
+
+/// A band's contiguous run of the output: `out`'s first sample is slot
+/// `first`.
+struct OffsetSink<'o, P> {
+    slots: P,
+    out: &'o mut [u16],
+    first: usize,
+}
+
+impl<P: PixelSlot> MixSink for OffsetSink<'_, P> {
+    #[inline]
+    fn put(&mut self, pixel: usize, value: u16) {
+        let Some(slot) = self.slots.slot_of(pixel) else {
+            return;
+        };
+        if let Some(sample) = slot
+            .checked_sub(self.first)
+            .and_then(|i| self.out.get_mut(i))
+        {
+            *sample = value;
+        }
+    }
+}
+
+/// A band of crop rows under orientations 5 to 8: one column segment of every
+/// output row, each starting at output column `col0`.
+struct SegmentSink<'o> {
+    slots: CropScatter,
+    out_width: usize,
+    segments: Vec<&'o mut [u16]>,
+    col0: usize,
+}
+
+impl MixSink for SegmentSink<'_> {
+    #[inline]
+    fn put(&mut self, pixel: usize, value: u16) {
+        let Some(slot) = self.slots.slot_of(pixel) else {
+            return;
+        };
+        let (Some(out_y), Some(out_x)) = (
+            slot.checked_div(self.out_width),
+            slot.checked_rem(self.out_width),
+        ) else {
+            return;
+        };
+        if let Some(sample) = self
+            .segments
+            .get_mut(out_y)
+            .and_then(|segment| segment.get_mut(out_x.checked_sub(self.col0)?))
+        {
+            *sample = value;
+        }
+    }
+}
+
+/// One band's sink.
+enum BandSink<'o> {
+    Active(OffsetSink<'o, ActiveWindow>),
+    Framed(OffsetSink<'o, CropScatter>),
+    Segments(SegmentSink<'o>),
+}
+
+impl MixSink for BandSink<'_> {
+    #[inline]
+    fn put(&mut self, pixel: usize, value: u16) {
+        match self {
+            BandSink::Active(sink) => sink.put(pixel, value),
+            BandSink::Framed(sink) => sink.put(pixel, value),
+            BandSink::Segments(sink) => sink.put(pixel, value),
+        }
+    }
+}
+
 /// The developed mix's CA step and the two regions of its scratch it uses
 /// (`SPEC-100`, `SPEC-112`): the ring (`R` samples) and the column table (`C`
 /// samples).
@@ -1399,36 +1703,31 @@ fn mix_strips<P: PixelSlot>(
     ca: Option<MixCa<'_>>,
 ) -> Result<(), Error> {
     let (levels, gains, fix) = (stage.levels, &stage.gains, stage.fix);
+    let mut sink = SlotSink { slots, out };
     match ca {
         None => with_normalizer!(sensor, src, levels, gains, fix, |normalize| {
-            mix_strips_with(sensor, &normalize, row, rows, slots, out, work)
+            mix_strips_with(sensor, &normalize, row, rows, &mut sink, work)
         }),
         Some(ca) => with_normalizer!(sensor, src, levels, gains, fix, |normalize| {
-            mix_strips_shifted(sensor, &normalize, row, rows, slots, out, work, ca)
+            mix_strips_shifted(sensor, &normalize, row, rows, &mut sink, work, ca)
         }),
     }
 }
 
 /// [`mix_strips_with`] with the CA step (`SPEC-100`, `DEC-088` item 3,
-/// `DEC-095` items 3 and 4): the column table written into `ca.columns`, then
-/// one band developing `start − H .. end + H` (clamped to the plane) through
-/// the band traversal, one [`CaDelay`] keeping rows `start..end` on `ca.ring`
-/// and reading the table, flushed after the band; each corrected triple is
-/// mixed and written through `slots`. Nothing is developed when the rows are
-/// empty.
+/// `DEC-095` items 3 and 4).
 #[allow(clippy::too_many_arguments)]
-fn mix_strips_shifted<P, N>(
+fn mix_strips_shifted<S, N>(
     sensor: &Sensor,
     normalize: &N,
     row: &[i32; 3],
     (start, end): (usize, usize),
-    mut slots: P,
-    out: &mut [u16],
+    sink: &mut S,
     work: &mut [u16],
     ca: MixCa<'_>,
 ) -> Result<(), Error>
 where
-    P: PixelSlot,
+    S: MixSink,
     N: Fn(u32, u32) -> u16,
 {
     if start >= end {
@@ -1447,12 +1746,7 @@ where
     );
     shift.write_column_words(columns);
     let mut write = |pixel: usize, rgb: [u16; 3]| {
-        let Some(slot) = slots.slot_of(pixel) else {
-            return;
-        };
-        if let Some(sample) = out.get_mut(slot) {
-            *sample = mono_mix_pixel(row, rgb);
-        }
+        sink.put(pixel, mono_mix_pixel(row, rgb));
     };
     let mut delay = CaDelay::new(
         shift,
@@ -1469,30 +1763,24 @@ where
 }
 
 /// The rows `start..end` as one band (`DEC-095` item 3), each mixed pixel
-/// written through `slots`. Nothing is developed when the rows are empty.
-fn mix_strips_with<P, N>(
+/// written through `sink`. Nothing is developed when the rows are empty.
+fn mix_strips_with<S, N>(
     sensor: &Sensor,
     normalize: &N,
     row: &[i32; 3],
     (start, end): (usize, usize),
-    mut slots: P,
-    out: &mut [u16],
+    sink: &mut S,
     work: &mut [u16],
 ) -> Result<(), Error>
 where
-    P: PixelSlot,
+    S: MixSink,
     N: Fn(u32, u32) -> u16,
 {
     if start >= end {
         return Ok(());
     }
     develop_rows_banded_in(sensor, (start, end), normalize, work, |pixel, r, g, b| {
-        let Some(slot) = slots.slot_of(pixel) else {
-            return;
-        };
-        if let Some(sample) = out.get_mut(slot) {
-            *sample = mono_mix_pixel(row, [r, g, b]);
-        }
+        sink.put(pixel, mono_mix_pixel(row, [r, g, b]));
     })
 }
 
@@ -6420,8 +6708,10 @@ mod tests {
                 &normalize,
                 &row,
                 (start, end),
-                slots,
-                &mut out,
+                &mut SlotSink {
+                    slots,
+                    out: &mut out,
+                },
                 &mut work,
             )
             .unwrap();
@@ -6445,8 +6735,10 @@ mod tests {
                 &normalize,
                 &row,
                 (start, end),
-                slots,
-                &mut out,
+                &mut SlotSink {
+                    slots,
+                    out: &mut out,
+                },
                 &mut work,
                 ca,
             )
@@ -6514,8 +6806,10 @@ mod tests {
                     &normalize,
                     &row,
                     (start, end),
-                    slots,
-                    &mut out,
+                    &mut SlotSink {
+                        slots,
+                        out: &mut out,
+                    },
                     &mut work,
                     ca,
                 )
