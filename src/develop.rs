@@ -99,6 +99,18 @@
 //! [`develop_with_into`] makes its one allocation of exactly [`scratch_len`]
 //! samples, never 0 under the mix.
 //!
+//! **Threads — `SPEC-121`, `DEC-102`.** [`develop_with_into_threaded`] and
+//! [`develop_with_scratch_into_threaded`] run the same develop over the
+//! caller's thread count on scoped threads (no pool), by bands of rows, with
+//! output bit-identical to [`develop_with_into`]'s for every count. The
+//! bad-pixel fix stays one pass on the calling thread; the normalise, the
+//! unwarped gather, the framed warp and the mix's strip pass are banded, the
+//! normalise (or the mix's strips) finished before the warp's bands start.
+//! The mono develop's scratch is [`scratch_len`]'s at every count; the mix's
+//! grows by one `T + R + C` band region per band, `A1 + B·(T + R + C)`, which
+//! [`scratch_len_threaded`] reports. From two threads both forms allocate
+//! band bookkeeping, never a buffer of samples.
+//!
 //! # Options — `SPEC-063`, `DEC-058`
 //!
 //! [`develop_with_into`] / [`output_dimensions_with`] take a
@@ -1893,8 +1905,35 @@ pub fn develop_with_into(
     develop_core(sensor, src, dst, Scratch::Allocate, options, 1)
 }
 
-/// PROTOTYPE (SPEC-121 design): [`develop_with_into`] over `threads` scoped
-/// threads, byte-identical for every `threads`.
+/// [`develop_with_into`] over `threads` threads (`SPEC-121`, `DEC-102`):
+/// the same develop (the mono develop, the developed mix, every
+/// [`DevelopOptions`]), with output **bit-identical** to
+/// [`develop_with_into`]'s for every `threads`.
+///
+/// - **Threads.** `threads` is the caller's; there is no default and no pool.
+///   `0` and `1` are the single-thread develop: the same code, the same one
+///   allocation, nothing spawned. From `2` the passes run over bands of rows
+///   on `std::thread::scope` threads the call spawns and joins before it
+///   returns, the calling thread draining the same queue; a thread the OS
+///   refuses to spawn leaves its bands to the others, with the same output.
+///   No state is kept between calls.
+/// - **Bit-identity.** Every check runs on the calling thread before any
+///   thread is spawned or any sample written; the bands then partition the
+///   writes into disjoint slices, each sample computed by the same operations
+///   on the same operands as the single-thread develop, nothing reduced
+///   across bands. `OpcodeList1`'s `FixBadPixelsConstant` stays one pass on the
+///   calling thread (its result depends on its raster order), and the
+///   normalise finishes before any band of the warp starts.
+/// - **Allocations.** One allocation of exactly [`scratch_len_threaded`]
+///   samples (none when it is 0), plus, from `2` threads, the band
+///   bookkeeping: the band queue, the per-band row segments of a transposed
+///   unwarped mix and what `std::thread` allocates to spawn. It grows with
+///   `threads` and the output's height, never with its area.
+///
+/// # Errors
+///
+/// Exactly [`develop_with_into`]'s, in the same order, at every `threads`,
+/// with `dst` untouched.
 pub fn develop_with_into_threaded(
     sensor: &Sensor,
     src: &[u16],
@@ -1905,8 +1944,24 @@ pub fn develop_with_into_threaded(
     develop_core(sensor, src, dst, Scratch::Allocate, options, threads)
 }
 
-/// PROTOTYPE (SPEC-121 design): [`develop_with_scratch_into`] over `threads`
-/// scoped threads, into exactly [`scratch_len_threaded`] samples.
+/// [`develop_with_into_threaded`] into caller-owned scratch of **exactly**
+/// [`scratch_len_threaded`]`(sensor, options, threads)` samples (`SPEC-121`,
+/// `DEC-102`), as [`develop_with_scratch_into`] is [`develop_with_into`]'s.
+///
+/// - **Output** is [`develop_with_into`]'s for every `threads`; the scratch's
+///   contents on entry never matter.
+/// - **Allocations.** None at `threads <= 1` (`DEC-060` §2). From `2`
+///   threads no buffer of samples, only the band bookkeeping
+///   [`develop_with_into_threaded`] lists (`DEC-102` rule 5).
+///
+/// # Errors
+///
+/// Exactly [`develop_with_into`]'s, in the same order, plus
+/// [`Error::DevelopScratchWrongLength`] when `scratch.len()` is not exactly
+/// [`scratch_len_threaded`] for this `threads`, checked after both opcode lists
+/// are parsed and before anything is written to `dst` or `scratch`. Under the
+/// developed mix a single-thread length passed with `threads >= 2` is refused,
+/// not run on fewer bands.
 pub fn develop_with_scratch_into_threaded(
     sensor: &Sensor,
     src: &[u16],
@@ -1918,22 +1973,33 @@ pub fn develop_with_scratch_into_threaded(
     develop_core(sensor, src, dst, Scratch::Caller(scratch), options, threads)
 }
 
-/// PROTOTYPE (SPEC-121 design): [`scratch_len`] for the threaded entries.
+/// How many `u16` samples of scratch [`develop_with_scratch_into_threaded`]
+/// needs for this sensor, these options and `threads` (`SPEC-121`, `DEC-102`
+/// rule 4).
+///
+/// - The mono develop: [`scratch_len`] at every `threads` (no pass needs a
+///   band's own memory).
+/// - The developed mix: `A1` (the `ActiveArea`, `A` samples, with a
+///   non-identity warp; else 0) plus `B` band regions, each the single-thread
+///   band's `T + R + C` ([`scratch_len`]'s), with `B = max(1, min(threads,
+///   rows))`, `rows` the strip pass's rows (the `ActiveArea`'s height with a
+///   warp, the crop's without, under the options' framing).
+///
+/// So at `threads` `0` and `1` it is [`scratch_len`]. Ask for it rather than
+/// computing it: like [`scratch_len`], a later version may need a different
+/// amount without the output changing.
+///
+/// # Errors
+///
+/// Exactly [`scratch_len`]'s, in the same order, at every `threads`; an
+/// overflowing length is [`Error::DevelopScratchWrongLength`]
+/// `{ expected: u64::MAX, actual: 0 }`.
 pub fn scratch_len_threaded(
     sensor: &Sensor,
     options: &DevelopOptions,
     threads: usize,
 ) -> Result<usize, Error> {
-    validate_warp_alpha(options)?;
-    let mix = validate_mix_weights(options)?;
-    let geometry = apply_options(resolve_geometry(sensor)?, options);
-    if mix.is_some() {
-        let warp = develop_warp(sensor, options.warp_alpha, true)?.is_some();
-        let halo = crate::color::mix_ca_halo(sensor)?;
-        let bands = mix_bands(&geometry, warp, threads);
-        return mix_needed_scratch(sensor, &geometry, warp, halo, 0, bands);
-    }
-    scratch_len(sensor, options)
+    scratch_len_for(sensor, options, threads)
 }
 
 /// The developed mix's band count for `threads`: one band per thread, at most
@@ -1951,7 +2017,8 @@ fn mix_bands(geometry: &Geometry, warp: bool, threads: usize) -> usize {
 /// Otherwise room for a fixed copy of the raw plane (`P` samples, with
 /// `FixBadPixelsConstant`, warp or not), or for the normalized `ActiveArea`
 /// the warp reads (`A` samples, with a warp alone; `SPEC-120`, `DEC-101`
-/// item 4).
+/// item 4). The threaded scratch form takes [`scratch_len_threaded`]
+/// instead, which equals this at one thread (`SPEC-121`).
 ///
 /// It depends only on `(sensor, options)`, but **ask for it rather than
 /// hard-coding it**: a later irradiance version may need a different amount
@@ -1989,6 +2056,16 @@ fn mix_bands(geometry: &Geometry, warp: bool, threads: usize) -> usize {
 ///   when the length overflows (a hostile header whose plane is near
 ///   `u32::MAX` squared samples; no real plane is).
 pub fn scratch_len(sensor: &Sensor, options: &DevelopOptions) -> Result<usize, Error> {
+    scratch_len_for(sensor, options, 1)
+}
+
+/// [`scratch_len`] and [`scratch_len_threaded`]: the one body, the developed
+/// mix's band count taken from `threads` (1 for [`scratch_len`]).
+fn scratch_len_for(
+    sensor: &Sensor,
+    options: &DevelopOptions,
+    threads: usize,
+) -> Result<usize, Error> {
     validate_warp_alpha(options)?;
     let mix = validate_mix_weights(options)?;
     let geometry = apply_options(resolve_geometry(sensor)?, options);
@@ -1998,7 +2075,8 @@ pub fn scratch_len(sensor: &Sensor, options: &DevelopOptions) -> Result<usize, E
         // scratch, `DEC-086` item 7): `W`, then the CA halo.
         let warp = develop_warp(sensor, options.warp_alpha, true)?.is_some();
         let halo = crate::color::mix_ca_halo(sensor)?;
-        return mix_needed_scratch(sensor, &geometry, warp, halo, 0, 1);
+        let bands = mix_bands(&geometry, warp, threads);
+        return mix_needed_scratch(sensor, &geometry, warp, halo, 0, bands);
     }
     let fix_bad_pixels = match &sensor.opcode_list_1 {
         Some(bytes) => crate::opcode::parse_fix_bad_pixels_constant(bytes)?.is_some(),
