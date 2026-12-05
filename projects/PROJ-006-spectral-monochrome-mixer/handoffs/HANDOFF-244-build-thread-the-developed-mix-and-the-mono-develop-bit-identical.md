@@ -18,7 +18,7 @@ handoff:
   from_role: architect
   to_role: implementer             # implementer | verifier
   created_at: 2026-12-04
-  status: pending                  # pending | accepted | completed | rejected
+  status: completed                # pending | accepted | completed | rejected
 
 task:
   spec_id: SPEC-121
@@ -46,18 +46,18 @@ repo:
 # write why in `notes` — then set `cost.metering_source: none` in
 # .repo-context.yaml so the gate stops asking. Do not invent a number.
 handback:
-  status: null                     # completed | blocked | rejected
-  agent: null                      # the model that ACTUALLY ran (message.model) —
+  status: completed                # completed | blocked | rejected
+  agent: claude-opus-5-5           # the model that ACTUALLY ran (message.model) —
                                    #   to_agent above is a prediction from tier_map
   verdict: null                    # verify handoffs: approved | punch-list | rejected
-  basis: null                      # transcript | agent-result | slash-cost | api-usage | estimate
-  tokens_total: null               # REAL combined count — what cost-audit reads
-  estimated_usd: null              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
-  duration_minutes: null
-  branch: null
-  pr: null
-  completed_at: null               # YYYY-MM-DD
-  notes: null                      # if unusual; double-quote it — an unquoted " #" starts a YAML comment
+  basis: transcript                # transcript | agent-result | slash-cost | api-usage | estimate
+  tokens_total: 19278612            # REAL combined count — what cost-audit reads
+  estimated_usd: 13.41              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
+  duration_minutes: 95
+  branch: feat/spec-121-threaded-develop
+  pr: 461
+  completed_at: 2026-12-05         # YYYY-MM-DD
+  notes: "FLOOR measured after the PR opened, before the CI wait, over transcript 3407fd5d-90f0-439e-9398-53c7e355e085.jsonl (90 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 190 + cache-creation 228,442 (all 1-hour) + cache-read 18,984,744 + output 65,236, priced per component at 5 and 25 USD per million (cache reads 0.1x, 1-hour writes 2x). The ship re-sums."  # if unusual; double-quote it — an unquoted " #" starts a YAML comment
   synced_at: null                  # stamped by `just handback-sync` — do not edit
 ---
 
@@ -209,38 +209,133 @@ this — it transcribes it. The reflection questions are part of completion.*
 
 ### Execution notes
 
-- **Branch / PR:** [link]
-- **Completed at:** YYYY-MM-DD
-- **All acceptance criteria met?** yes/no (if no, explain)
-- **For `verify`:** the verdict — ✅ APPROVED (at commit SHA) / ⚠ PUNCH LIST / ❌ REJECTED
+- **Branch / PR:** `feat/spec-121-threaded-develop`, https://github.com/jysf/irradiance/pull/461
+- **Completed at:** 2026-12-05
+- **All acceptance criteria met?** yes. Every measured number is inside its
+  pre-registered bound on the first set of rounds; nothing was re-run.
+
+**Red before the change (on `41ac9f4`, the failing-tests diff applied
+unchanged).** `develop_threaded` and `develop_threaded_alloc` do not compile
+(E0432, the three entries are unresolved); `perf_bench`
+`entries_for_cfa_and_mono` fails (35 passed, 1 failed).
+
+**The change.** As the spec's Outputs. Where it departs from the prototype:
+
+- The one-band hot loops are main's. The unwarped gather keeps its loop in
+  `crop_orient_normalize_into`, now over output rows `rows`, its band offset
+  taken off `out_y` (a `u32` subtraction the compiler hoists out of the inner
+  loop) rather than a `checked_sub` on every pixel's index. The mix's
+  single-thread strip pass writes through `SlotSink`, main's slot write with no
+  offset; only the banded sinks (`OffsetSink`, `SegmentSink`) carry one.
+- `for_each_out_pixel` takes the row range (its `_in_rows` twin is merged into
+  it), so `both_gathers_walk_through_the_traversal_helper` is unchanged; its
+  order test passes `0..H`.
+- `warp_framed_into` takes the thread count and no `out_height` (rule 6); the
+  banded walk gets its rows from the orientation. `Plan.out_height` went with
+  it (unused).
+- `scratch_len` and `scratch_len_threaded` share one body (`scratch_len_for`),
+  so the refusal order is the same by construction.
+
+**Moved assertion.** `tests/develop_oracle.rs` `inject_orientation_identity_fault`:
+rustfmt put the gather's `for_each_out_pixel` call on one line (the row range is
+a shorter argument than `out_height`), so the closure body sits four columns to
+the left. The needle has the new indentation, the same text, the same count
+(one) and the fault is still shown red (`the_oracle_is_red_on_an_orientation_fault`
+passes). The lib tests calling `warp_framed_into`, `mix_strips_with`,
+`mix_strips_shifted` and `mix_needed_scratch` take one band, values unchanged.
+Four `.clone()` calls on the `Copy` options in the design's two test files were
+dropped for CI's clippy (`clone_on_copy`); no assertion changed.
+
+**Mutants (AC1 to AC3, all eleven red, in a scratch copy of the tree, never in
+`src/`; `spec-121-build-mutants.txt` in the notes folder).**
+
+1. 3 and 4 unflipped in the output-row range map: `threaded_mono_develop_equals_the_single_thread_develop`, `threaded_developed_mix_equals_the_single_thread_mix`, `threaded_develop_equals_the_single_thread_develop_on_held_files`.
+2. 7 and 8 as 5 and 6: the same three.
+3. The framed band's first index 0: the same three.
+4. The in-place normalise's offset from the `ActiveArea` row: `threaded_mono_develop_equals_the_single_thread_develop`.
+5. The fix banded (band-local slices): `threaded_mono_develop_equals_the_single_thread_develop`.
+6. `B` uncapped: `scratch_len_threaded_is_one_band_region_per_band`.
+7. `B = 1` in `scratch_len_threaded`: `scratch_len_threaded_is_one_band_region_per_band`, `the_threaded_scratch_form_checks_its_own_length_before_any_write`, `threaded_developed_mix_equals_the_single_thread_mix`, the held files.
+8. The transposed mix's segment start unflipped: `threaded_developed_mix_equals_the_single_thread_mix`.
+9. The unwarped mix's output-row bands unflipped for 3 and 4: `threaded_developed_mix_equals_the_single_thread_mix`.
+10. The threaded scratch checked against the single length: `the_threaded_scratch_form_checks_its_own_length_before_any_write`, `threaded_developed_mix_equals_the_single_thread_mix`, the held files.
+11. The unwarped mono gather's first index 0: `threaded_mono_develop_equals_the_single_thread_develop`, the held files.
+
+**AC5, AC10, the gates.** `IRRADIANCE_CORPUS_DIR=… just test`: 1,218 passed, 0
+failed, 1 ignored (74 binaries, the `*_alloc` debug re-run with
+`develop_threaded_alloc` included). `just lint-ci`, `fmt-check`, `doc-check`,
+`lint-no-allow`, `wasm-check`, `validate`, `decisions-audit`, `cost-audit`: all
+exit 0. `just fuzz-develop 600`: 13,879,129 runs in 601 s, no crash.
+`DEVELOP_VERSION` stays `"9"`, `MONO_MIX_VERSION` `"1"`.
+
+**AC7, the corpus sweep** (the design's example, copied into a scratch worktree
+of the branch, never committed; `THREADS=2,8,64`): 672 lines (104 refusals) over
+the same 16 files as the design's run, zero mismatches, 894 s (alongside the
+fuzz run). The design's "17 DNGs" counts the same 16 files: its output lists 16.
+Output in the notes folder, `spec-121-build-thread-sweep-output.txt`.
+
+**AC9, peak memory** (one full `just perf-bench` from `10b2629`, 2026-12-04
+23:21 to 23:29, load 8.2 to 4.3, `reports/perf/spec-121.toml`, exit 0, every
+digest equal): every row on `main` at most 1.0065x its `spec-120.toml` row
+(ceiling 1.02); `develop_threaded` 1.0009x to 1.0057x its `develop` (1.01);
+`developed_mix_threaded` 1.0102x to 1.0140x its `developed_mix` (1.03); worst
+best time 1.038x (Q3 `develop`; sanity bound 1.10).
+
+**AC8, time** (2026-12-04 23:29 to 2026-12-05 00:03, T = 8, median-of-bests;
+`spec-121-build-rounds-output.txt` in the notes folder). Threaded rows, branch
+binary alone (load 4.6 to 11.7, Safari and WindowServer):
+
+- mono `develop_threaded` (ceiling 0.24): Q3 414.2 to 69.1 ms **0.167**, Q2
+  316.7 to 53.6 **0.169**, SL3 388.5 to 67.6 **0.174**, Q2 Monochrom 310.5 to
+  53.1 **0.171**.
+- mono `develop_threaded` (ceiling 0.20): M11 87.6 to 12.6 **0.144**, Pixel 7
+  Pro 256.2 to 33.8 **0.132**.
+- `developed_mix_threaded` (ceiling 0.18): Q3 2,227.6 to 296.3 **0.133**, Q2
+  1,756.8 to 235.5 **0.134**, SL3 2,242.5 to 298.4 **0.133**, M11 1,093.8 to
+  145.9 **0.133**, Pixel 7 Pro 454.9 to 63.6 **0.140**.
+
+Single-thread guard, `--against` `main`'s binary (`41ac9f4`, built in a scratch
+worktree with its own target; load 4.6 to 24.4 with two spikes, every slow child
+replaced by the harness), ceiling 1.04: `develop` Q3 1.012, Q2 1.011, SL3 1.000,
+M11 **1.023** (the prototype's 1.155 is gone), Pixel 7 Pro 1.026, Q2 Monochrom
+1.017; `developed_mix` Q3 0.979, Q2 0.982, SL3 0.985, M11 1.017, Pixel 7 Pro
+1.013; `developed_mix_scratch` Q3 0.984, Q2 0.989, SL3 0.991, M11 1.019, Pixel 7
+Pro 1.021. The threaded rows print "no children" there and each run exits 1 for
+that alone, as the handoff predicted.
 
 ### Cost self-report
 
-Mirror what you put in the `handback:` front-matter, and say where the number
-came from. **This is the number that lands in the spec** — the orchestrator
-transcribes it via `just handback-sync`, it does not estimate it.
-
-- **Tokens (total):** <real number, or null + why>
-- **Estimated USD:** <number, or null>
-- **Duration (minutes):** <estimate>
-- **Source of the number:** `/cost` | API `usage` | harness report | none available
+- **Tokens (total):** 19,278,612 (a floor: before the CI wait; the ship re-sums)
+- **Estimated USD:** 13.41 (input 190, cache-creation 228,442 at 2x, cache-read 18,984,744 at 0.1x, output 65,236; 5 and 25 USD per million)
+- **Duration (minutes):** about 95 (81 to the PR, plus the CI wait)
+- **Source of the number:** this session's transcript (`3407fd5d-…jsonl`),
+  deduplicated by `message.id`, largest `output_tokens` each, per
+  `docs/cost-tracking.md` "Measuring a cycle"; priced per component per its
+  "Pricing".
 
 ### Drift and new artifacts
 
-- **New decisions emitted:**
-  - `DEC-NNN` — <title> (if any)
+- **New decisions emitted:** none (`DEC-102` stays proposed; accepted at ship).
 - **Deviations from spec:**
-  - [list]
+  - The moved oracle needle and the four dropped `.clone()` calls above.
+  - `for_each_out_pixel` takes a row range instead of a height (its twin merged).
+  - The sweep covers 16 files, not 17 (the design's count; its own output lists 16).
 - **Follow-up work identified:**
-  - [any new specs that should be added to the stage's backlog]
+  - None new. The fix and its copy remain the single-threaded part of the Leica
+    mono develop (about 20 ms of 69), as `DEC-102`'s Alternatives record.
 
 ### Reflection (3 questions, short answers)
 
 1. **What was unclear in the spec or handoff that slowed you down?**
-   — <answer>
+   — Little. The moved-assertion note named the source-text tests but not that
+   rustfmt would re-indent the oracle's needle once the call got a shorter
+   argument; it cost one suite run.
 
 2. **Was there a constraint or decision that should have been listed but wasn't?**
-   — <answer>
+   — `lint-no-allow`'s forbid-level `arithmetic_side_effects` and
+   `indexing_slicing` decide how the band carve is written; the prototype broke
+   both. Worth one line in a build handoff that starts from a prototype.
 
 3. **If you did this task again, what would you do differently?**
-   — <answer>
+   — Run `just lint-ci` on the design's test files before the first suite run:
+   two of its clippy findings were in them.
