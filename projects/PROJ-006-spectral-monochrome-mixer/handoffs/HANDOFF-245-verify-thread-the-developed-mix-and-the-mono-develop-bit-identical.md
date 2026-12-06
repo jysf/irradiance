@@ -58,7 +58,7 @@ handback:
   pr: 462
   completed_at: 2026-12-05         # YYYY-MM-DD
   notes: "Verify in a side session started by the PROJ-006 orchestrator. A FLOOR measured before the final commit and the CI wait over transcript 5e82f4f0-dc00-46fc-9588-56553437e4be.jsonl (105 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 244 + cache-creation 266,875 (all 1-hour) + cache-read 24,737,824 + output 54,144, priced per component at 5 and 25 USD per million (cache reads 0.1x, 1-hour writes 2x). Verdict approved with no source change; FU-1 to FU-3 follow-ups."
-  synced_at: null                  # stamped by `just handback-sync` — do not edit
+  synced_at: 2026-12-05
 ---
 
 
