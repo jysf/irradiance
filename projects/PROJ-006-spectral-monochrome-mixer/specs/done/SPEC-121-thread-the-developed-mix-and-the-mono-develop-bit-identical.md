@@ -6,19 +6,19 @@
 task:
   id: SPEC-121
   type: story                      # epic | story | task | bug | chore
-  cycle: design                    # frame | design | build | verify | ship
+  cycle: ship  # frame | design | build | verify | ship
   blocked: false
   priority: medium                 # critical | high | medium | low
   complexity: M                    # XS | S | M | L | XL | XXL — the EXPECTED size, set at design
                                    #   (XL/XXL almost certainly means it's a stage, not a spec)
-  complexity_actual: null          # stamped at ship: what it ACTUALLY took, same scale.
+  complexity_actual: M             # stamped at ship: what it ACTUALLY took, same scale.
                                    #   Expected-vs-actual drift is what `just calibration` reads.
-  verify_verdict: null             # approved | punch-list | rejected — the OUTCOME of the verify
+  verify_verdict: approved  # approved | punch-list | rejected — the OUTCOME of the verify
                                    #   cycle, stamped by `just advance-cycle` when the spec leaves
                                    #   verify (same three verdicts Prompt 4 already returns).
                                    #   Recorded in front-matter, not just prose, so "verify never
                                    #   rejects anything" stops being a hunch and becomes a number.
-  verify_rounds: []                # every verify outcome, oldest first, appended by
+  verify_rounds: [approved]  # every verify outcome, oldest first, appended by
                                    #   `just advance-cycle` each time the spec leaves verify.
                                    #   verify_verdict keeps only the LAST one, so a spec sent
                                    #   back and then approved read as "approved": irradiance's
@@ -68,11 +68,50 @@ cost:
   # below (`just calibration`), so you learn whether you systematically
   # under- or over-estimate. null = didn't predict.
   tokens_estimate: 85000000       # design 30M + build 30M + verify 19M + ship 6M (M: three entries, five banded passes, two new test binaries, rounds in build and verify; SPEC-120 S took 78.4M)
-  sessions: []
+  sessions:
+    - cycle: design
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 40027191
+      estimated_usd: 27.20
+      duration_minutes: 80
+      recorded_at: 2026-12-05
+      notes: "Design in a side session started by the PROJ-006 orchestrator: a prototype in a scratch worktree of main 79477a6 (the three entries, the banded normalise, gather and framed warp, the mix's per-band strip regions), the failing tests written against main (two binaries not compiling, entries_for_cfa_and_mono red) and green on the prototype, seven mutants shown red, the corpus sweep at threads 2, 8 and 64 (672 lines, zero mismatches), five perf-bench rounds per body, then DEC-102, this design, HANDOFF-244 and the build prompt. No repo source edited. The handback reported a floor of 37,414,118 / 25.76 USD before its CI wait. MEASURED AT THE SHIP over the whole transcript 01c414ab-48d9-42a9-95b7-2746dfec2ad3.jsonl (132 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents, no compaction): input 270 + cache-creation 393,425 (all 1-hour) + cache-read 39,492,873 + output 140,623 = 40,027,191, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Duration is the transcript first-to-last timestamp, the PR and its CI wait included. Counted here, so the STAGE-041 orchestration cost must not count this transcript again."
+    - cycle: build
+      handoff: HANDOFF-244
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 22163945
+      estimated_usd: 15.06
+      duration_minutes: 91
+      recorded_at: 2026-12-05
+      notes: "FLOOR measured after the PR opened, before the CI wait, over transcript 3407fd5d-90f0-439e-9398-53c7e355e085.jsonl (90 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 190 + cache-creation 228,442 (all 1-hour) + cache-read 18,984,744 + output 65,236 = 19,278,612, priced per component at 5 and 25 USD per million (cache reads 0.1x, 1-hour writes 2x), so 13.41 USD. RE-SUMMED AT THE SHIP over the whole transcript (100 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents, no compaction): input 214 + cache-creation 237,090 (all 1-hour) + cache-read 21,856,221 + output 70,420 = 22,163,945, same pricing, so 15.06 USD; duration is the transcript first-to-last timestamp, the CI wait included."
+    - cycle: verify
+      handoff: HANDOFF-245
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 29505103
+      estimated_usd: 18.90
+      duration_minutes: 76
+      recorded_at: 2026-12-05
+      notes: "Verify in a side session started by the PROJ-006 orchestrator. A FLOOR measured before the final commit and the CI wait over transcript 5e82f4f0-dc00-46fc-9588-56553437e4be.jsonl (105 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 244 + cache-creation 266,875 (all 1-hour) + cache-read 24,737,824 + output 54,144 = 25,059,087, priced per component at 5 and 25 USD per million (cache reads 0.1x, 1-hour writes 2x), so 16.39 USD. Verdict approved with no source change; FU-1 to FU-3 follow-ups. RE-SUMMED AT THE SHIP over the whole transcript (119 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents, no compaction): input 274 + cache-creation 277,172 (all 1-hour) + cache-read 29,165,975 + output 61,682 = 29,505,103, same pricing, so 18.90 USD; duration is the transcript first-to-last timestamp, the commit, the PR and the CI wait included."
+    - cycle: ship
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 5490440
+      estimated_usd: 4.76
+      duration_minutes: 30
+      recorded_at: 2026-12-05
+      notes: "Ship in a side session started by the PROJ-006 orchestrator: the design, build and verify transcripts re-summed, DEC-102 accepted with an acceptance section and amendment lines in DEC-060 section 2 and DEC-095 item 3, the decisions index, the follow-ups table, the reflection, the timeline, archive, the STAGE-041 backlog and the brief, and signal evidence. A FLOOR, measured from transcript 0b2a1296-66eb-4738-9977-9711ee2d4c54.jsonl (36 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents) before the commit, the PR and the CI watch: input 71 + cache-creation 152869 (all 1-hour) + cache-read 5314521 + output 22979, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Duration is approximate wall time."
   totals:
-    tokens_total: 0
-    estimated_usd: 0
-    session_count: 0
+    tokens_total: 97186679
+    estimated_usd: 65.92
+    session_count: 4
+shipped_at: 2026-12-05
 ---
 
 # SPEC-121: Thread the developed mix and the mono develop, bit-identical for any thread count
@@ -462,25 +501,43 @@ and names the failing test. The design showed mutants 1, 2, 5, 6, 7, 8 and 10 re
 *Appended during **ship**. Three questions, short answers.*
 
 1. **What would I do differently next time?**
-   — <answer>
+   — Write the caller's side of an unbounded parameter into the design's Outputs: rule 4
+   lets the mix's scratch and threads grow with `threads` up to the rows (Q3 4.96 GB at
+   `usize::MAX`), and the rustdoc says so without telling a caller what to pass (FU-1). Say
+   whether the fuzz run an AC names reaches the entries the spec adds (it did not, FU-2).
+   Count the corpus by what the sweep walks (16 DNGs), not by the manifest (17 files). Run
+   clippy, not only rustfmt, over the design's failing tests: four `.clone()` calls on a
+   `Copy` type had to go at the build. And start the rounds first, while the machine is
+   quietest (FU-3).
 
 2. **Does any template, constraint, or decision need updating?**
-   — <answer — if yes but not done this session, record it in
-   `/guidance/signals.yaml`: `type: lesson` (with its N-count) for a recurring
-   coding pattern, `type: process-debt` for tooling/process friction. A close
-   then forces the decision. See `docs/signals.md`.>
+   — `DEC-102` is accepted, with an "Accepted at the SPEC-121 ship" section; amendment lines
+   go into `DEC-060` §2 (the threaded scratch form allocates band bookkeeping at two or more
+   threads and checks against `scratch_len_threaded`) and `DEC-095` item 3 (the strip pass
+   runs in `B` bands threaded). No template change now. Signals: two new,
+   `fuzz-ac-does-not-reach-the-new-entries` and `perf-rounds-ran-on-a-loaded-machine`
+   (process debt, watch, N=1 each); notes on `design-failing-tests-not-rustfmt-clean` (the
+   rustfmt fix held; clippy is the gap left), `token-estimate-undershoots-corpus-probing-specs`
+   (this spec's estimate) and `spec-cost-totals-not-checked-against-sessions` (checked here:
+   the totals equal the four sessions).
 
 3. **Is there a follow-up spec I should write now before I forget?**
-   — <answer>
+   — No spec now. FU-1 (one rustdoc sentence) and FU-2 (the threaded equality in the
+   committed `develop` fuzz target) join STAGE-041's [XS] line, or go as one small patch,
+   the maintainer's call. That line and the stage close are what is left of STAGE-041.
 
 4. **Where was the worst defect caught?** — one word from a fixed vocabulary so
    the defect-escape distribution is greppable across specs:
    `design` | `build` | `verify` | `ship` | `escaped` (reached prod/runtime) |
    `none` (clean first try).
-   — <one word>
+   — design
    *(Runtime/operational defects — the escape-prone class — only exist once the
    artifact meets its real host. `escaped` here is a signal to strengthen the
-   §12 behavioral pre-flight for that surface.)*
+   §12 behavioral pre-flight for that surface.)* The prototype's banded gather slowed the
+   single-thread M11 mono develop to 1.155x of `main` (a `checked_sub` per pixel); the
+   design measured it and pre-registered a 1.04x guard, and the build kept `main`'s
+   one-band hot loops (1.023x at the build, 0.982x at the verify). No output defect was
+   found in any cycle.
 
 5. **What can a user do now that they couldn't before?** — one sentence,
    before → after; quote the confirming number if one exists, name the outcome
@@ -489,4 +546,20 @@ and names the failing test. The design showed mutants 1, 2, 5, 6, 7, 8 and 10 re
    `impact` field is transcribed from, and both halves are already written above
    (## Context is the before, ## Goal is the after): confirm the prediction,
    don't reconstruct it from memory.
-   — <answer | none>
+   — Before, onyx's export paths ran the developed mix and the mono develop on one thread
+   (the Q3 luma mix about 2.2 s, the Q3 mono develop about 415 ms); now
+   `develop_with_into_threaded` and its scratch form run them on the caller's threads with
+   every output byte unchanged at every thread count, at eight threads the Q3 mix in about
+   0.30 s (0.133x to 0.140x on five bodies) and the Q3 mono develop in about 69 ms (0.165x
+   to 0.174x on the warped Leicas, 0.130x to 0.145x on the M11 and Pixel 7 Pro).
+
+## Follow-ups
+
+Raised in HANDOFF-245 (verify); the build (HANDOFF-244) raised none. Nothing in the shipped
+code is open: each is a doc line, a test-harness addition or a process note.
+
+| id | finding | disposition |
+|---|---|---|
+| `FU-1` | The developed mix's threaded scratch and spawned threads grow with `threads` up to the strip pass's rows (Q3 luma mix 121.8 MB at 1 thread, 169.8 MB at 64, 883.9 MB at 1,000, 4,960.7 MB at `usize::MAX`, about 6,300 threads). `DEC-102` rule 4 states it and the length is exact and typed, but the rustdoc of `develop_with_into_threaded` and `scratch_len_threaded` does not tell a caller to pass about the available core count | `spec: STAGE-041 [XS] line` — one rustdoc sentence on the two entries, taken with the [XS] harness line or as one small patch with FU-2, the maintainer's call |
+| `FU-2` | The committed `develop` fuzz target never calls the threaded entries, so AC10's ten-minute run reached only the shared checks and the single-thread passes; the verify's scratch copy (both threaded entries at 2 to 10 threads, asserting the single-thread result and bytes) ran 9,330,551 inputs with no crash or mismatch | `spec: STAGE-041 [XS] line` — add the threaded equality to `fuzz/fuzz_targets/develop.rs`, with FU-1; the class goes to `signal: fuzz-ac-does-not-reach-the-new-entries` |
+| `FU-3` | AC8 asks for a quiet machine; neither the build's rounds (load 4.6 to 24.4) nor the verify's (4.3 to 10.3) had one. The two sets agree on every ceiling, and the M11 single-thread row moved from 1.023x to 0.982x, which reads as noise | `signal: perf-rounds-ran-on-a-loaded-machine` |

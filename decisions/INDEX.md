@@ -108,7 +108,7 @@ Regenerate after adding or superseding one; `just decisions-index --check` fails
 | [DEC-099](DEC-099-the-writer-s-backward-version-covers-every-mandatory-opcode-and-one-newer-than-1-7-1-is-refused.md) | The writer's DNGBackwardVersion covers every mandatory opcode, and a mandatory opcode newer than 1.7.1.0 is refused | 0.9 | accepted | PROJ-006 | — |
 | [DEC-100](DEC-100-a-lossless-jpeg-strip-binds-its-frame-s-sample-count-and-a-reshaped-tile-is-refused-as-unsupported.md) | A lossless-JPEG strip binds its frame's sample count, not its shape, and a reshaped tile frame is refused as unsupported | 0.85 | accepted | PROJ-006 | — |
 | [DEC-101](DEC-101-the-mono-develop-warps-straight-into-its-frame-from-a-plane-normalised-in-place-and-its-scratch-stays-exact.md) | the mono develop warps straight into its frame, from a plane normalised in place, and its scratch stays exact | 0.85 | accepted | PROJ-006 | — |
-| [DEC-102](DEC-102-the-develop-threads-over-caller-passed-scoped-threads-by-bands-of-rows-and-its-scratch-grows-by-one-band-region-per-band.md) | the develop threads over caller-passed scoped threads by bands of rows, and its scratch grows by one band region per band | 0.85 | proposed | PROJ-006 | — |
+| [DEC-102](DEC-102-the-develop-threads-over-caller-passed-scoped-threads-by-bands-of-rows-and-its-scratch-grows-by-one-band-region-per-band.md) | the develop threads over caller-passed scoped threads by bands of rows, and its scratch grows by one band region per band | 0.85 | accepted | PROJ-006 | — |
 
 ## Superseded
 
