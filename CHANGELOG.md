@@ -10,6 +10,25 @@ the patch lane files fixes here (`[Unreleased] → Fixed`), and a release spec
 
 ### Added
 
+- **The threaded develop** (SPEC-121, STAGE-041, PROJ-006, DEC-102):
+  `develop::develop_with_into_threaded`, `develop_with_scratch_into_threaded` and
+  `scratch_len_threaded`, the thread count last. They run the develop for every
+  `DevelopOptions` (the mono develop with `mono_mix: None` and the developed mix
+  alike) over bands of rows, on the three conditions onyx set: the caller passes
+  the thread count (`0` and `1` are the single-thread develop) and the threads are
+  scoped to the call, with no pool; the output is bit-identical to
+  `develop_with_into`'s for every thread count; the scratch length comes from
+  `scratch_len_threaded`, which takes the thread count and is checked exactly. The
+  mono develop's threaded scratch is `scratch_len`'s; the developed mix's is
+  `A1 + B·(T + R + C)`, one band region per band, `B = max(1, min(threads, rows))`.
+  The bad-pixel fix stays one pass on the calling thread. From two threads both
+  forms allocate band bookkeeping (never a buffer of samples). Measured at eight
+  threads on an M4 Pro (five rounds, median): the developed mix at 0.133x to
+  0.140x of its single-thread time (Leica Q3 2,228 to 296 ms), the mono develop at
+  0.167x to 0.174x on the Leicas with the fix and a warp (Q3 414 to 69 ms), 0.144x
+  on the M11 and 0.132x on the Pixel 7 Pro. No existing output, entry, scratch
+  length or allocation changes, and neither `DEVELOP_VERSION` nor
+  `MONO_MIX_VERSION` moves.
 - **`opcode::sensor_geometry_warp`** (SPEC-099, STAGE-034, PROJ-006, DEC-087).
   Reads the first `WarpRectilinear` in `OpcodeList3`, whatever its flags, and
   returns a `SensorGeometryWarp`: `consumer()` is the one warp a consumer applies
