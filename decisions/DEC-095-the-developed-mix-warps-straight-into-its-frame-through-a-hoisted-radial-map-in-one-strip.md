@@ -96,6 +96,10 @@ output value, so every output byte is unchanged.
    same values. A hostile halo (`H` at the `ActiveArea` height, SPEC-100 FU-2) now develops
    the plane once instead of once per strip. This amends `DEC-084` item 5 ("in strips of
    512 rows").
+   *Amended by `DEC-102` (the SPEC-121 ship, 2026-12-05):* one band single-threaded; the
+   threaded entries run the strip pass in `B = max(1, min(threads, rows))` bands, each
+   with its own `T + R + C` scratch region and its own halo, so every mixed value is still
+   the whole plane's.
 4. **The CA step's column geometry lives in the mix's scratch.** When the CA step runs,
    the strip pass first writes, for each `ActiveArea` column `ax`, `dx·dx` with
    `dx = (ax − cx)/m` (`ChromaticShift::column`'s statements) into `C = 4·aw` samples of

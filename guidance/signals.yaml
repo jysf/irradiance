@@ -2231,7 +2231,7 @@ signals:
     status: watch
     disposition_at: stage-close
     first_flagged: 2026-11-28
-    last_touched: 2026-12-04
+    last_touched: 2026-12-05
     raised_by: claude
     notes: |
       Recorded at the SPEC-098 ship. Not yet a calibration fix: the earlier PROJ-006 specs
@@ -2384,6 +2384,13 @@ signals:
       verify landed; the design doubled it (a probe of every corpus DNG's opcode lists, a
       prototype with its failing tests and mutants, the 1,984-line corpus sweep and five
       rounds per body, all in the design), as SPEC-119's design did. Under 2x; stays at N=2.
+      ══ SPEC-121 SHIP, 2026-12-05: a mild undershoot, an M spec, about 1.1 times ══
+      Estimate 85M as a four-cycle sum (design 30M, build 30M, verify 19M, ship 6M); actual,
+      re-summed from the transcripts: design 40.0M, build 22.2M, verify 29.5M, ship 5.5M
+      as a floor, 97.2M in all (65.92 USD). The build came in under its guess; the design
+      (a prototype, a 672-line sweep at three thread counts, rounds per body) and the verify
+      (an independent sweep, 12 mutants, an adversarial file and a threaded fuzz copy) ran
+      over. Under 2x; stays at N=2.
   - id: single-perf-sweep-cannot-judge-a-thin-time-ceiling
     type: process-debt
     summary: "A pre-registered time ceiling with a margin under about 2 % cannot be judged from one just perf-bench sweep on this laptop: about one child process in five runs 25 to 35 % slow for its whole life and does not reproduce, and runs outside that mode still spread by a few percent. A single sweep under the ceiling can be luck; acceptance should rest on repeated runs of the target rows, or the harness should flag a slow-mode child."
@@ -2640,13 +2647,16 @@ signals:
     status: watch
     disposition_at: stage-close
     first_flagged: 2026-12-04
-    last_touched: 2026-12-04
+    last_touched: 2026-12-05
     raised_by: claude
     notes: |
       Recorded at the STAGE-042 close. Cheap fix: cost-audit compares each shipped spec's
       and patch's totals.tokens_total and totals.estimated_usd with the sum of its sessions
       (USD within a cent) and names the file that disagrees. A second instance, or the next
       tooling patch, decides whether it lands.
+      ══ SPEC-121 SHIP, 2026-12-05: checked by hand, they add up. ══ The ship summed the four
+      re-summed sessions and compared them with cost.totals (tokens exact, USD to the cent)
+      before committing. No count change; the cheap fix is still unbuilt.
   - id: design-failing-tests-not-rustfmt-clean
     type: process-debt
     summary: "A design that writes the failing tests as a diff for the build to apply does not run rustfmt on them, so the build either fails just fmt-check or formats them in a commit of its own, mixing a whitespace diff into the red-first record."
@@ -2655,9 +2665,50 @@ signals:
     status: watch
     disposition_at: stage-close
     first_flagged: 2026-12-04
-    last_touched: 2026-12-04
+    last_touched: 2026-12-05
     raised_by: claude
     notes: |
       Recorded at the SPEC-120 ship. Cheap fix, for the design prompt: run cargo fmt over the
       failing-test files in the design's scratch worktree before writing their diff, or let
       the build fold formatting into its test commit and say so. A second instance decides.
+      ══ SPEC-121 SHIP, 2026-12-05: the rustfmt fix held; clippy is the gap left. ══ SPEC-121's
+      design ran rustfmt over its failing tests (the spec says so) and the build applied them
+      with no formatting commit. But CI's clippy (clone_on_copy) flagged four .clone() calls
+      on a Copy options type in the two new test files, which the build dropped (no
+      assertion changed; the verify diffed it). Not the same outcome (fmt-check passed), so
+      no count change. The build's reflection asks for just lint-ci over the design's test
+      files; the cheap fix becomes "run cargo fmt and cargo clippy --tests over the failing
+      tests in the design's scratch worktree before writing the diff".
+  - id: fuzz-ac-does-not-reach-the-new-entries
+    type: process-debt
+    summary: "A spec's gate list can name a fuzz target's run (say ten minutes of the develop target) that never calls the entries the spec adds, so the run passes without exercising the new code; the spec should say whether the fuzz run is meant to cover its new entries and, if so, extend the target."
+    evidence: "N=1, SPEC-121 verify (HANDOFF-245 FU-2, 2026-12-05). AC10 named the develop fuzz target for at least ten minutes; the build ran it (13,879,129 runs, no crash), but the committed target never calls develop_with_into_threaded or its scratch form, so it reached only the shared checks and the single-thread passes. The verify ran a scratch copy that also called both threaded entries at 2 to 10 threads and asserted the single-thread result and bytes: 9,330,551 runs in 601 s, no crash, no mismatch. The target itself is SPEC-121/FU-2, on the STAGE-041 [XS] line."
+    bar: null
+    status: watch
+    disposition_at: stage-close
+    first_flagged: 2026-12-05
+    last_touched: 2026-12-05
+    raised_by: claude
+    notes: |
+      Recorded at the SPEC-121 ship. Related to fuzz-targets-without-a-ci-smoke-job (a target
+      with no CI job) but a different gap: a target that runs and misses the new code. Cheap
+      fix, for the design prompt: a spec that adds a public entry says in its gates whether
+      the named fuzz run must call it, and lists the target change in its Outputs when it
+      must. A second instance decides.
+  - id: perf-rounds-ran-on-a-loaded-machine
+    type: process-debt
+    summary: "STAGE-041 specs pre-register their time ceilings on rounds 'on a quiet machine', but the laptop the cycles run on is rarely quiet while other sessions work, so the rounds run at loads of 4 to 24 and the precondition is recorded as unmet rather than met."
+    evidence: "N=1, SPEC-121 (HANDOFF-244 and HANDOFF-245, FU-3, 2026-12-05). The build's rounds ran at load 4.6 to 24.4 with two spikes, the verify's at 4.3 to 10.3 (Spotlight and WindowServer from other sessions); the design's at 1.8 to 8.7. The two sets agree on every ceiling, and the harness replaced every slow child, so no judgement changed; the M11 single-thread row read 1.023x at the build and 0.982x at the verify, which reads as noise. Earlier load readings: SPEC-114's single sweep at load up to 53 (single-sweep-sanity-bound-trips-on-load)."
+    bar: null
+    status: watch
+    disposition_at: stage-close
+    first_flagged: 2026-12-05
+    last_touched: 2026-12-05
+    raised_by: claude
+    notes: |
+      Recorded at the SPEC-121 ship. Options for the STAGE-041 close: (1) drop "quiet" from
+      the perf AC and require the load to be recorded per body, with the rounds' slow-child
+      replacement as the guard; (2) state a load bound (say a 1-minute load under 4) and have
+      the cycle wait for it or report the miss; (3) have the orchestrator schedule rounds
+      when no other session is building. The verify's reflection adds a cheap habit: run the
+      rounds first, before the cycle's own sweeps, mutants and fuzz.

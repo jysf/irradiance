@@ -21,7 +21,7 @@ repo:
 created_at: 2026-12-04
 supersedes: null
 superseded_by: null
-status: proposed                   # proposed by SPEC-121's design (2026-12-04); accepted at the SPEC-121 ship; jysf accepts by merging the ship PR
+status: accepted                   # proposed by SPEC-121's design (2026-12-04); accepted at the SPEC-121 ship, 2026-12-05 (verify HANDOFF-245 approved it); jysf accepts by merging the ship PR
 deciders: [claude, jysf]
 
 affected_scope:
@@ -207,9 +207,46 @@ every output equal to the single-thread develop's.
 - **Neutral:** every single-thread entry is unchanged in behaviour, scratch and
   allocations.
 
+## Accepted at the SPEC-121 ship (2026-12-05)
+
+Design PR 460 (merged as `41ac9f4`), build PR 461 (merged as `0720f14`), verify PR 462
+(approved at `eeb7026`, merged into the build and on `main` at `a1c224d`).
+
+- **The build's departures stand.** The one-band hot loops are `main`'s: the unwarped
+  gather takes its band offset once per row, and the single-thread mix writes through
+  `main`'s slot write (`SlotSink`); only the banded sinks carry an offset. So the
+  prototype's single-thread M11 slowdown (1.155x) is gone. `for_each_out_pixel` takes a
+  row range (its `_in_rows` twin merged into it); `scratch_len` and `scratch_len_threaded`
+  share one body, so the refusal order is the same by construction; `warp_framed_into`
+  dropped `out_height` (rule 6) and `Plan.out_height` with it. The oracle's needle in
+  `tests/develop_oracle.rs` moved four columns (rustfmt), the same text and count, the
+  fault still shown red.
+- **Rules 3.1 and 3.2 are held by structure.** The fix is called on the calling thread
+  with no thread count; the normalise and the warp are two calls, each with its own scope,
+  so the normalise's threads are joined before the warp is planned. No mutant can express
+  a fused scope without restructuring; the verify checked it by reading.
+- **Rule 4's growth is unbounded by design.** `B` grows with `threads` up to the strip
+  pass's rows: the Q3 luma mix's `scratch_len_threaded` is 121.8 MB at one thread,
+  169.8 MB at 64, 883.9 MB at 1,000 and 4,960.7 MB at `usize::MAX` (about 6,300 bands and
+  threads), exact and typed. A caller should pass about the available core count
+  (`SPEC-121` FU-1, a rustdoc sentence).
+- **Measured.** Eleven pre-registered mutants red at the build, twelve more at the verify.
+  The corpus sweep (672 lines over 16 DNGs, 104 refusals) with zero mismatches at threads
+  2, 8 and 64 (build) and 3, 7 and 13 (verify); the verify's adversarial shapes at up to
+  `usize::MAX` threads (1,920 mono and 2,304 mix options values) and a threaded fuzz copy
+  (9,330,551 runs) with none. Five rounds at eight threads, threaded over single-thread
+  in one binary: the developed mix 0.133x to 0.140x (build) and 0.134x to 0.138x
+  (verify), Q3 about 2.2 s to 0.30 s; the mono develop 0.165x to 0.174x on the warped
+  Leicas (Q3 about 415 to 69 ms) and 0.130x to 0.145x on the M11 and Pixel 7 Pro. The
+  single-thread rows against `main`'s binary 0.979x to 1.026x (build) and 0.982x to
+  1.022x (verify), every one under the 1.04x guard; neither run had a quiet machine
+  (`SPEC-121` FU-3). Peaks: `develop_threaded` within 0.5 MB of `develop`,
+  `developed_mix_threaded` 1.010x to 1.014x of `developed_mix` (Q3 457.4 to 463.1 MB).
+
 ## Amends
 
-To be recorded at the SPEC-121 ship as amendment lines in the earlier records:
+Recorded at the SPEC-121 ship (2026-12-05), as amendment lines in the earlier records
+(written there in italics):
 
 - `DEC-060` §2: the threaded scratch form allocates band bookkeeping at `threads >= 2`
   (rule 5); the single-thread scratch form still allocates nothing.

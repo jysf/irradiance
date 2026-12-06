@@ -88,6 +88,14 @@ pub fn develop_with_scratch_into(
   in the same order. The scratch-length check is added after the opcode lists are parsed
   and before any write to `dst` or `scratch`.
 
+*Amended by `DEC-102` (the SPEC-121 ship, 2026-12-05):* the threaded scratch form
+(`develop_with_scratch_into_threaded`) allocates band bookkeeping at `threads >= 2` (the
+band queue and results, a transposed unwarped mix's row segments, and what `std::thread`
+allocates to spawn a scoped thread), never a buffer of samples; at `threads <= 1` it, like
+`develop_with_scratch_into`, allocates nothing. It checks its scratch exactly against
+`scratch_len_threaded` for its own thread count, which equals `scratch_len` at 0 and 1
+threads and for every mono develop, and is `A1 + B·(T + R + C)` for the developed mix.
+
 ### 3. Layout (private; recorded so the length is explained)
 
 Let `P` be the raw plane size (`width × height`) and `A` the active-area size. The
