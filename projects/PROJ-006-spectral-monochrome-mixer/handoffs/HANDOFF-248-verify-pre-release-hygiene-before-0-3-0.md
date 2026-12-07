@@ -58,7 +58,7 @@ handback:
   pr: 472
   completed_at: 2026-12-07         # YYYY-MM-DD
   notes: "Independent verify of PATCH-006 at b94658a in a side session started by the PROJ-006 orchestrator, verdict approved with two small fixes (two cost-audit red-proof cases, a DEC-091 paragraph with the measured window sweep). A FLOOR measured over transcript 01c11c3d-d11a-4440-9eef-d4f0e4b2d04f.jsonl just before the handback commit (61 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 128 + cache-creation 168,209 (all 1-hour) + cache-read 10,892,851 + output 39,267, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The handback commit, push and CI wait come after." # if unusual; double-quote it — an unquoted " #" starts a YAML comment
-  synced_at: null                  # stamped by `just handback-sync` — do not edit
+  synced_at: 2026-12-07
 ---
 
 # HANDOFF-248: pre-release hygiene before 0.3.0

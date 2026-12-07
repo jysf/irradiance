@@ -11,7 +11,7 @@
 task:
   id: PATCH-006
   type: patch                      # epic | story | task | bug | chore | patch
-  cycle: patch                     # patch | verify | ship  (collapsed from a spec's 5)
+  cycle: ship  # patch | verify | ship  (collapsed from a spec's 5)
   blocked: false
   priority: medium
   complexity: S                    # S | M  (an L fix is probably a spec, not a patch)
@@ -38,15 +38,34 @@ cost:
       agent: claude-opus-5-5
       interface: other
       basis: transcript
-      tokens_total: 27657931
-      estimated_usd: 18.40
+      tokens_total: 29498365
+      estimated_usd: 19.49
       duration_minutes: 36
       recorded_at: 2026-12-07
-      notes: "Patch cycle in a side session started by the PROJ-006 orchestrator: six items with their red-proofs (handback-sync red-proof, cost-audit totals cases, the perf-bench padding test, CI fuzz commands on planted crashes, the F-3 fuzz mutant), mutants in scratch copies, the full suite with the corpus (1,224 passed, 0 failed, 1 ignored; 17/17), a local perf-bench rounds reading, PATCH-006, HANDOFF-248, signals, PR 471. A FLOOR measured over transcript afd176bb-e2a9-457f-bb8f-4c7333edc230.jsonl just before the cost commit (127 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 258 + cache-creation 261,600 (all 1-hour) + cache-read 27,310,782 + output 85,291, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The cost commit and the CI wait come after."
+      notes: "Patch cycle in a side session started by the PROJ-006 orchestrator: six items with their red-proofs (handback-sync red-proof, cost-audit totals cases, the perf-bench padding test, CI fuzz commands on planted crashes, the F-3 fuzz mutant), mutants in scratch copies, the full suite with the corpus (1,224 passed, 0 failed, 1 ignored; 17/17), a local perf-bench rounds reading, PATCH-006, HANDOFF-248, signals, PR 471. Recomputed at ship over the whole transcript afd176bb-e2a9-457f-bb8f-4c7333edc230.jsonl, the cost commit and CI wait included (133 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 270 + cache-creation 267,246 (all 1-hour) + cache-read 29,140,994 + output 89,855, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The patch pass recorded a floor of 27,657,931 tokens and 18.40 USD before its cost commit."
+    - cycle: verify
+      handoff: HANDOFF-248
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 15112150
+      estimated_usd: 10.51
+      duration_minutes: 90
+      recorded_at: 2026-12-07
+      notes: "Independent verify of PATCH-006 at b94658a in a side session started by the PROJ-006 orchestrator, verdict approved with two small fixes (V-1 two cost-audit red-proof cases, V-2 a DEC-091 paragraph with the measured window sweep) and follow-ups V-3 to V-6. Synced from HANDOFF-248 by just handback-sync PATCH-006, then recomputed at ship over the whole transcript 01c11c3d-d11a-4440-9eef-d4f0e4b2d04f.jsonl, the handback commit, push and CI wait included (78 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 168 + cache-creation 181,820 (all 1-hour) + cache-read 14,880,092 + output 50,070, same pricing. The handback recorded a floor of 11,100,455 tokens and 8.11 USD."
+    - cycle: ship
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 3273232
+      estimated_usd: 2.90
+      duration_minutes: 35
+      recorded_at: 2026-12-07
+      notes: "Ship in a side session started by the PROJ-006 orchestrator: CHANGELOG Fixed entry, the patch and verify costs recomputed over their whole transcripts, verify cost synced by handback-sync, follow-ups V-1 to V-6 and item 7 dispositioned (five signal notes), archive, just test with the corpus (1,224 passed, 0 failed, 1 ignored). A FLOOR measured before the ship commit over transcript a6d85d04-88ef-4749-98d5-e00338c2c561.jsonl (28 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 58 + cache-creation 95,502 (all 1-hour) + cache-read 3,163,268 + output 14,404, same pricing. The commit, PR and CI wait come after."
   totals:
-    tokens_total: 27657931
-    estimated_usd: 18.40
-    session_count: 1
+    tokens_total: 47883747
+    estimated_usd: 32.90
+    session_count: 3
 ---
 
 # PATCH-006: pre-release hygiene before 0.3.0
@@ -244,6 +263,21 @@ for a patch.
   was never audited).
 - **Defect-catch-stage:** `escaped` (each item was found after its code shipped: at
   ships, at closes and by SPEC-122's verify).
+
+## Follow-ups
+
+Raised by the verify (HANDOFF-248) and the patch pass; each gets one disposition at
+this ship (AGENTS.md "Where an unresolved follow-up goes").
+
+| id | finding | disposition |
+|---|---|---|
+| `V-1` | cost-audit-red-proof had no null-totals case and no sub-cent three-decimal case | `fixed` — PR 472, `scripts/cost-audit-red-proof.sh` section 3d |
+| `V-2` | DEC-091's "a window under 17 characters holds fewer than half" read as a guarantee, but windows recur | `fixed` — PR 472, DEC-091 item 7 gains the measured sweep |
+| `V-3` | Neither 60 s CI fuzz smoke reaches the single-thread developed mix from its seeds: a panic planted at the top of `developed_mix_strips` survived `just fuzz-demosaic 60` (1,734,516 runs) and `just fuzz-develop 60` (1,881,739 runs). Predates this patch. Likely fix: a seed or a target arm that reaches a valid mono-mix develop | `signal: fuzz-ac-does-not-reach-the-new-entries` — a fuzz run that passes without reaching the code it is meant to cover; the fix is one seed or arm, for the next hygiene patch or the 0.3.0 release stage |
+| `V-4` | `just handback-sync "PATCH-00*"` exits 0 with "no handoffs found": the glob goes straight to `find -name`. Predates this patch for `SPEC-*` ids too | `signal: handback-sync-does-not-take-a-patch` — residual noted there; the fix is an id-shape check, for the next hygiene patch |
+| `V-5` | "A replacement never re-runs from a length a round used" holds only while `--rounds` is 62 or fewer (64 paddings, 2 replacements) | `signal: worktree-path-length-biases-a-cross-binary-timing` — bound noted there; no run uses more than 9 rounds |
+| `V-6` | The totals check does not compare `session_count` with the number of sessions | `signal: spec-cost-totals-not-checked-against-sessions` — residual noted there, for the next hygiene patch |
+| item 7 | 26 private-item rustdoc links fail the private-items doc build (14 in `ljpeg`, 12 in `color.rs`, `warp.rs`, `demosaic.rs`); split off from this patch | `signal: ljpeg-private-doc-links-break-the-private-items-doc-build` — stays accepted, for a later patch or the 0.3.0 release stage |
 
 ## Ship
 

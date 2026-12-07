@@ -387,6 +387,27 @@ the patch lane files fixes here (`[Unreleased] → Fixed`), and a release spec
   number of samples". Only inputs that were refused now decode: no input that
   decoded before decodes differently, and no held corpus file has such a frame, so
   `DEVELOP_VERSION` stays `"9"`.
+- **Pre-release hygiene before 0.3.0** (PATCH-006, PROJ-006, DEC-091 item 7
+  amended). Tooling, tests, CI and one doc sentence; no library behaviour or pixel
+  output changes, and `DEVELOP_VERSION` stays `"9"` and `MONO_MIX_VERSION` `"1"`.
+  - `just handback-sync` now takes a patch id as well as a spec id, and finds a
+    spec or patch that has already been archived under `done/`. Before, a patch id
+    was refused and an archived spec was "not found", so a verify's cost had to be
+    copied by hand.
+  - `just cost-audit` now reaches every project's patches. A project with no
+    `patches/` folder ended its patch loop early, so no PROJ-006 patch had been
+    audited. It also checks that each shipped spec's and patch's `cost.totals`
+    equal the sum of its sessions, tokens exactly and USD to the cent.
+  - `perf-bench --rounds … --against` starts each round's two binaries from a
+    link folder padded to a different length (DEC-091 item 7), so one unlucky
+    start-path length can no longer bias a whole cross-binary timing.
+  - The `develop` and `demosaic` fuzz targets now each have a 60-second CI smoke
+    job, and `demosaic` a `just fuzz-demosaic` recipe; every fuzz target has both.
+    The `develop` target also checks that a refused scratch-threaded develop leaves
+    its destination untouched.
+  - The rustdoc of `develop_with_into_threaded` no longer says the developed mix
+    spawns one thread per band: it spawns one for every band but one, and the
+    calling thread runs a band too.
 
 ## [0.2.7] - 2026-11-25
 
