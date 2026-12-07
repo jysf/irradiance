@@ -1058,17 +1058,90 @@ pub fn parse_report(text: &str) -> Result<Report, String> {
     })
 }
 
-/// The `--against` path must be an existing file, checked before any child
-/// runs; `Err` is a usage error (exit 2).
+/// The `--against` path must be an existing file and, on Unix, have an
+/// execute bit (`SPEC-122`, `SPEC-113` FU-1), checked before any child runs;
+/// `Err` is a usage error (exit 2). Without the execute half, a plain file
+/// passed and the run spent this binary's first-row children before every
+/// `against` child failed.
 pub fn check_against(path: &std::path::Path) -> Result<(), String> {
-    if path.is_file() {
-        Ok(())
-    } else {
-        Err(format!(
+    if !path.is_file() {
+        return Err(format!(
             "--against {} is not an existing file",
             path.display()
-        ))
+        ));
     }
+    if !is_executable(path) {
+        return Err(format!("--against {} is not executable", path.display()));
+    }
+    Ok(())
+}
+
+/// Any execute bit (owner, group or other); the OS still decides at spawn.
+#[cfg(unix)]
+fn is_executable(path: &std::path::Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(path).is_ok_and(|m| m.permissions().mode() & 0o111 != 0)
+}
+
+/// Without Unix modes an existing file is taken as runnable.
+#[cfg(not(unix))]
+fn is_executable(_path: &std::path::Path) -> bool {
+    true
+}
+
+/// One row of the rounds table (`SPEC-122`, `SPEC-113` FU-2). With
+/// `--against`, `this` is this binary's statistic and child count and `that`
+/// the `against` binary's; a binary with no child reads `no children` in its
+/// median column, and the ratio and the disjoint test read `n/a`, so a row
+/// the `against` binary refused (an entry it does not know, say) still shows
+/// this binary's figures. Without `--against`, `that` is ignored.
+pub fn rounds_row(
+    body: &str,
+    entry: &str,
+    against: bool,
+    this: Option<(&RowStat, usize)>,
+    that: Option<&RowStat>,
+) -> String {
+    let ms = |ns: u64| format!("{:.1}", ns as f64 / 1e6);
+    let median =
+        |s: Option<&RowStat>| s.map_or_else(|| "no children".to_owned(), |s| ms(s.median_ns));
+    let range = |s: Option<&RowStat>| {
+        s.map_or_else(String::new, |s| {
+            format!("{}-{}", ms(s.min_ns), ms(s.max_ns))
+        })
+    };
+    let slow = |s: Option<&RowStat>| {
+        s.map_or_else(String::new, |s| {
+            let items: Vec<String> = s.slow.iter().map(ToString::to_string).collect();
+            items.join(" ")
+        })
+    };
+    let mine = this.map(|(s, _)| s);
+    if !against {
+        let n = this.map_or(0, |(_, n)| n);
+        return format!(
+            "| {body} | {entry} | {} | {} | {n} | {} |",
+            median(mine),
+            range(mine),
+            slow(mine)
+        );
+    }
+    let (ratio, apart) = match (mine, that) {
+        (Some(s), Some(a)) => (
+            format!("{:.3}", s.median_ns as f64 / a.median_ns as f64),
+            disjoint((s.min_ns, s.max_ns), (a.min_ns, a.max_ns)).to_string(),
+        ),
+        _ => ("n/a".to_owned(), "n/a".to_owned()),
+    };
+    format!(
+        "| {body} | {entry} | {} | {} | {ratio} | {} | {} | {apart} | {} | {} |",
+        median(mine),
+        median(that),
+        range(mine),
+        range(that),
+        slow(mine),
+        slow(that)
+    )
 }
 
 /// The names the rounds mode spawns the two binaries through with
@@ -1092,7 +1165,7 @@ pub fn spawn_links(dir: &std::path::Path) -> (PathBuf, PathBuf) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 pub const USAGE: &str = "usage: perf-bench [--runs N] [--threads T] [--out PATH] \
-[--baseline PATH | --no-baseline] [--body S] [--entry S] [--rounds N] [--against PATH] [--help]";
+[--baseline PATH | --no-baseline] [[--body S] [--entry S]]... [--rounds N] [--against PATH] [--help]";
 
 pub const DEFAULT_RUNS: u32 = 5;
 pub const DEFAULT_THREADS: u32 = 8;
@@ -1111,14 +1184,42 @@ pub enum BaselineChoice {
     Off,
 }
 
+/// One `--body` / `--entry` pair (`SPEC-122`, `SPEC-114` F-3): a substring of
+/// the body's manifest path and of the entry's name; an absent half matches
+/// everything.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct RowFilter {
+    pub body: Option<String>,
+    pub entry: Option<String>,
+}
+
+/// Whether any pair selects the body (`None` entry halves aside): no pair
+/// selects every body.
+pub fn selects_body(filters: &[RowFilter], body: &str) -> bool {
+    filters.is_empty()
+        || filters
+            .iter()
+            .any(|f| f.body.as_deref().is_none_or(|b| body.contains(b)))
+}
+
+/// Whether any pair selects the row `(body, entry)`: both halves match the
+/// same pair. No pair selects every row.
+pub fn selects(filters: &[RowFilter], body: &str, entry: &str) -> bool {
+    filters.is_empty()
+        || filters.iter().any(|f| {
+            f.body.as_deref().is_none_or(|b| body.contains(b))
+                && f.entry.as_deref().is_none_or(|e| entry.contains(e))
+        })
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Options {
     pub runs: u32,
     pub threads: u32,
     pub out: PathBuf,
     pub baseline: BaselineChoice,
-    pub body: Option<String>,
-    pub entry: Option<String>,
+    /// The `--body` / `--entry` pairs (`SPEC-122`); empty sweeps every row.
+    pub filters: Vec<RowFilter>,
     /// Children per applicable row per binary (`DEC-091` item 7).
     pub rounds: u32,
     /// Another `perf-bench` executable whose children alternate with this
@@ -1141,8 +1242,7 @@ impl Default for Options {
             threads: DEFAULT_THREADS,
             out: PathBuf::from(DEFAULT_OUT),
             baseline: BaselineChoice::Default,
-            body: None,
-            entry: None,
+            filters: Vec::new(),
             rounds: DEFAULT_ROUNDS,
             against: None,
         }
@@ -1204,8 +1304,27 @@ pub fn parse_args(args: &[String]) -> Result<Command, String> {
                 ));
             }
             "--no-baseline" => o.baseline = BaselineChoice::Off,
-            "--body" => o.body = Some(it.next().ok_or("--body needs a value")?.clone()),
-            "--entry" => o.entry = Some(it.next().ok_or("--entry needs a value")?.clone()),
+            // Each half fills the last pair's empty slot, else starts a pair.
+            "--body" => {
+                let v = it.next().ok_or("--body needs a value")?.clone();
+                match o.filters.last_mut() {
+                    Some(f) if f.body.is_none() => f.body = Some(v),
+                    _ => o.filters.push(RowFilter {
+                        body: Some(v),
+                        entry: None,
+                    }),
+                }
+            }
+            "--entry" => {
+                let v = it.next().ok_or("--entry needs a value")?.clone();
+                match o.filters.last_mut() {
+                    Some(f) if f.entry.is_none() => f.entry = Some(v),
+                    _ => o.filters.push(RowFilter {
+                        body: None,
+                        entry: Some(v),
+                    }),
+                }
+            }
             "--rounds" => rounds = Some(at_least_one(flag, it.next())?),
             "--against" => {
                 o.against = Some(PathBuf::from(it.next().ok_or("--against needs a path")?));

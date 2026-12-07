@@ -67,14 +67,27 @@
 //! its freedom from panics. A scratch one sample long must be refused with
 //! `DevelopScratchWrongLength` whenever `develop_with_into` succeeded. The
 //! existing seeds reach all four `DEC-060` §3 cases.
+//!
+//! **Threaded differential (`SPEC-122`, `SPEC-121` FU-2, `DEC-102`).** The
+//! same input and options also go through `develop_with_into_threaded` and,
+//! when `scratch_len_threaded` is within the cap, through
+//! `develop_with_scratch_into_threaded`, at `threads = 1 + (b % 8)` with `b`
+//! the input's second-to-last byte (`0` for a one-byte input, so one thread),
+//! so `1` to `8` threads are reached. The last byte is the options byte, and
+//! a TIFF parses the same with any trailing byte, so the seeds reach every
+//! thread count unchanged. The `Result` (by `Debug`) must equal
+//! `develop_with_into`'s; on `Ok` the output must equal its output, and on
+//! `Err` the threaded `dst` must still hold its fill (a refusal writes
+//! nothing).
 
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
 
 use irradiance::develop::{
-    develop_into, develop_with_into, develop_with_scratch_into, output_dimensions,
-    output_dimensions_with, scratch_len, BlackLevels, DevelopOptions, Framing,
+    develop_into, develop_with_into, develop_with_into_threaded, develop_with_scratch_into,
+    develop_with_scratch_into_threaded, output_dimensions, output_dimensions_with, scratch_len,
+    scratch_len_threaded, BlackLevels, DevelopOptions, Framing,
 };
 use irradiance::ifd::{Container, Rational};
 use irradiance::plane::unpack_into;
@@ -188,6 +201,60 @@ fuzz_target!(|data: &[u8]| {
                 collapsed.is_ok() && developed_first == developed_with,
                 "PerPosition with one distinct black differs from FirstValue: {collapsed:?}"
             );
+        }
+    }
+
+    // SPEC-122 (SPEC-121 FU-2): the threaded entries must agree with the
+    // single-thread develop exactly, result and bytes, at 1 to 8 threads.
+    let thread_byte = data
+        .len()
+        .checked_sub(2)
+        .and_then(|i| data.get(i))
+        .copied()
+        .unwrap_or(0);
+    let threads = 1 + usize::from(thread_byte % 8);
+    let mut developed_threaded = vec![0x5A5Au16; opt_len];
+    let threaded =
+        develop_with_into_threaded(&sensor, &plane, &mut developed_threaded, &options, threads);
+    assert_eq!(
+        format!("{threaded:?}"),
+        format!("{reference:?}"),
+        "develop_with_into_threaded's result differs at {threads} threads"
+    );
+    if reference.is_ok() {
+        assert!(
+            developed_threaded == developed_with,
+            "develop_with_into_threaded's output differs at {threads} threads"
+        );
+    } else {
+        assert!(
+            developed_threaded.iter().all(|&v| v == 0x5A5A),
+            "develop_with_into_threaded wrote to dst before refusing at {threads} threads"
+        );
+    }
+    if let Ok(needed) = scratch_len_threaded(&sensor, &options, threads) {
+        if u64::try_from(needed).is_ok_and(|n| n <= MAX_PIXELS * 3) {
+            let mut scratch = vec![0xA5A5u16; needed];
+            let mut developed_ts = vec![0x5A5Au16; opt_len];
+            let result = develop_with_scratch_into_threaded(
+                &sensor,
+                &plane,
+                &mut developed_ts,
+                &mut scratch,
+                &options,
+                threads,
+            );
+            assert_eq!(
+                format!("{result:?}"),
+                format!("{reference:?}"),
+                "develop_with_scratch_into_threaded's result differs at {threads} threads"
+            );
+            if reference.is_ok() {
+                assert!(
+                    developed_ts == developed_with,
+                    "develop_with_scratch_into_threaded's output differs at {threads} threads"
+                );
+            }
         }
     }
 
