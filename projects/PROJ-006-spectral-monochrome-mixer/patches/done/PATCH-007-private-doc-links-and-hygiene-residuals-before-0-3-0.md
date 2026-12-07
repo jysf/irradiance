@@ -11,7 +11,7 @@
 task:
   id: PATCH-007
   type: patch                      # epic | story | task | bug | chore | patch
-  cycle: patch                     # patch | verify | ship  (collapsed from a spec's 5)
+  cycle: ship  # patch | verify | ship  (collapsed from a spec's 5)
   blocked: false
   priority: medium
   complexity: S                    # S | M  (an L fix is probably a spec, not a patch)
@@ -38,15 +38,34 @@ cost:
       agent: claude-opus-5-5
       interface: other
       basis: transcript
-      tokens_total: 26024888
-      estimated_usd: 16.91
+      tokens_total: 30018581
+      estimated_usd: 19.13
       duration_minutes: 75
       recorded_at: 2026-12-07
-      notes: "Patch cycle in a side session started by the PROJ-006 orchestrator: the 26 private doc links and the doc gate's private builds with a red-proof, handback-sync's id check, cost-audit's session_count check, the colour mix fuzz seeds with planted-panic runs in scratch copies, the full suite with the corpus (1,224 passed, 0 failed, 1 ignored; 17/17), PATCH-007, HANDOFF-249, signals, PR 475. A FLOOR measured before the cost commit over transcript b288c102-2e63-41ee-adcb-6f4248aa4f57.jsonl (126 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 254 + cache-creation 233,524 (all 1-hour) + cache-read 25,722,440 + output 68,670, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The cost commit and CI wait come after."
+      notes: "Patch cycle in a side session started by the PROJ-006 orchestrator: the 26 private doc links and the doc gate's private builds with a red-proof, handback-sync's id check, cost-audit's session_count check, the colour mix fuzz seeds with planted-panic runs in scratch copies, the full suite with the corpus (1,224 passed, 0 failed, 1 ignored; 17/17), PATCH-007, HANDOFF-249, signals, PR 475. Recomputed at ship over the whole transcript b288c102-2e63-41ee-adcb-6f4248aa4f57.jsonl, the cost commit and CI wait included (140 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 284 + cache-creation 242,429 (all 1-hour) + cache-read 29,701,815 + output 74,053, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x; this matches the verify's re-derivation (PATCH-007/V-6). The patch pass recorded a floor of 26,024,888 tokens and 16.91 USD before its cost commit."
+    - cycle: verify
+      handoff: HANDOFF-249
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 13951598
+      estimated_usd: 9.84
+      duration_minutes: 38
+      recorded_at: 2026-12-07
+      notes: "Independent verify of PATCH-007 at dd835b8 in a side session started by the PROJ-006 orchestrator, verdict approved with fixes V-1 (handback-sync id check matched line by line) and V-2 (doc-check red-proof never proved the no-default private build), plus V-3 wording, and follow-ups V-4 to V-6. Synced from HANDOFF-249 by just handback-sync PATCH-007, then recomputed at ship over the whole transcript 8503a2a0-3f0d-48b4-bcf4-fd12b565b1a1.jsonl, the handback commit, push and CI wait included (83 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 183 + cache-creation 173,566 (all 1-hour) + cache-read 13,728,378 + output 49,471, same pricing; 38 minutes from first to last transcript line. The handback recorded a floor of 11,622,122 tokens and 8.44 USD."
+    - cycle: ship
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 4341689
+      estimated_usd: 3.67
+      duration_minutes: 11
+      recorded_at: 2026-12-07
+      notes: "Ship in a side session started by the PROJ-006 orchestrator: CHANGELOG Fixed entry, the verify cost synced by handback-sync, the patch and verify costs recomputed over their whole transcripts, follow-ups V-1 to V-6 dispositioned (four signal notes), archive, just test with the corpus (1,224 passed, 0 failed, 1 ignored; 17/17) and just doc-check (four builds, 0 warnings). A FLOOR measured before the ship commit over transcript bf7f0646-e7cc-422d-b8d4-6d7b1ace90dd.jsonl (30 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 64 + cache-creation 117,173 (all 1-hour) + cache-read 4,208,800 + output 15,652, same pricing. The commit, PR and CI wait come after."
   totals:
-    tokens_total: 26024888
-    estimated_usd: 16.91
-    session_count: 1
+    tokens_total: 48311868
+    estimated_usd: 32.64
+    session_count: 3
 ---
 
 # PATCH-007: private doc links and hygiene residuals before 0.3.0
@@ -231,6 +250,21 @@ for a patch.
   doc comment, not 14 stale names.
 - **Defect-catch-stage:** `escaped` (each was found after its code shipped: the links
   at SPEC-094's design and PATCH-006, the three residuals by PATCH-006's verify).
+
+## Follow-ups
+
+Raised by the verify (HANDOFF-249); each gets one disposition at this ship (AGENTS.md
+"Where an unresolved follow-up goes").
+
+| id | finding | disposition |
+|---|---|---|
+| `V-1` | `handback-sync.sh` checked the id line by line, so an id with a newline in it passed the check and was stopped only by "not found" | `fixed` — PR 476, a whole-string match; red-proof scenario 5 requires the refusal by name |
+| `V-2` | `doc-check-red-proof.sh` never proved the no-default private build: its plant failed the all-features private build first | `fixed` — PR 476, a step that plants a link resolving only with the `write` feature |
+| `V-3` | Two doc-comment wordings (`CaDelay::finish` left out the computed column; `bilinear_sample_with` had a broken first sentence) | `fixed` — PR 476, reworded, no link added |
+| `V-4` | No seed reaches the developed mix's chromatic-aberration arm (`mix_strips_shifted`): a panic planted there survived both 60 s smokes (develop 955,603 runs, demosaic 1,655,285) | `signal: fuzz-ac-does-not-reach-the-new-entries` — residual noted there; a seed with the colour calibration and a `WarpRectilinear` would close it, for the next hygiene patch or the 0.3.0 release stage |
+| `V-5` | cost-audit refuses a quoted `session_count: "4"` correctly, but its message reports "0 sessions" | `signal: spec-cost-totals-not-checked-against-sessions` — residual noted there; wording only, for the next hygiene patch |
+| `V-6` | The patch cycle's cost was a floor (26.02M, 16.91 USD); the whole transcript reads 30.02M, 19.13 USD | `fixed` — this ship, the patch session recomputed over the whole transcript |
+| SPEC-102 | The verify's cross-check found PROJ-007's unshipped SPEC-102 with `session_count: 0` and one session; the new check will refuse it at its ship | `signal: spec-cost-totals-not-checked-against-sessions` — noted there; no PROJ-007 file edited, its ship corrects it |
 
 ## Ship
 

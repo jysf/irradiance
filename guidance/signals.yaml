@@ -2275,6 +2275,12 @@ signals:
       builds both feature surfaces with private items, after the public builds (the docs CI
       job runs the same script), and doc-check-red-proof plants one broken link in a private
       item: red against main's gate, green against the new one. 26 to 0.
+      ══ PATCH-007 SHIP, 2026-12-07: DONE, confirmed by its verify (HANDOFF-249). ══ The
+      verify re-measured 26 unresolved links on 3410bce and 0 on the patch, on both feature
+      surfaces, and found the public docs unchanged. Its V-2: the red-proof's plant failed the
+      all-features private build first, so dropping the no-default private build went
+      unnoticed; a step that plants a link resolving only with the write feature now proves
+      that build too (PR 476).
   - id: token-estimate-undershoots-corpus-probing-specs
     type: lesson
     summary: "Design's tokens_estimate for a STAGE-034 spec undershot its actual several-fold: the estimate was sized like the build alone, while the design itself and the verify each ran on 60 MP corpus files and long sweeps."
@@ -2751,6 +2757,10 @@ signals:
       handback-sync-red-proof scenario 5 tries PATCH-00*, SPEC-1?2, PATCH-, SPEC-12a and
       PATCH-005-x and checks nothing under projects/ changed; on main the two globs exited 0
       with "no handoffs found".
+      ══ PATCH-007 SHIP, 2026-12-07: DONE, confirmed by its verify (HANDOFF-249). ══ Its V-1:
+      the id check matched line by line, so an id with a newline in it passed and was stopped
+      only by "not found" later. It now matches the whole string, and red-proof scenario 5
+      requires the refusal by name for a newline id (PR 476).
   - id: reshaped-ljpeg-tile-support
     type: product
     summary: "A Compression-7 tile whose lossless-JPEG frame has the tile's sample count but a different width, length or component count is valid DNG (1.7.1, Compression 7) and Adobe's reader decodes it in flat TIFF order, but irradiance refuses it with LjpegReshapedTileUnsupported after SPEC-119; supporting it is a follow-up of expected size M to L."
@@ -2823,6 +2833,13 @@ signals:
       null count reads as 0). Three red-proof cases (SPEC-122 one high, PATCH-005 one low,
       SPEC-122 null) each pass main's gate and fail the new one. Every shipped spec and patch
       passes: no record needed fixing.
+      ══ PATCH-007 SHIP, 2026-12-07: DONE, confirmed by its verify; two residuals. ══
+      PATCH-007/V-5: a quoted session_count such as "4" is refused, which is right, but the
+      message reports it as "0 sessions", because the parser reads a non-integer as 0. Only
+      the wording misleads; for the next hygiene patch. Second, the verify's YAML cross-check
+      of all 129 spec and patch files found one unshipped record the gate will refuse at its
+      ship: PROJ-007's SPEC-102 has session_count 0 with one session. Not edited here (another
+      project's file); its ship will correct it when the gate names it.
   - id: design-failing-tests-not-rustfmt-clean
     type: process-debt
     summary: "A design that writes the failing tests as a diff for the build to apply does not run rustfmt on them, so the build either fails just fmt-check or formats them in a commit of its own, mixing a whitespace diff into the red-first record."
@@ -2889,6 +2906,12 @@ signals:
       the real tree ran 60 s clean on both. The seed has no warp, so the mix's CA arm is
       reached only if the fuzzer mutates its way there. The design-prompt line is still
       unwritten.
+      ══ PATCH-007 SHIP, 2026-12-07: a residual, PATCH-007/V-4; no count change, stays watch. ══
+      The verify planted a panic at the top of mix_strips_shifted, the developed mix's
+      chromatic-aberration arm (MixCa), and neither 60 s smoke reached it from the new seeds
+      (develop 955,603 runs, demosaic 1,655,285, both exit 0). The arm has its own ring and
+      column arithmetic. A seed with the colour calibration and a WarpRectilinear would close
+      it, for the next hygiene patch or the 0.3.0 release stage.
   - id: perf-rounds-ran-on-a-loaded-machine
     type: process-debt
     summary: "STAGE-041 specs pre-register their time ceilings on rounds 'on a quiet machine', but the laptop the cycles run on is rarely quiet while other sessions work, so the rounds run at loads of 4 to 24 and the precondition is recorded as unmet rather than met."

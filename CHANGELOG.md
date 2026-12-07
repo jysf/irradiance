@@ -408,6 +408,24 @@ the patch lane files fixes here (`[Unreleased] → Fixed`), and a release spec
   - The rustdoc of `develop_with_into_threaded` no longer says the developed mix
     spawns one thread per band: it spawns one for every band but one, and the
     calling thread runs a band too.
+- **Private doc links and hygiene residuals before 0.3.0** (PATCH-007, PROJ-006).
+  Doc comments, tooling, a doc gate and fuzz seeds; no library behaviour or pixel
+  output changes, and `DEVELOP_VERSION` stays `"9"` and `MONO_MIX_VERSION` `"1"`.
+  - 26 broken intra-doc links on private items are fixed, so the crate's docs now
+    build with private items included and warnings denied. 14 came from one outer
+    doc comment on the private `ljpeg` module that made rustdoc resolve the module's
+    own links from the crate root; the other 12 named test-only items and now name
+    the production items that replaced them. `just doc-check` (and the `docs` CI
+    job) now also builds both feature surfaces with private items, so a broken
+    private link fails the gate.
+  - `just handback-sync` refuses an id that is not `SPEC-` or `PATCH-` followed by
+    digits, such as a glob or an id with a newline in it, before it looks anything
+    up. Before, a glob such as `PATCH-00*` exited 0 with "no handoffs found".
+  - `just cost-audit` also checks that each shipped spec's and patch's
+    `cost.totals.session_count` equals its number of cost sessions.
+  - New synthetic, colour-calibrated fuzz seeds for the `develop` and `demosaic`
+    targets reach the developed mono mix. Before, no seed carried a colour matrix,
+    so neither 60-second CI fuzz smoke reached it.
 
 ## [0.2.7] - 2026-11-25
 
