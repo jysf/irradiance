@@ -33,11 +33,20 @@ references:
 # Cost: patch + verify are the metered cycles — `just cost-audit` requires a
 # real tokens_total on both for a shipped patch. ship is main-loop (null-with-note).
 cost:
-  sessions: []
+  sessions:
+    - cycle: patch
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 26024888
+      estimated_usd: 16.91
+      duration_minutes: 75
+      recorded_at: 2026-12-07
+      notes: "Patch cycle in a side session started by the PROJ-006 orchestrator: the 26 private doc links and the doc gate's private builds with a red-proof, handback-sync's id check, cost-audit's session_count check, the colour mix fuzz seeds with planted-panic runs in scratch copies, the full suite with the corpus (1,224 passed, 0 failed, 1 ignored; 17/17), PATCH-007, HANDOFF-249, signals, PR 475. A FLOOR measured before the cost commit over transcript b288c102-2e63-41ee-adcb-6f4248aa4f57.jsonl (126 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 254 + cache-creation 233,524 (all 1-hour) + cache-read 25,722,440 + output 68,670, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The cost commit and CI wait come after."
   totals:
-    tokens_total: 0
-    estimated_usd: 0
-    session_count: 0
+    tokens_total: 26024888
+    estimated_usd: 16.91
+    session_count: 1
 ---
 
 # PATCH-007: private doc links and hygiene residuals before 0.3.0
