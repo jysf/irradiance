@@ -2926,9 +2926,9 @@ impl<'a> CaDelay<'a> {
     /// handed to `out`. The row's geometry ([`ChromaticShift::row`]) is
     /// computed once here and each pixel goes through
     /// [`ChromaticShift::resample_column`] with its column from the
-    /// [`CaColumnSource`] (the lent table or the developed mix's words); ring rows are
-    /// found by offset in the row's window ([`RingWindow`]), so the common
-    /// path does no division.
+    /// [`CaColumnSource`] (the lent table, else computed, or the developed
+    /// mix's words); ring rows are found by offset in the row's window
+    /// ([`RingWindow`]), so the common path does no division.
     fn finish(&self, row: usize, out: &mut impl FnMut(usize, [u16; 3])) {
         if !self.keep.contains(&row) {
             return;
