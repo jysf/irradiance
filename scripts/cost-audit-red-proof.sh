@@ -218,6 +218,13 @@ set_total "$SPEC_SHIPPED" estimated_usd "$(awk -v u="$usd" 'BEGIN { printf "%.3f
     || fail "USD totals within half a cent of the sum, written with three decimals, were rejected"
 cp "$ROOT/$SPEC_SHIPPED" "$SPEC_SHIPPED"
 totals_case "spec tokens null" "$SPEC_SHIPPED" tokens_total null
+# PATCH-007 (PATCH-006/V-6): totals.session_count must be the number of
+# session entries too, one high or one low, and a null count reads as 0.
+cnt="$(total_of "$SPEC_SHIPPED" session_count)"
+totals_case "spec session_count one high" "$SPEC_SHIPPED" session_count "$((cnt + 1))"
+pcnt="$(total_of "$PATCH_SHIPPED" session_count)"
+totals_case "patch session_count one low" "$PATCH_SHIPPED" session_count "$((pcnt - 1))"
+totals_case "spec session_count null" "$SPEC_SHIPPED" session_count null
 
 # ── 4. NEGATIVE CONTROL: restore the subject, empty the GRANDFATHERED stage,
 #      and confirm the exemption still holds — otherwise STAGE-001 fails today.
@@ -226,4 +233,4 @@ empty_block "$GRANDFATHERED"
 ./scripts/cost-audit.sh >/dev/null 2>&1 \
     || fail "the grandfathered STAGE-001 tripped the gate — the exemption does not work"
 
-printf '✓ cost-audit red-proof: control clean → a shipped stage whose orchestration_cost is the UNFILLED TEMPLATE (comment and all) is REJECTED by name, with a reason → a shipped spec or patch whose cost.totals is not the sum of its sessions (one token, one cent) is REJECTED by name → the grandfathered stage is still exempt.\n'
+printf '✓ cost-audit red-proof: control clean → a shipped stage whose orchestration_cost is the UNFILLED TEMPLATE (comment and all) is REJECTED by name, with a reason → a shipped spec or patch whose cost.totals is not the sum of its sessions (one token, one cent, one session) is REJECTED by name → the grandfathered stage is still exempt.\n'

@@ -412,6 +412,8 @@ jobs:
 
   # SPEC-056: rustdoc with warnings denied (both feature surfaces). 0.2.0
   # shipped 19 private intra-doc links because no job built the docs.
+  # PATCH-007: the same surfaces again with private items documented, so a
+  # broken link in a private item's doc fails too (26 had rotted unseen).
   docs:
     name: rust / docs (rustdoc -D warnings)
     runs-on: ubuntu-latest
