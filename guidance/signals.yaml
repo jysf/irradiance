@@ -2261,6 +2261,9 @@ signals:
       (ChromaticShift::resample, ChromaticShift::value, bilinear_sample, GreenPlane). Each
       needs its target looked up, and keeping them fixed means doc-check building private
       items, a gate change. Left for its own small patch or the release stage.
+      ══ PATCH-006 SHIP, 2026-12-07: still split off, stays accepted. ══ The 26 links go to a
+      later patch or the 0.3.0 release stage, with the decision on doc-check building private
+      items.
   - id: token-estimate-undershoots-corpus-probing-specs
     type: lesson
     summary: "Design's tokens_estimate for a STAGE-034 spec undershot its actual several-fold: the estimate was sized like the build alone, while the design itself and the verify each ran on 60 MP corpus files and long sweeps."
@@ -2593,6 +2596,10 @@ signals:
       ratio 0.998, ranges overlapping, but paddings 17, 38 and 8 were slow for both binaries,
       so slow lengths can recur within 64 characters; the padding spreads the rounds and the
       slow-child rule drops what lands in a window, but it bounds one window, not several.
+      ══ PATCH-006 SHIP, 2026-12-07: one bound noted, PATCH-006/V-5. ══ With the padding at
+      (17 times i) mod 64, a replacement never starts from a length a round used only while
+      --rounds is 62 or fewer (64 paddings, 2 replacements). No run uses more than 9 rounds, so
+      no change; a run past 62 rounds would repeat lengths.
   - id: single-sweep-sanity-bound-trips-on-load
     type: process-debt
     summary: "The 1.10x sanity bound a STAGE-041 spec puts on the build's single full perf-bench sweep (no row over 1.10x its row in the last verify's file) can fail from machine load alone, on rows the change never runs; a row over it should be re-run in rounds against main's binary before it is reported, and both readings reported."
@@ -2723,6 +2730,11 @@ signals:
       patch template's Ship section names the command. Red-proof:
       scripts/handback-sync-red-proof.sh (an archived patch, an active patch, an archived
       spec, a second run), red on main in all three sync scenarios, in CI's cost-data job.
+      ══ PATCH-006 SHIP, 2026-12-07: one residual, PATCH-006/V-4. ══ A glob id such as
+      "PATCH-00*" exits 0 with "no handoffs found", because the id goes straight to find -name;
+      it predates the patch for SPEC ids too. Fix: refuse an id that is not SPEC or PATCH plus
+      digits. For the next hygiene patch. PATCH-006's own verify cost was the first synced by
+      just handback-sync PATCH-006 at its ship.
   - id: reshaped-ljpeg-tile-support
     type: product
     summary: "A Compression-7 tile whose lossless-JPEG frame has the tile's sample count but a different width, length or component count is valid DNG (1.7.1, Compression 7) and Adobe's reader decodes it in flat TIFF order, but irradiance refuses it with LjpegReshapedTileUnsupported after SPEC-119; supporting it is a follow-up of expected size M to L."
@@ -2787,6 +2799,9 @@ signals:
       stopped at PROJ-002, so PATCH-005 (PROJ-006) had never been audited at all. Both
       find helpers now return success on a missing folder. Red-proof: three totals cases
       added to scripts/cost-audit-red-proof.sh, plus a three-decimal negative case.
+      ══ PATCH-006 SHIP, 2026-12-07: one residual, PATCH-006/V-6. ══ The totals check compares
+      tokens and USD but not session_count with the number of sessions. For the next hygiene
+      patch.
   - id: design-failing-tests-not-rustfmt-clean
     type: process-debt
     summary: "A design that writes the failing tests as a diff for the build to apply does not run rustfmt on them, so the build either fails just fmt-check or formats them in a commit of its own, mixing a whitespace diff into the red-first record."
@@ -2836,6 +2851,13 @@ signals:
       is the cheap fix above applied by hand; the prompt line is still unwritten.
       ══ STAGE-041 CLOSE, 2026-12-07: walked, stays watch at N=1. ══ Closed in code by SPEC-122; the
       design-prompt line is still unwritten and waits for a second instance.
+      ══ PATCH-006 SHIP, 2026-12-07: a related instance, PATCH-006/V-3; no count change, the next close decides. ══
+      PATCH-006 gave the develop and demosaic targets 60 s CI smoke jobs, and its verify found
+      neither reaches the single-thread developed mix from the seeds: a panic planted at the top
+      of developed_mix_strips survived just fuzz-demosaic 60 (1,734,516 runs) and just
+      fuzz-develop 60 (1,881,739 runs). Predates the patch. Here the gap is the seeds, not the
+      target: a seed or a target arm that reaches a valid mono-mix develop would close it, for
+      the next hygiene patch or the 0.3.0 release stage.
   - id: perf-rounds-ran-on-a-loaded-machine
     type: process-debt
     summary: "STAGE-041 specs pre-register their time ceilings on rounds 'on a quiet machine', but the laptop the cycles run on is rarely quiet while other sessions work, so the rounds run at loads of 4 to 24 and the precondition is recorded as unmet rather than met."
