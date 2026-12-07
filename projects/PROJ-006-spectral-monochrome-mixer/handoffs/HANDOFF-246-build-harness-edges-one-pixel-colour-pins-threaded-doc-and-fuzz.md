@@ -58,7 +58,7 @@ handback:
   pr: 466
   completed_at: 2026-12-06         # YYYY-MM-DD
   notes: "FLOOR, measured live before the CI wait from this session's transcript 92d2e413-14df-4ac8-816e-b6e82ff9776e.jsonl (62 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents, no compaction): input 124 + cache-creation 154,796 (all 1-hour) + cache-read 9,727,820 + output 35,938 = 9,918,678, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Re-sum at the ship. Duration is the transcript first-to-last timestamp before the CI wait."  # if unusual; double-quote it — an unquoted " #" starts a YAML comment
-  synced_at: null                  # stamped by `just handback-sync` — do not edit
+  synced_at: 2026-12-07
 ---
 
 # HANDOFF-246: Harness edges, one-pixel colour pins, threaded doc and fuzz
