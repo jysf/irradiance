@@ -19,8 +19,9 @@
 #      session taken off: appended from the handback, totals recomputed.
 #   4. Idempotence: a second run on scenario 1's tree changes nothing.
 #   5. (PATCH-007, PATCH-006/V-4) An id that is not SPEC or PATCH plus digits
-#      ("PATCH-00*", "SPEC-1?2", "PATCH-", "SPEC-12a", "PATCH-005-x") is
-#      refused, non-zero, and the tree is left as it was. Before, a glob went
+#      ("PATCH-00*", "SPEC-1?2", "PATCH-", "SPEC-12a", "PATCH-005-x", and
+#      "PATCH-005" and "PATCH-1" on two lines) is refused by the id check,
+#      non-zero, and the tree is left as it was. Before, a glob went
 #      straight to find -name and exited 0 with "no handoffs found".
 #
 # Everything happens in a temp copy; the working tree is never written to.
@@ -144,12 +145,17 @@ check_sync "archived spec" SPEC-122 "$TMP/repo/$S122" HANDOFF-247 14336517
 # ── 5. Ids that are not SPEC or PATCH plus digits.
 fresh_copy
 before="$(cd "$TMP/repo" && find projects -type f -exec cksum {} + | sort)"
-for bad_id in 'PATCH-00*' 'SPEC-1?2' 'PATCH-' 'SPEC-12a' 'PATCH-005-x'; do
+# Refused BY the id check, by name: a later "not found" exit is not a refusal
+# (the PATCH-007 verify found an id with a newline passing a line-based grep
+# and stopping only because no file matched).
+for bad_id in 'PATCH-00*' 'SPEC-1?2' 'PATCH-' 'SPEC-12a' 'PATCH-005-x' $'PATCH-005\nPATCH-1'; do
     set +e
     out="$(cd "$TMP/repo" && ./scripts/handback-sync.sh "$bad_id" 2>&1)"; rc=$?
     set -e
     [ "$rc" -ne 0 ] \
         || bad "bad id: handback-sync '$bad_id' exited 0: $(printf '%s' "$out" | tr '\n' ' ')"
+    grep -q 'Not a spec or patch id' <<<"$out" \
+        || bad "bad id: handback-sync '$bad_id' was not refused by the id check: $(printf '%s' "$out" | tr '\n' ' ')"
 done
 after="$(cd "$TMP/repo" && find projects -type f -exec cksum {} + | sort)"
 [ "$before" = "$after" ] || bad "bad id: a refused id changed files under projects/"

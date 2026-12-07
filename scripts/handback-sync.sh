@@ -46,8 +46,11 @@ JSON_OUT=$(has_json_flag "$@")
 [ -n "$SPEC_ID" ] || die "Usage: just handback-sync SPEC-NNN|PATCH-NNN [--json] [--dry-run]"
 # The id goes into find -name patterns below, so a glob would match by
 # wildcard: "PATCH-00*" exited 0 with "no handoffs found" (PATCH-006/V-4).
-# Only SPEC or PATCH plus digits is an id.
-printf '%s\n' "$SPEC_ID" | grep -Eq '^(SPEC|PATCH)-[0-9]+$' \
+# Only SPEC or PATCH plus digits is an id. Matched on the whole string, not
+# line by line: grep passed "PATCH-007<newline>PATCH-1" because one of its
+# lines matched (PATCH-007 verify, V-1).
+ID_PATTERN='^(SPEC|PATCH)-[0-9]+$'
+[[ "$SPEC_ID" =~ $ID_PATTERN ]] \
     || die "Not a spec or patch id: ${SPEC_ID} (expected SPEC-NNN or PATCH-NNN, digits only)"
 
 # find_spec skips done/ on purpose (its other callers must not act on a shipped

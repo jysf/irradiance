@@ -18,6 +18,13 @@
 #      broken-intra-doc-links error naming the planted target, exactly once,
 #      and only after both public surfaces passed: the public build cannot see
 #      a private item's links, which is how 26 of them rotted unseen.
+#   6. NO-DEFAULT PRIVATE MUTATION (PATCH-007 verify, V-2) — on a fresh copy
+#      of src/, plant ONE private item in `ljpeg` whose doc links
+#      `crate::dng::write`, which exists only under the `write` feature. It
+#      resolves in the all-features private build, so only the
+#      --no-default-features private build can reject it: without this step,
+#      dropping that build from the gate went unnoticed (step 5's plant fails
+#      the all-features private build first and the gate stops there).
 #
 # The working tree is never mutated, so there is no restore path to get wrong.
 set -euo pipefail
@@ -127,4 +134,35 @@ grep -q 'rustdoc::broken.intra.doc.links' <<<"${out}" \
 grep -q -- '--all-features --document-private-items' <<<"${out}" \
     || fail "the gate went red before reaching the private-items build — the red is not the private surface's (out: ${out})"
 
-printf '✓ doc-check red-proof: control green on the unmutated copy → one injected public doc linking the private `ljpeg` module is rejected by rustdoc::private_intra_doc_links, attributed to the injected item (1 of 1 diagnostics) → one planted private doc with a broken link passes both public surfaces and is rejected by the private-items build with rustdoc::broken_intra_doc_links (1 of 1 diagnostics).\n'
+# ── NO-DEFAULT PRIVATE MUTATION (PATCH-007 verify, V-2) ──────────────────────
+rm -rf "${COPY}/src"
+cp -R "${ROOT}/src" "${COPY}/src"
+[ -f "${COPY}/src/dng/write.rs" ] || fail "missing src/dng/write.rs in the copy — the feature-only link target moved; update this red-proof"
+NODEF_FN="__doc_check_red_proof_no_default_plant"
+cat >> "${COPY}/src/ljpeg.rs" <<EOF
+
+/// RED-PROOF PLANT (scripts/doc-check-red-proof.sh): a private item's doc
+/// linking [\`crate::dng::write\`], which only the \`write\` feature compiles.
+fn ${NODEF_FN}() {}
+EOF
+planted="$(grep -c "^fn ${NODEF_FN}() {}\$" "${COPY}/src/ljpeg.rs" || true)"
+planted="${planted:-0}"
+[ "${planted}" -eq 1 ] || fail "the no-default plant did not land in the copied src/ljpeg.rs — this step has caught NOTHING"
+
+run_gate
+[ "${rc}" -ne 0 ] \
+    || fail "the gate did NOT go red on a private doc link that breaks only without default features — the --no-default-features private build is not run (out: ${out})"
+named="$(grep -c 'unresolved link to `crate::dng::write`' <<<"${out}" || true)"
+named="${named:-0}"
+[ "${named}" -eq 1 ] \
+    || fail "the gate went red, but ${named} (not 1) diagnostic(s) name the no-default plant — red for the wrong reason (out: ${out})"
+all_unresolved="$(grep -c 'unresolved link to' <<<"${out}" || true)"
+all_unresolved="${all_unresolved:-0}"
+[ "${all_unresolved}" -eq 1 ] \
+    || fail "expected exactly 1 unresolved-link diagnostic (the no-default plant), saw ${all_unresolved} (out: ${out})"
+# The all-features private build ran and passed (set -e in the gate), so the
+# red is the no-default private build's.
+grep -q -- '--no-default-features --document-private-items' <<<"${out}" \
+    || fail "the gate went red before reaching the no-default private-items build (out: ${out})"
+
+printf '✓ doc-check red-proof: control green on the unmutated copy → one injected public doc linking the private `ljpeg` module is rejected by rustdoc::private_intra_doc_links, attributed to the injected item (1 of 1 diagnostics) → one planted private doc with a broken link passes both public surfaces and is rejected by the private-items build with rustdoc::broken_intra_doc_links (1 of 1 diagnostics) → one private doc link that breaks only without default features passes the all-features builds and is rejected by the no-default private build (1 of 1 diagnostics).\n'

@@ -238,8 +238,8 @@ fn bilinear_sample(src: &[u16], width: u32, height: u32, x: f64, y: f64) -> u16 
 }
 
 /// The bilinear kernel (`DEC-024`; the tests' `bilinear_sample` is this over a
-/// slice) over a `width x height` plane whose
-/// sample at `(xi, yi)` (both already clamped into the plane) is `at(xi, yi)`:
+/// slice) over a `width x height` plane whose sample at `(xi, yi)` (both
+/// already clamped into the plane) is `at(xi, yi)`:
 /// the one arithmetic both the warp and the sensor-geometry CA step
 /// (`SPEC-099`, `DEC-087` item 3) use, so neither can drift from the other.
 ///
