@@ -930,7 +930,87 @@ fn develop_seeds() -> Vec<(&'static str, Vec<u8>)> {
     seeds.push(("compression7-sof3", compression7_seed()));
     // SPEC-058: tiled planes, so develop is fuzzed past the tile unpack.
     seeds.extend(tiled_seeds());
+    // PATCH-007 (PATCH-006/V-3): a colour-calibrated CFA under option bit 6,
+    // so the developed mix runs to its strips. No seed above carries a colour
+    // matrix, so every mono-mix develop stopped at the calibration refusal.
+    let colour = colour_mix_seed();
+    for (name, byte) in [
+        ("mono-mix-colour-default", 0b100_0000u8),
+        ("mono-mix-colour-full-unoriented", 0b100_0011u8),
+    ] {
+        let mut seed = colour.clone();
+        seed.push(byte);
+        seeds.push((name, seed));
+    }
     seeds
+}
+
+/// PATCH-007 (PATCH-006/V-3): an 8×6 RGGB 16-bit CFA with an `ActiveArea`
+/// (rows 1..6, cols 1..7) and the colour calibration the developed mix needs
+/// (`ColorMatrix1`/`2`, `ForwardMatrix1`/`2`, both illuminants and
+/// `AsShotNeutral`; the synthetic numbers `tests/determinism.rs` uses). Before
+/// it, neither the `develop` nor the `demosaic` 60 s smoke reached
+/// `developed_mix_strips`: a panic planted there survived about 1.7M and 1.9M
+/// runs. Built with `tests/support/dng_writer.rs`; no corpus file (`DEC-003`).
+fn colour_mix_seed() -> Vec<u8> {
+    use dng_writer::{
+        write_dng, DngDescription, DngMeta, IfdLayout, Organisation, Payload, PlaneKind,
+    };
+    let matrix = |rows: [[i32; 3]; 3]| -> Vec<(i32, i32)> {
+        rows.iter()
+            .flat_map(|row| row.iter().map(|&num| (num, 10_000)))
+            .collect()
+    };
+    let (width, height) = (8u32, 6u32);
+    write_dng(&DngDescription {
+        order: tiff::Order::Little,
+        layout: IfdLayout::SensorInIfd0,
+        width,
+        height,
+        bits_per_sample: 16,
+        kind: PlaneKind::Cfa {
+            repeat_dim: [2, 2],
+            pattern: vec![0, 1, 1, 2],
+            plane_color: vec![0, 1, 2],
+        },
+        organisation: Organisation::Strips {
+            rows_per_strip: height,
+        },
+        payload: Payload::Samples((0..48u16).map(|i| 1000 + i * 613).collect()),
+        meta: DngMeta {
+            black_level: Some(vec![512]),
+            white_level: Some(vec![65535]),
+            active_area: Some([1, 1, 6, 7]),
+            color_matrix_1: Some(matrix([
+                [8000, -2000, -500],
+                [-4000, 12000, 2000],
+                [-1000, 2500, 7000],
+            ])),
+            color_matrix_2: Some(matrix([
+                [7000, -1500, -500],
+                [-4500, 12500, 2000],
+                [-800, 2000, 6000],
+            ])),
+            forward_matrix_1: Some(matrix([
+                [6000, 3000, 642],
+                [2000, 7000, 1000],
+                [1000, 1000, 6249],
+            ])),
+            forward_matrix_2: Some(matrix([
+                [6500, 2500, 642],
+                [2500, 6800, 700],
+                [500, 1200, 6549],
+            ])),
+            calibration_illuminant_1: Some(17),
+            calibration_illuminant_2: Some(21),
+            as_shot_neutral: Some(vec![(9, 20), (1, 1), (31, 50)]),
+            ..DngMeta::default()
+        },
+        opcode_lists: [None, None, None],
+        extra_tags: Vec::new(),
+        fault: None,
+    })
+    .expect("the colour mix seed description is valid")
 }
 
 /// `SPEC-063` seeds for the `develop` target's options byte: an 8×6 plane
@@ -1193,6 +1273,18 @@ fn demosaic_seeds() -> Vec<(&'static str, Vec<u8>)> {
         // SPEC-045: a valid Compression-7 (mono) plane — the public SOF-3
         // unpack runs in full, then the demosaic is a typed rejection.
         ("compression7-sof3", compression7_seed()),
+        // PATCH-007 (PATCH-006/V-3): a colour-calibrated CFA, so the
+        // target's mono-mix develops run to `developed_mix_strips`. The
+        // target reads its choices from the input's last 14 bytes (`pick(n)`
+        // is the n-th byte from the end), so the seed ends in 13 zeros and a
+        // 6: rows 0..6, every buffer exact, the luminance weights, option
+        // byte 0 (the standard crop, oriented, warp_alpha 1).
+        ("colour-cfa-calibrated", {
+            let mut seed = colour_mix_seed();
+            seed.extend_from_slice(&[0; 13]);
+            seed.push(6);
+            seed
+        }),
     ]
     .into_iter()
     // SPEC-058: tiled Bayer planes, which unpack AND demosaic.

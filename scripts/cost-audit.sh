@@ -70,6 +70,8 @@ off_names=(); off_missing=()
 # exactly and USD to the cent. SPEC-117, SPEC-108 and SPEC-110 shipped totals
 # that left a session out, and nothing caught it until a stage close summed
 # the files by hand. The reason is recorded as "totals" in the JSON output.
+# PATCH-007 (PATCH-006/V-6): totals.session_count must equal the number of
+# session entries as well.
 check_totals() {
     local f="$1" name="$2" why
     why=$(cost_totals_mismatch "$f")
