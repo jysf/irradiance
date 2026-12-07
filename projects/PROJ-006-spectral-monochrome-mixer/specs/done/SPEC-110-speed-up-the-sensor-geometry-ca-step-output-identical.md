@@ -108,8 +108,8 @@ cost:
       recorded_at: 2026-11-30
       notes: "Ship in a side session started by the PROJ-006 orchestrator: re-summing the three earlier transcripts, the DEC-087 item 4 amendment with the verify's V-1, the perf files, a new process-debt signal and the estimate data point, the reflection, the STAGE-041 backlog and the brief, archive, brag. A FLOOR, measured from transcript a75410c6-27b9-4bdb-87b4-469bd919ddc9.jsonl (35 unique message.ids, all claude-opus-5-5, no subagents) before the commit, the PR and the CI watch: input 71 + cache-creation 139,662 (all 1-hour) + cache-read 5,201,055 + output 20,394, same pricing."
   totals:
-    tokens_total: 87566977
-    estimated_usd: 59.48
+    tokens_total: 92928159
+    estimated_usd: 63.99
     session_count: 4
 shipped_at: 2026-11-30
 ---
