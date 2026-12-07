@@ -162,6 +162,54 @@ set +e; ./scripts/cost-audit.sh >/dev/null 2>&1; rc3=$?; set -e
     || fail "N3 (CRLF): a stage with a REAL orchestration entry was reported missing under CRLF"
 cp "$ROOT/$SUBJECT" "$SUBJECT"
 
+# ── 3d. PATCH-006: cost.totals MUST BE THE SUM OF cost.sessions.
+#      Signal spec-cost-totals-not-checked-against-sessions: SPEC-117, SPEC-108
+#      and SPEC-110 shipped totals that left a session out, and the gate passed
+#      them because it only asked whether the metered cycles carried a number.
+#      Tokens must match exactly, USD to the cent; a shipped spec and a shipped
+#      patch are each pushed off by the smallest amount that counts.
+set_total() {  # $1 = file, $2 = totals key, $3 = new value
+    python3 - "$1" "$2" "$3" <<'INNER3'
+import re, sys
+p, key, val = sys.argv[1], sys.argv[2], sys.argv[3]
+s = open(p).read()
+s2, n = re.subn(r"(?m)^(  totals:\n(?:    .*\n)*?    " + re.escape(key) + r": )\S+", lambda m: m.group(1) + val, s, count=1)
+if n != 1:
+    sys.exit("totals." + key + " not found in " + p)
+open(p, "w").write(s2)
+INNER3
+}
+total_of() {  # $1 = file, $2 = key
+    awk -v key="$2" '/^  totals:/ { t = 1; next } t && /^  [a-z]/ { exit } t && $1 == key ":" { print $2; exit }' "$1"
+}
+SPEC_SHIPPED="$(find projects/*/specs/done -name 'SPEC-122-*.md' -not -name '*-timeline.md' -type f | head -1)"
+PATCH_SHIPPED="$(find projects/*/patches/done -name 'PATCH-005-*.md' -type f | head -1)"
+[ -n "$SPEC_SHIPPED" ] && [ -n "$PATCH_SHIPPED" ] || fail "no shipped SPEC-122 or PATCH-005 to mutate"
+totals_case() {  # $1 = label, $2 = file, $3 = key, $4 = new value
+    cp "$ROOT/$2" "$2"
+    set_total "$2" "$3" "$4"
+    if diff -q "$2" "$ROOT/$2" >/dev/null 2>&1; then
+        fail "$1: the injection did not change the file — this case proves nothing"
+    fi
+    set +e; local out; out="$(./scripts/cost-audit.sh 2>&1)"; local rc=$?; set -e
+    cp "$ROOT/$2" "$2"
+    [ "$rc" -ne 0 ] || fail "$1: totals that are not the sum of the sessions passed the gate"
+    printf '%s\n' "$out" | grep -q -- "$(basename "$2" .md).*totals" \
+        || fail "$1: the gate went red but did not name the file and its totals: $out"
+}
+tok="$(total_of "$SPEC_SHIPPED" tokens_total)"; usd="$(total_of "$SPEC_SHIPPED" estimated_usd)"
+totals_case "spec tokens one high" "$SPEC_SHIPPED" tokens_total "$((tok + 1))"
+totals_case "spec USD one cent low" "$SPEC_SHIPPED" estimated_usd "$(awk -v u="$usd" 'BEGIN { printf "%.2f", u - 0.01 }')"
+ptok="$(total_of "$PATCH_SHIPPED" tokens_total)"
+totals_case "patch tokens one low" "$PATCH_SHIPPED" tokens_total "$((ptok - 1))"
+# Negative case: the same USD written with a third decimal place is the same
+# number of cents, and must pass.
+cp "$ROOT/$SPEC_SHIPPED" "$SPEC_SHIPPED"
+set_total "$SPEC_SHIPPED" estimated_usd "$(awk -v u="$usd" 'BEGIN { printf "%.3f", u }')"
+./scripts/cost-audit.sh >/dev/null 2>&1 \
+    || fail "USD totals equal to the cent but written with three decimals were rejected"
+cp "$ROOT/$SPEC_SHIPPED" "$SPEC_SHIPPED"
+
 # ── 4. NEGATIVE CONTROL: restore the subject, empty the GRANDFATHERED stage,
 #      and confirm the exemption still holds — otherwise STAGE-001 fails today.
 cp "$ROOT/$SUBJECT" "$SUBJECT"
@@ -169,4 +217,4 @@ empty_block "$GRANDFATHERED"
 ./scripts/cost-audit.sh >/dev/null 2>&1 \
     || fail "the grandfathered STAGE-001 tripped the gate — the exemption does not work"
 
-printf '✓ cost-audit red-proof: control clean → a shipped stage whose orchestration_cost is the UNFILLED TEMPLATE (comment and all) is REJECTED by name, with a reason → the grandfathered stage is still exempt.\n'
+printf '✓ cost-audit red-proof: control clean → a shipped stage whose orchestration_cost is the UNFILLED TEMPLATE (comment and all) is REJECTED by name, with a reason → a shipped spec or patch whose cost.totals is not the sum of its sessions (one token, one cent) is REJECTED by name → the grandfathered stage is still exempt.\n'
