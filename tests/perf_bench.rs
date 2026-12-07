@@ -1201,6 +1201,11 @@ fn spec122_an_against_that_is_not_executable_is_a_usage_error() {
         (0o700, true),
         (0o711, true),
         (0o744, true),
+        // No owner bit: only the group's or only the other's execute bit, so
+        // a mask of any one class alone fails one of these (the build's M2
+        // survived 711, which has the owner bit).
+        (0o610, true),
+        (0o601, true),
     ] {
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode))
             .expect("set the probe's mode");
