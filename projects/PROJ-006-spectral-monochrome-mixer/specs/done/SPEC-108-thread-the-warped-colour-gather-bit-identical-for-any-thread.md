@@ -108,8 +108,8 @@ cost:
       recorded_at: 2026-11-29
       notes: "Ship in a side session started by the PROJ-006 orchestrator: re-summing the three earlier transcripts, DEC-092 promoted with the verify's notes and its amendment lines in DEC-088 and DEC-044, reflection, signal, the STAGE-041 backlog and the brief, archive, brag. A FLOOR, measured from transcript ad4fce22-be08-4973-acde-0b612b42ed1c.jsonl (23 unique message.ids, all claude-opus-5-5, no subagents) before the commit, the PR and the CI watch: input 48 + cache-creation 101,139 (all 1-hour) + cache-read 2,936,781 + output 14,456; duration is the first-to-last timestamp at measurement, priced as the design."
   totals:
-    tokens_total: 48470732
-    estimated_usd: 34.37
+    tokens_total: 51523156
+    estimated_usd: 37.21
     session_count: 4
 shipped_at: 2026-11-29
 ---
