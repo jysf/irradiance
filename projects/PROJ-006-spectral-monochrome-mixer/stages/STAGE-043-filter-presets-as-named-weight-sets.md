@@ -5,7 +5,7 @@
 
 stage:
   id: STAGE-043                     # stable, zero-padded, continuous across the repo
-  status: proposed                  # proposed | active | shipped | cancelled | on_hold
+  status: active                    # proposed | active | shipped | cancelled | on_hold
   priority: medium                  # critical | high | medium | low
   target_complete: null             # optional: YYYY-MM-DD
 
@@ -134,10 +134,12 @@ redistributed"). So in this stage that phrase means two things only:
 Specs are minted at design, as STAGE-042's were. `just frame-stage` was not run.
 Order: 1, then 2.
 
-- [ ] (not yet written) [M] — the five presets as public, frozen weight sets, with the source and API DEC, ledger rows, rustdoc and CHANGELOG, and a synthetic oracle (exact pins, sum and sign, ordering, analytic patches through the mixer and the developed mix, red-proof). Blocked on Open Questions 1 to 3.
+- [ ] SPEC-123 (design) — [S] Five filter presets as frozen named weight sets (the [M] line, sized S at design because the prototype is complete; `DEC-103` proposed): `color::FilterPreset` (non-exhaustive: Yellow, Green, Orange, Red, Ortho) with `const fn weights() -> [Rational; 3]`, `const fn name()` and `ALL: &'static [FilterPreset]`. The rule: each primary's BT.709 luminance weight times the fraction of its nominal 100 nm band (blue 400, green 500, red 600 to 700) an ideal filter passes (long-pass at 495, 550, 590; band-pass 480 to 580 for Green and 420 to 520 for Ortho), renormalised. Frozen weights: Yellow 21260, 71520, 361 over 93141; Green 0, 14304, 361 over 14665; Orange 1063, 1788, 0 over 2851; Red 5315, 1788, 0 over 7103; Ortho 0, 894, 361 over 1255. Four weights sit exactly at zero by the rule; no look needs a negative weight. Oracle in `tests/filter_presets.rs`, synthetic only: exact pins, form and sum, the rule recomputed, ordering O1 to O7 and patch ordering P1 to P6, seven linear-sRGB patches within one code through both mixer paths on an identity-matrix fixture, in-process red-proof. Design probe: red on `main` (does not compile), 10 green on the prototype, lint clean, six mutants red. Class-1 ledger row and CHANGELOG line drafted for the build. No `irr` or example change
 - [ ] (not yet written) [S] — judging on colour Leica files: tier-B checks on the CC0 M10 and Q2 (every preset accepted by the sensor-geometry mix and the developed mix; the ordering holds on measured regions), a local example that renders the five presets for by-eye review, and a prose record of the -PB Q3 and M11 viewed locally. Depends on the first spec. If judging moves a value, the change goes back through the first spec's oracle and DEC before the release freezes it.
 
-**Count:** 0 shipped / 0 active / 2 pending
+**Count:** 0 shipped / 1 active / 1 pending (SPEC-123 at design; then the judging spec)
+
+*At the SPEC-123 design (2026-12-07): the maintainer answered Open Questions 1 to 4; the first spec is at design with `DEC-103` proposed. Next: its build, verify and ship, then the judging spec. The stage is active.*
 
 ## Design Notes
 
@@ -258,6 +260,25 @@ OK, before anyone relies on it.
 
 Questions 1 to 3 block the first spec's design. Question 4 blocks the second spec.
 Question 5 blocks nothing in this stage.
+
+**Answered by the maintainer on 2026-12-07** (binding; recorded in `DEC-103`):
+1. **(a), our own rule over the sRGB primaries.** The BT.709 luminance row scaled per
+   filter, renormalised to sum to exactly one; public specifications only (ITU-R BT.709,
+   IEC 61966-2-1), class 1, nothing downloaded; a test recomputes the whole table from the
+   rule. (b), the CIE 1931 route, is only a recorded fallback; nothing is fetched. SPEC-123's
+   design fixed the factor as the fraction of each primary's nominal band an ideal filter
+   passes (`DEC-103` item 2).
+2. **(a), an extensible enum**: a non-exhaustive `FilterPreset` with `weights()` returning
+   the existing `[Rational; 3]`, `name()` and an `ALL` list. Values frozen once published:
+   a test pins the exact rationals, and a later correction is a new variant, never an
+   edit. Additions only.
+3. **(a), generic names**: Yellow, Green, Orange, Red, Ortho. The nominal wavelengths (495,
+   530, 550, 590, 470) only in rustdoc, worded as an approximation, not a real filter's
+   response. No trademarks in identifiers.
+4. **(a)**, for the second spec: committed tier-B checks on the CC0 LEICA-M10 and LEICA-Q2,
+   plus by-eye viewing of the -PB Q3 and M11 written up as prose. Carried into SPEC-123: no
+   preset value may be chosen or tuned while looking at a -PB file.
+5. **Deferred to the release stage**, as recommended; untouched here.
 
 1. **Where do the weights come from?**
    - Options:
