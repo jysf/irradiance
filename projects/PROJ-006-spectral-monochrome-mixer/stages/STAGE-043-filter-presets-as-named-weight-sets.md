@@ -1,0 +1,334 @@
+---
+# Maps to ContextCore epic-level conventions.
+# A Stage is a coherent chunk of work within a Project.
+# It has a spec backlog and ships as a unit when the backlog is done.
+
+stage:
+  id: STAGE-043                     # stable, zero-padded, continuous across the repo
+  status: proposed                  # proposed | active | shipped | cancelled | on_hold
+  priority: medium                  # critical | high | medium | low
+  target_complete: null             # optional: YYYY-MM-DD
+
+project:
+  id: PROJ-006                      # parent project
+repo:
+  id: irradiance
+
+created_at: 2026-12-07
+shipped_at: null
+
+# What part of the project's value thesis this stage advances.
+# If you can't articulate value_contribution, the stage may be
+# infrastructure-only — acceptable but flag it.
+value_contribution:
+  advances: "the thesis's named filter looks: a colour Leica shooter picks Yellow, Green, Orange, Red or Ortho and gets the same mono on every body, through the weights-only mixer that already shipped"  # one sentence; which part of project.value.thesis
+  delivers: ["five named weight sets in the public API, each a non-negative [Rational; 3] summing to exactly one, usable with every mixer entry and the developed mix", "a provenance-ledger row per preset recording it as an approximation, with its source and licence class", "an oracle that goes red if a preset's value, sum, sign or ordering moves", "a judgement of the five looks on colour Leica files, committed only where the file is CC0"]  # user-visible capabilities this stage delivers
+  explicitly_does_not: ["change the mixer, its row, its fade, MONO_MIX_VERSION or any existing output bit", "add negative weights, a slider, or any parameter to the mixer", "claim any preset reproduces a real filter's spectral response", "commit, fixture, digest or test anything derived from the Photography Blog (-PB) files", "download any filter or colour-matching data without the maintainer's explicit OK", "release (the release stage publishes the presets in 0.3.0)", "touch PROJ-007 or PROJ-008 files"]  # what this stage is NOT trying to do
+
+# Orchestration cost — the spend that has no spec to attach to (roadmap:
+# orchestration + framing cost attribution). Framing a stage, deciding the spec
+# breakdown, and cross-spec steering all happen BEFORE/BETWEEN specs, so today
+# they are invisible and recorded cost is systematically under-counted.
+#
+# THE ORCHESTRATOR FILLS THIS — not the human. At stage close, read your own
+# session total (`/cost` in Claude Code; the `usage` object via API) and append
+# one entry. Stage grain ONLY: do not try to split orchestration across specs —
+# that is a division you cannot observe, so any per-spec number is invented.
+# ⚠ GATED since PATCH-002 (DEC-022 amends DEC-013 §5, which said warn-only).
+# `just cost-audit` FAILS if a stage with status: shipped has no real entry
+# here. "A null here is honest; a guess is not" still stands — if a stage's
+# orchestration genuinely has no observable split, add it to
+# STAGE_ORCH_COST_GRANDFATHERED by name rather than inventing a figure.
+orchestration_cost:
+  sessions: []                      # - tokens_total: N
+                                    #   estimated_usd: N
+                                    #   recorded_at: YYYY-MM-DD
+                                    #   notes: "framing + spec breakdown"
+---
+
+# STAGE-043: filter presets as named weight sets
+
+## What This Stage Is
+
+PROJ-006's last feature stage before the release. The mixer (STAGE-031) takes three
+non-negative rational weights on linear sRGB that sum to exactly one (DEC-079,
+DEC-083), and the developed mix takes the same weights on `develop_with_into`
+(DEC-084). This stage names five weight sets, the filter looks
+`docs/future-plans.md` lists as Yellow 495, Green 530, Orange 550, Red 590 and
+Ortho Blue 470, and ships them as public constants. Each is recorded in
+`docs/provenance-ledger.md` as an approximation, because a DNG carries no spectral
+sensitivity. When the stage ships, a caller can write the Red preset where it
+writes weights today, and gets the same mono on every body. onyx keeps storing the
+resolved weights, never a preset name.
+
+Older documents (DEC-079, DEC-084, STAGE-031) call this stage "STAGE-032". That id
+went to another stage; this is STAGE-043.
+
+## Why Now
+
+- It is the last unframed item before the 0.3.0 release in the brief's Stage Plan.
+- The brief's dependency is met. It said the presets should be judged only once a
+  colour Leica file is in the corpus. Five are now held, and since STAGE-034 every
+  one reaches every colour and mixer entry, the developed mix included.
+- The mixer's contract is settled and shipped, with onyx's acceptance. The presets
+  are values passed through that contract. No mixer arithmetic is reopened.
+
+## Success Criteria
+
+- Five presets are public, each a `[Rational; 3]` the existing mixer accepts, with
+  non-negative weights summing to exactly one (DEC-083 item 1). The values come from
+  the source the maintainer picks (Open Question 1), and that source is stated.
+- Each preset has a row in `docs/provenance-ledger.md` that says it is an
+  approximation and gives its source, the source's licence and its provenance class.
+  It is class 1, or an openly licensed source the ledger can carry.
+- An oracle goes red, with a red-proof recorded, if any of these happens:
+  - a preset's value changes;
+  - a preset stops summing to one, or a weight goes negative;
+  - the ordering the presets promise breaks (see Design Notes);
+  - a preset stops producing its analytic result on synthetic fixtures.
+- Every existing output is unchanged, including `MONO_MIX_VERSION` and
+  `DEVELOP_VERSION`. `cargo semver-checks` against 0.2.x reports additions only.
+- The five looks have been judged on colour Leica files. Any committed check uses only
+  the CC0 M10 and Q2. The -PB files are looked at locally, and the look is recorded as
+  prose.
+
+## Scope
+
+### In scope
+- Deciding, with the maintainer, where the weights come from (Open Question 1) and
+  the public shape (Open Question 2). One DEC records both, written at the first
+  spec's design.
+- The five presets in the public API, rustdoc that says they are approximations, a
+  CHANGELOG "Added" entry, and the ledger rows.
+- Synthetic fixtures only for every committed test that needs pixels.
+- A judging pass on colour Leica files:
+  - committed tier-B checks on the CC0 M10 and Q2 only, which CI skips (DEC-003);
+  - local, by-eye judging on the -PB Q3 and M11, recorded as prose.
+
+### Explicitly out of scope
+- Any change to the mixer, its fade or its validation. That includes negative weights:
+  DEC-083 refuses them, and onyx said v1 does not need them.
+- Measured or per-camera spectral sensitivities (the brief excludes them).
+- A slider or any per-image tuning; onyx owns its UI.
+- An `irr` subcommand. SPEC-092's design decided against an `irr` hook. A local
+  example program that renders the five presets is enough for judging.
+- The release, which the release stage handles.
+- The existing committed digests that already come from -PB pixels (see Risks). This
+  stage only flags them.
+
+### On the Stage Plan's "Q3 and M11 colour fixtures"
+
+The brief's line asks for "Q3 and M11 colour fixtures". Both held files come from
+Photography Blog's review galleries and have no stated licence
+(`tests/corpus/manifest.toml`: `personal-evaluation-only`, "never committed or
+redistributed"). So in this stage that phrase means two things only:
+1. **Synthetic fixtures** built in the tests, with known linear-sRGB patches. They can
+   carry a Q3-like or M11-like CFA phase, bit depth, black and white level from the
+   manifest's metadata, but no pixel, statistic or digest of either file.
+2. **Local-only checks** on the Q3 and M11, by eye or by measurement written up as
+   prose in the handback. No committed test may read their pixels or anything derived
+   from them.
+
+## Spec Backlog
+
+Specs are minted at design, as STAGE-042's were. `just frame-stage` was not run.
+Order: 1, then 2.
+
+- [ ] (not yet written) [M] — the five presets as public, frozen weight sets, with the source and API DEC, ledger rows, rustdoc and CHANGELOG, and a synthetic oracle (exact pins, sum and sign, ordering, analytic patches through the mixer and the developed mix, red-proof). Blocked on Open Questions 1 to 3.
+- [ ] (not yet written) [S] — judging on colour Leica files: tier-B checks on the CC0 M10 and Q2 (every preset accepted by the sensor-geometry mix and the developed mix; the ordering holds on measured regions), a local example that renders the five presets for by-eye review, and a prose record of the -PB Q3 and M11 viewed locally. Depends on the first spec. If judging moves a value, the change goes back through the first spec's oracle and DEC before the release freezes it.
+
+**Count:** 0 shipped / 0 active / 2 pending
+
+## Design Notes
+
+- **The weights live in linear sRGB** (DEC-079). A preset is one weight set for every
+  body, so the derivation works on sRGB primaries, not on any camera's channels.
+- **Constraints the values must meet** (DEC-083 item 1): each is a `Rational` with a
+  positive denominator and a non-negative numerator, and the three sum to exactly one.
+  Small denominators keep the table readable and the pins exact. DEC-079 asks for a
+  revisit if a preset cannot be expressed on linear-sRGB primaries; non-negative
+  weights limit how strong a red or blue look can be. The first spec's design says
+  whether any of the five hits that limit.
+- **Ordering that can go red.** This is the stage's property oracle. Design fixes the
+  exact list once the values are chosen. Expected:
+  - `w_R` rises and `w_B` falls through Yellow, Orange and Red (cut-on 495, 550 and
+    590 nm);
+  - Green has the largest `w_G` of the five;
+  - Ortho has the largest `w_B` and the smallest `w_R` of the five;
+  - each preset differs from the BT.709 luminance row `[0.2126, 0.7152, 0.0722]` in the
+    direction its filter implies. For example, Yellow has less blue than luminance.
+- **Analytic fixtures.** Synthetic CFA DNGs, with an identity or a known matrix,
+  carrying flat linear-sRGB patches: the three primaries, white, and a "sky" and a
+  "foliage" patch. The expected mono is computed from DEC-083's row arithmetic,
+  independently of `mono_mix_row`. These run through `mono_mix_plane_into` and the
+  developed mix. The fixtures already in `tests/mono_mix.rs` show how to build them.
+- **Freezing.** Once 0.3.0 publishes a preset, its value never changes. A correction
+  is a new preset. A caller that resolves `Red` today must get the same weights in
+  every later release. onyx stores resolved weights, so it is safe either way. Other
+  callers are not, and a silent change would alter their output. The exact-value pin
+  test enforces this.
+- **Licence hygiene for judging.** A preset's value must not be tuned on the -PB files.
+  Tuning, if any, uses the CC0 M10 and Q2 or synthetic patches. The -PB files can
+  confirm a look but never change a value. A value chosen by looking at an unlicensed
+  file is, arguably, derived from it.
+
+## Licence and Provenance Findings (framing, 2026-12-07)
+
+Nothing was downloaded at framing. What is stated about a third-party source below
+comes from memory and must be confirmed by reading its terms, with the maintainer's
+OK, before anyone relies on it.
+
+**Candidate weight sources:**
+- **An own rule over the sRGB primaries.** For example, the BT.709 luminance row
+  scaled per primary by a stated transmission factor for each filter's nominal band,
+  then renormalised to sum to one, every number a small rational.
+  - Sources: ITU-R BT.709 and IEC 61966-2-1 for the primaries and the luminance row,
+    both already ledgered for `src/color.rs` and `src/tone.rs`.
+  - Licence: public specifications, plus our own arithmetic.
+  - Class: 1.
+  - Nothing to fetch.
+- **Idealised filter shapes crossed with the CIE 1931 colour-matching functions.**
+  This means step or band transmissions at the nominal wavelengths, integrated
+  against the CIE tables and mapped to linear sRGB.
+  - The CIE tables are published data. The CIE now publishes its datasets openly. My
+    recollection is CC BY-SA 4.0, and that is unconfirmed.
+  - If it is CC BY-SA, the ShareAlike term needs reading before a derived table is
+    committed under MIT OR Apache-2.0. The class would be 2, a published standard's
+    data, with that licence recorded.
+  - To fetch: the CIE 1931 2° CMF table from the CIE's own site. Needs the
+    maintainer's OK.
+- **Manufacturer transmission curves:**
+  - Schott's optical-glass datasheets (GG495, OG550, OG590 and the like). Schott's
+    data is copyrighted, and its website terms are not an open licence. As a German
+    publisher's database it may also carry the EU sui generis database right.
+  - Kodak's Wratten handbook. Copyrighted, all rights reserved; Wratten 2 is now
+    Tiffen's.
+  - No open licence for either is known. Neither is proposed. Using either would need
+    the terms read, and probably permission.
+  - Also, "Green 530" and "Ortho Blue 470" are not long-pass glasses the way 495, 550
+    and 590 are. A cut-on rule does not describe them, so design must state each
+    preset's intended shape whichever source is chosen.
+- **Hand-chosen weights with no stated rule.** Class 1 (our own choice). This gives
+  the weakest oracle: only pins and ordering, because there is no derivation to
+  recompute.
+
+**Corpus files** (from `tests/corpus/manifest.toml`):
+- `LEICA-M10/f5381888.dng`:
+  - Licence: `CC0-1.0`, from raw.pixls.us.
+  - Committed checks allowed: tier-B tests, which CI skips, and digests or measured
+    values.
+  - Limits: 32 MB, so it is never committed itself (DEC-003). It has no opcode lists.
+- `LEICA-Q2/L1000750.DNG`:
+  - Licence: `CC0-1.0`, from raw.pixls.us.
+  - Committed checks allowed: the same as the M10.
+  - It carries a mandatory `FixBadPixelsConstant` and an `N = 3` `WarpRectilinear`.
+    Both have been handled since STAGE-034.
+- `LEICA-M11-PB`, `LEICA-Q3-PB` and `LEICA-SL3-PB`:
+  - Licence: `personal-evaluation-only`. They come from Photography Blog's galleries
+    with no stated licence.
+  - Use: local judging only, recorded as prose. No committed file, fixture, digest or
+    test may use their pixels.
+- Of these, only the M10 and Q2 can back a committed check, so the stage is judged on
+  those two. The Q3 and M11, onyx's first-priority bodies, are judged by eye.
+
+## Risks
+
+- **The names promise more than the weights can deliver** (the brief's
+  risks_to_thesis). "Red 590" suggests a real filter, but three weights on sRGB
+  primaries cannot reproduce a spectral cut. Mitigations:
+  - the rustdoc and the ledger say "approximation" in the first line;
+  - the names may drop the wavelengths and makers' names (Open Question 3).
+- **Licence drift in judging.** A value tuned while looking at a -PB file would carry
+  an unlicensed derivation into a published constant. The Design Notes rule (tune only
+  on CC0 or synthetic files) is the guard, and the second spec's handback states it was
+  followed.
+- **Earlier commits already hold -PB-derived digests.** `tests/leica_colour.rs` pins
+  output digests of the Q3, SL3 and M11 (its `DevelopedPins`, for example), and other
+  tier-B tests may too; framing did not audit them all. The tests skip when a file is
+  absent, but the digests are derived from those files' pixels. That is looser than the rule this stage follows. The stage does not touch
+  them (out of scope); it is raised for the maintainer as Open Question 5.
+- **A preset may need a negative weight to look right.** A strong red, for example,
+  might want blue below zero. DEC-083 refuses negative weights. If the first spec's
+  design finds that, it records the closest non-negative value rather than reopening
+  the mixer.
+- **Freezing too early.** If the second spec's judging moves a value, the change must
+  land before 0.3.0. After publication a correction is a new preset (Design Notes).
+
+## Open Questions
+
+Questions 1 to 3 block the first spec's design. Question 4 blocks the second spec.
+Question 5 blocks nothing in this stage.
+
+1. **Where do the weights come from?**
+   - Options:
+     - (a) an own rule over the sRGB primaries, class 1, nothing to fetch;
+     - (b) idealised filter shapes crossed with the CIE 1931 colour-matching
+       functions, which needs the CIE table's licence confirmed and a fetch you
+       approve;
+     - (c) manufacturer curves (Schott, Kodak), which need permission;
+     - (d) hand-chosen with no rule.
+   - **Recommendation: (a).** It is class 1 and needs no download. It is honest about
+     being an approximation, and it lets the test recompute the table from the stated
+     rule, a stronger oracle than pins alone. (b) is the fallback if (a)'s looks
+     disappoint on the CC0 files.
+2. **What shape is the public API?**
+   - Options:
+     - (a) a `#[non_exhaustive]` enum, for example `MonoMixPreset { Yellow, Green,
+       Orange, Red, Ortho }`, with a `const fn weights(self) -> [Rational; 3]`, a
+       `name()` and an `ALL` list;
+     - (b) five `pub const` `[Rational; 3]` values;
+     - (c) documentation only, with no API.
+   - **Recommendation: (a), frozen on publish.** It is additive. `non_exhaustive` lets
+     a corrected or new preset arrive without a breaking change. `weights()` gives onyx
+     the resolved values it stores. The exact-value pin test enforces "never changes
+     once published". (b) is just as safe but harder to list; (c) has nothing to test.
+3. **What are the presets called?** The plan names "Schott Yellow 495" and so on.
+   - Options:
+     - (a) generic names (Yellow, Green, Orange, Red, Ortho), with the nominal
+       wavelength only in the rustdoc as "in the spirit of";
+     - (b) names with the wavelength (Yellow495);
+     - (c) the makers' names.
+   - **Recommendation: (a).** It does not imply a real filter's response, and it keeps
+     makers' trademarks out of identifiers.
+4. **How is the stage judged?**
+   - Options:
+     - (a) committed tier-B checks on the CC0 M10 and Q2, plus by-eye judging on the
+       -PB Q3 and M11 recorded as prose;
+     - (b) by eye only, on every file, as prose;
+     - (c) wait for an own-work or CC0 Q3 and M11.
+   - **Recommendation: (a).** The M10 and Q2 are onyx's second-priority bodies and are
+     CC0. Waiting for clean Q3 and M11 files would hold the release on an unknown
+     date.
+5. **The existing -PB-derived digests** (Risks).
+   - Options:
+     - (a) leave them, since tier-B tests skip when the file is absent;
+     - (b) a separate patch that moves -PB pins out of committed files, into a local
+       file outside the repo;
+     - (c) decide at the release stage.
+   - **Recommendation: (c).** It is not this stage's work. The release stage is the
+     natural point to settle what a published crate's repository may contain.
+
+## Dependencies
+
+### Depends on
+- STAGE-031 (the mixer, DEC-079, DEC-083 and DEC-084) and STAGE-034 (Leica colour
+  bodies through every entry): shipped.
+- Colour Leica files in the tier-B corpus: held. The CC0 M10 and Q2 can back
+  committed checks.
+- The maintainer's answers to Open Questions 1 to 4.
+
+### Enables
+- The PROJ-006 release stage (0.3.0) publishes the presets with the mixer.
+- onyx offers the five looks by resolving a preset to weights and storing those.
+
+## Stage-Level Reflection
+
+*Filled in when status moves to shipped.*
+
+- **Did we deliver the outcome in "What This Stage Is"?**
+- **How many specs did it actually take?**
+- **How many outlines survived unchanged?**
+- **What changed between starting and shipping?**
+- **Lessons that should update AGENTS.md, templates, or constraints?**
+- **Signals dispositioned at this close?**
+- **Should any spec-level reflections be promoted to stage-level lessons?**
