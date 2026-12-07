@@ -9,5 +9,5 @@ Cycle prompts live in `prompts/SPEC-122-<cycle>.md`.
 
 - [x] **design** — completed 2026-12-06 (PR 465); no DEC; failing tests in the notes folder (`spec-122-design-failing-tests.diff.txt`)
 - [x] **build** — completed 2026-12-06 (PR 466), `prompts/SPEC-122-build.md`, HANDOFF-246
-- [ ] **verify**
+- [x] **verify** — completed 2026-12-06 (PR 467), HANDOFF-247: approved at `d95af86`, no source change; F-1 start-path window (harness follow-up)
 - [ ] **ship**
