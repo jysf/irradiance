@@ -51,13 +51,13 @@ handback:
                                    #   to_agent above is a prediction from tier_map
   verdict: null                    # verify handoffs: approved | punch-list | rejected
   basis: transcript                # transcript | agent-result | slash-cost | api-usage | estimate
-  tokens_total: null               # REAL combined count — what cost-audit reads
-  estimated_usd: null              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
-  duration_minutes: null
+  tokens_total: 9918678            # REAL combined count — what cost-audit reads
+  estimated_usd: 7.31              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
+  duration_minutes: 34
   branch: feat/spec-122-harness-edges
-  pr: null
+  pr: 466
   completed_at: 2026-12-06         # YYYY-MM-DD
-  notes: null                      # if unusual; double-quote it — an unquoted " #" starts a YAML comment
+  notes: "FLOOR, measured live before the CI wait from this session's transcript 92d2e413-14df-4ac8-816e-b6e82ff9776e.jsonl (62 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents, no compaction): input 124 + cache-creation 154,796 (all 1-hour) + cache-read 9,727,820 + output 35,938 = 9,918,678, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Re-sum at the ship. Duration is the transcript first-to-last timestamp before the CI wait."  # if unusual; double-quote it — an unquoted " #" starts a YAML comment
   synced_at: null                  # stamped by `just handback-sync` — do not edit
 ---
 
@@ -206,7 +206,7 @@ this — it transcribes it. The reflection questions are part of completion.*
 
 ### Execution notes
 
-- **Branch / PR:** `feat/spec-122-harness-edges`, PR __PR__
+- **Branch / PR:** `feat/spec-122-harness-edges`, [PR 466](https://github.com/jysf/irradiance/pull/466)
 - **Completed at:** 2026-12-06
 - **All acceptance criteria met?** yes, with one test strengthened (M2, below) and two
   run observations recorded (AC3's row count, the M11 `mix_plane` start-path artefact).
@@ -290,9 +290,9 @@ touched it). (4) `spec122_an_against_that_is_not_executable_is_a_usage_error` ga
 
 ### Cost self-report
 
-- **Tokens (total):** __TOKENS__
-- **Estimated USD:** __USD__
-- **Duration (minutes):** __MIN__
+- **Tokens (total):** 9,918,678 (a floor, measured live before the CI wait)
+- **Estimated USD:** 7.31 (input 124, 1-hour cache writes 154,796, cache reads 9,727,820, output 35,938)
+- **Duration (minutes):** 34, before the CI wait
 - **Source of the number:** this session's transcript (`92d2e413-14df-4ac8-816e-b6e82ff9776e.jsonl`),
   per `docs/cost-tracking.md` "Measuring a cycle", priced per component per "Pricing".
 
