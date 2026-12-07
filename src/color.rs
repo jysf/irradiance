@@ -2816,7 +2816,8 @@ trait CaColumnSource {
     fn column(&self, shift: &ChromaticShift, ax: u32) -> CaColumn;
 }
 
-/// A lent table, or none: [`ChromaticShift::resample`]'s own lookup.
+/// A lent table, or none, else [`ChromaticShift::column`]: the lookup the
+/// tests' `ChromaticShift::resample` does too.
 struct TableColumns<'a>(Option<&'a [CaColumn]>);
 
 impl CaColumnSource for TableColumns<'_> {
@@ -2924,7 +2925,8 @@ impl<'a> CaDelay<'a> {
     /// triple from the ring, red and blue resampled inside the `ActiveArea`,
     /// handed to `out`. The row's geometry ([`ChromaticShift::row`]) is
     /// computed once here and each pixel goes through
-    /// [`ChromaticShift::resample`] with the lent column table; ring rows are
+    /// [`ChromaticShift::resample_column`] with its column from the
+    /// [`CaColumnSource`] (the lent table or the developed mix's words); ring rows are
     /// found by offset in the row's window ([`RingWindow`]), so the common
     /// path does no division.
     fn finish(&self, row: usize, out: &mut impl FnMut(usize, [u16; 3])) {
@@ -2999,7 +3001,7 @@ impl<'a> CaDelay<'a> {
     }
 }
 
-/// [`CaDelay`]'s ring as [`ChromaticShift::resample`] reads it: a plane row's
+/// [`CaDelay`]'s ring as [`ChromaticShift::resample_column`] reads it: a plane row's
 /// handle is the ring index of its first sample, by [`RingWindow`].
 struct RingRows<'r> {
     ring: &'r [u16],

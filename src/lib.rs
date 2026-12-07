@@ -147,12 +147,17 @@ pub mod dng;
 /// publicly at `dng::write` when the `write` feature is on.
 mod write_types;
 
-/// The SOF-3 lossless-JPEG decoder (DNG `Compression 7`, ITU-T T.81 Annex H).
-/// Crate-internal (`pub(crate)`): the container wiring and the public surface
-/// are STAGE-010's call, not this module's. `SPEC-036` built its entropy
-/// front-end (marker/frame parse, the `0xFF`-destuffing JPEG bit reader, DC
-/// Huffman decode to per-sample differences); `SPEC-037` adds predictor
-/// reconstruction in the same module. Patent clearance + provenance: `DEC-035`.
+// The SOF-3 lossless-JPEG decoder (DNG `Compression 7`, ITU-T T.81 Annex H).
+// Crate-internal (`pub(crate)`): the container wiring and the public surface
+// are STAGE-010's call, not this module's. `SPEC-036` built its entropy
+// front-end (marker/frame parse, the `0xFF`-destuffing JPEG bit reader, DC
+// Huffman decode to per-sample differences); `SPEC-037` adds predictor
+// reconstruction in the same module. Patent clearance + provenance: `DEC-035`.
+//
+// A plain comment, not `///` (PATCH-007): an outer doc here merges with the
+// module's own `//!` docs, and rustdoc then resolves those docs' links from
+// the crate root, where `parse_headers`, `HuffTable` and the rest are not in
+// scope (14 unresolved links in the private-items doc build).
 mod ljpeg;
 
 /// The committed, generated sRGB OETF encode tables backing [`tone`]. Private:

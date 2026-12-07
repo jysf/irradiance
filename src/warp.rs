@@ -237,7 +237,8 @@ fn bilinear_sample(src: &[u16], width: u32, height: u32, x: f64, y: f64) -> u16 
     })
 }
 
-/// [`bilinear_sample`]'s kernel (`DEC-024`) over a `width x height` plane whose
+/// The bilinear kernel (`DEC-024`; the tests' `bilinear_sample` is this over a
+/// slice) over a `width x height` plane whose
 /// sample at `(xi, yi)` (both already clamped into the plane) is `at(xi, yi)`:
 /// the one arithmetic both the warp and the sensor-geometry CA step
 /// (`SPEC-099`, `DEC-087` item 3) use, so neither can drift from the other.
@@ -597,7 +598,7 @@ impl RadialMap {
         (self.cx + f * fxc, self.cy + f * row.fyc)
     }
 
-    /// [`bilinear_sample`] of `src` (the `width × height` plane, row-major at
+    /// [`bilinear_sample_with`]'s kernel over `src` (the `width × height` plane, row-major at
     /// the map's stride) at [`RadialMap::source`]: [`bilinear_taps`], the
     /// four reads by row offset (each tap is clamped into the plane, so with
     /// `src` of at least `(height − 1)·stride + width` samples the `0`
@@ -912,7 +913,7 @@ pub(crate) struct CaColumn {
     pub(crate) dxx: f64,
 }
 
-/// Where [`ChromaticShift::resample`] reads camera samples (`SPEC-110`): the
+/// Where [`ChromaticShift::resample_column`] reads camera samples (`SPEC-110`): the
 /// delay ring (`color::CaDelay`), or a test's plane. A trait, not a closure,
 /// so the per-pixel path inlines whole.
 pub(crate) trait CaSamples {
@@ -1048,7 +1049,8 @@ impl ChromaticShift {
 
     /// The per-row geometry of plane row `y` (`SPEC-110`): whether the row is
     /// in the `ActiveArea`, `fy − cy` and `dy·dy` with `dy = (fy − cy)/m`,
-    /// `fy = y − top`: the operations [`ChromaticShift::value`] does per pixel.
+    /// `fy = y − top`: the operations the tests' per-pixel reference
+    /// `ChromaticShift::value` does per pixel.
     pub(crate) fn row(&self, y: u32) -> CaRow {
         let inside = y.checked_sub(self.top).is_some_and(|ay| ay < self.height);
         let fy = f64::from(y.wrapping_sub(self.top));
@@ -1070,7 +1072,8 @@ impl ChromaticShift {
 
     /// The per-column geometry of `ActiveArea` column `ax` (`SPEC-110`):
     /// `fx − cx` and `dx·dx` with `dx = (fx − cx)/m`, `fx = ax`: the
-    /// operations [`ChromaticShift::value`] does per pixel.
+    /// operations the tests' per-pixel reference `ChromaticShift::value`
+    /// does per pixel.
     #[inline(always)]
     pub(crate) fn column(&self, ax: u32) -> CaColumn {
         let fx = f64::from(ax);
@@ -1170,8 +1173,8 @@ impl ChromaticShift {
     }
 
     /// [`bilinear_taps`] over the `ActiveArea` at source `(sx, sy)`, the taps
-    /// moved to plane coordinates (saturating, as [`ChromaticShift::value`]'s
-    /// reads are).
+    /// moved to plane coordinates (saturating, as the reads of the tests'
+    /// per-pixel reference `ChromaticShift::value` are).
     #[inline(always)]
     fn taps(&self, sx: f64, sy: f64) -> BilinearTaps {
         let taps = bilinear_taps(self.width, self.height, sx, sy);
@@ -1214,7 +1217,7 @@ impl ChromaticShift {
         self.resample_column(samples, column, row, rgb)
     }
 
-    /// [`ChromaticShift::resample`] with the column's geometry in hand
+    /// The tests' `ChromaticShift::resample` with the column's geometry in hand
     /// (`SPEC-112`: the developed mix reads it from its scratch,
     /// [`ChromaticShift::column_from_words`]).
     #[inline(always)]
@@ -1238,7 +1241,7 @@ impl ChromaticShift {
         [r, g, b]
     }
 
-    /// One plane's resampled value at a pixel: [`ChromaticShift::resample`]'s
+    /// One plane's resampled value at a pixel: [`ChromaticShift::resample_column`]'s
     /// per-plane half.
     #[inline(always)]
     fn resample_plane<S: CaSamples>(

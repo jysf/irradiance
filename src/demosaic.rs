@@ -687,7 +687,7 @@ where
 
 /// The band traversal for green storage `G`: [`develop_rows_banded_in`]
 /// (`G` = [`GreenRing`]) and, in tests, the plane oracle (`G` =
-/// [`GreenPlane`]).
+/// `GreenPlane`).
 fn develop_rows_banded_green_in<G, N, Sink>(
     sensor: &Sensor,
     rows: (usize, usize),

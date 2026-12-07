@@ -2245,7 +2245,7 @@ signals:
     summary: "cargo doc --no-deps --document-private-items with warnings denied fails on 13 intra-doc links in the private ljpeg module, with or without features. just doc-check does not build private items, so nothing gates it."
     evidence: "N=1, measured at SPEC-094's design on 8787014 and confirmed by its verify (HANDOFF-196): after SPEC-094 fixed the writer's three links, only the 13 ljpeg links remain. Predates PROJ-005 (PROJ-003's decoder)."
     bar: null
-    status: accepted
+    status: done
     disposition_at: project-close
     first_flagged: 2026-11-25
     last_touched: 2026-12-07
@@ -2264,6 +2264,17 @@ signals:
       ══ PATCH-006 SHIP, 2026-12-07: still split off, stays accepted. ══ The 26 links go to a
       later patch or the 0.3.0 release stage, with the decision on doc-check building private
       items.
+      ══ PATCH-007, 2026-12-07: DONE (pending its verify and ship). ══ Re-measured on 3410bce:
+      26 unresolved links, as at f6483cf. The 14 ljpeg ones were not broken in ljpeg.rs:
+      the outer doc comment on mod ljpeg in lib.rs merged with the module's inner docs, and
+      rustdoc then resolved every link from the crate root; that outer doc is now a plain
+      comment. The other 12 named items that exist only under cfg(test)
+      (ChromaticShift::resample and ::value, bilinear_sample, GreenPlane); each now links
+      the production item that replaced it (resample_column, bilinear_sample_with,
+      CaColumnSource) or names the test item as code. Doc comments only. doc-check now also
+      builds both feature surfaces with private items, after the public builds (the docs CI
+      job runs the same script), and doc-check-red-proof plants one broken link in a private
+      item: red against main's gate, green against the new one. 26 to 0.
   - id: token-estimate-undershoots-corpus-probing-specs
     type: lesson
     summary: "Design's tokens_estimate for a STAGE-034 spec undershot its actual several-fold: the estimate was sized like the build alone, while the design itself and the verify each ran on 60 MP corpus files and long sweeps."
@@ -2735,6 +2746,11 @@ signals:
       it predates the patch for SPEC ids too. Fix: refuse an id that is not SPEC or PATCH plus
       digits. For the next hygiene patch. PATCH-006's own verify cost was the first synced by
       just handback-sync PATCH-006 at its ship.
+      ══ PATCH-007, 2026-12-07: V-4 DONE (pending its verify and ship). ══ handback-sync refuses,
+      exit 1, any id that is not SPEC or PATCH plus digits, before any lookup.
+      handback-sync-red-proof scenario 5 tries PATCH-00*, SPEC-1?2, PATCH-, SPEC-12a and
+      PATCH-005-x and checks nothing under projects/ changed; on main the two globs exited 0
+      with "no handoffs found".
   - id: reshaped-ljpeg-tile-support
     type: product
     summary: "A Compression-7 tile whose lossless-JPEG frame has the tile's sample count but a different width, length or component count is valid DNG (1.7.1, Compression 7) and Adobe's reader decodes it in flat TIFF order, but irradiance refuses it with LjpegReshapedTileUnsupported after SPEC-119; supporting it is a follow-up of expected size M to L."
@@ -2802,6 +2818,11 @@ signals:
       ══ PATCH-006 SHIP, 2026-12-07: one residual, PATCH-006/V-6. ══ The totals check compares
       tokens and USD but not session_count with the number of sessions. For the next hygiene
       patch.
+      ══ PATCH-007, 2026-12-07: V-6 DONE (pending its verify and ship). ══ cost_totals_mismatch
+      also compares totals.session_count with the number of session entries (a missing or
+      null count reads as 0). Three red-proof cases (SPEC-122 one high, PATCH-005 one low,
+      SPEC-122 null) each pass main's gate and fail the new one. Every shipped spec and patch
+      passes: no record needed fixing.
   - id: design-failing-tests-not-rustfmt-clean
     type: process-debt
     summary: "A design that writes the failing tests as a diff for the build to apply does not run rustfmt on them, so the build either fails just fmt-check or formats them in a commit of its own, mixing a whitespace diff into the red-first record."
@@ -2858,6 +2879,16 @@ signals:
       fuzz-develop 60 (1,881,739 runs). Predates the patch. Here the gap is the seeds, not the
       target: a seed or a target arm that reaches a valid mono-mix develop would close it, for
       the next hygiene patch or the 0.3.0 release stage.
+      ══ PATCH-007, 2026-12-07: V-3 closed by a seed; no count change, stays watch. ══ The mix
+      refused before its strips because no develop or demosaic seed carried a colour matrix.
+      A synthetic colour-calibrated 8x6 CFA (examples/fuzz-seeds.rs colour_mix_seed, the
+      matrices tests/determinism.rs uses) is now a demosaic seed and, under option bit 6, two
+      develop seeds. On a scratch copy with the panic planted at the top of
+      developed_mix_strips, main's seeds ran 60 s clean (develop 1,474,180 runs, demosaic
+      1,447,549) and the new seeds hit the plant while libFuzzer loaded them, both targets;
+      the real tree ran 60 s clean on both. The seed has no warp, so the mix's CA arm is
+      reached only if the fuzzer mutates its way there. The design-prompt line is still
+      unwritten.
   - id: perf-rounds-ran-on-a-loaded-machine
     type: process-debt
     summary: "STAGE-041 specs pre-register their time ceilings on rounds 'on a quiet machine', but the laptop the cycles run on is rarely quiet while other sessions work, so the rounds run at loads of 4 to 24 and the precondition is recorded as unmet rather than met."

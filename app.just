@@ -103,7 +103,9 @@ fmt-check:
 # --no-default-features surfaces (SPEC-056). 0.2.0 shipped 19 public docs linking
 # private items (rendered as plain text on docs.rs) because nothing built the
 # docs. Fix by rewording, never by #[allow] or --document-private-items. Prints
-# which rustdoc answered (PATCH-004). CI runs it as the `docs` job on @stable.
+# which rustdoc answered (PATCH-004). PATCH-007: then both surfaces again with
+# --document-private-items, so a broken link in a private item's doc fails too.
+# CI runs it as the `docs` job on @stable.
 # Rustdoc gate — `cargo doc` with -D warnings, both feature surfaces.
 doc-check:
     ./scripts/doc-check.sh

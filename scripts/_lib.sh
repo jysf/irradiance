@@ -1480,13 +1480,15 @@ write_cost_totals() {
 
 # A spec's or patch's cost.totals against the sum of its cost.sessions
 # (PATCH-006, signal spec-cost-totals-not-checked-against-sessions): prints
-# why they disagree, or nothing when tokens match exactly and USD to the cent.
+# why they disagree, or nothing when tokens match exactly, USD to the cent and
+# session_count equals the number of session entries (PATCH-007, PATCH-006/V-6).
 # A missing or null total reads as 0, the convention write_cost_totals keeps.
 cost_totals_mismatch() {
-    local file="$1" st su tt tu
+    local file="$1" st su sn tt tu tn
     st=$(sum_cost_tokens_for_spec "$file")
     su=$(sum_cost_usd_for_spec "$file")
-    read -r tt tu < <(awk '
+    sn=$(count_cost_sessions "$file")
+    read -r tt tu tn < <(awk '
         /^---$/ { fm = !fm; next }
         !fm { next }
         /^cost:/ { in_cost = 1; next }
@@ -1495,17 +1497,19 @@ cost_totals_mismatch() {
         in_cost && in_tot && /^  [a-zA-Z_]/ { in_tot = 0 }
         in_tot && /^    tokens_total:/  { tok = $2 }
         in_tot && /^    estimated_usd:/ { usd = $2 }
+        in_tot && /^    session_count:/ { cnt = $2 }
         END {
             if (tok !~ /^[0-9]+$/) tok = 0
             if (usd !~ /^[0-9]+(\.[0-9]+)?$/) usd = 0
-            print tok, usd
+            if (cnt !~ /^[0-9]+$/) cnt = 0
+            print tok, usd, cnt
         }
     ' "$file")
-    awk -v st="$st" -v su="$su" -v tt="$tt" -v tu="$tu" 'BEGIN {
+    awk -v st="$st" -v su="$su" -v sn="$sn" -v tt="$tt" -v tu="$tu" -v tn="$tn" 'BEGIN {
         # Cents as integers, so 38.04 and 38.040 agree and 38.03 does not.
         sc = sprintf("%.0f", su * 100); tc = sprintf("%.0f", tu * 100)
-        if (st != tt || sc != tc)
-            printf "totals read %s tokens and %s USD, the sessions sum to %s and %s\n", tt, tu, st, su
+        if (st != tt || sc != tc || sn + 0 != tn + 0)
+            printf "totals read %s tokens, %s USD and %s sessions, the sessions sum to %s, %s and number %s\n", tt, tu, tn, st, su, sn
     }'
 }
 
