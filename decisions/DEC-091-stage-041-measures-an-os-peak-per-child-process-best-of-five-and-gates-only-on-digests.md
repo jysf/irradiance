@@ -223,6 +223,15 @@ their order, the digest gate and the report's fields are as before; the link fol
 removed after the run as before. `tests/perf_bench.rs`
 `patch006_each_round_starts_from_a_differently_padded_folder` pins the spread.
 
+The 17-character bound is about one window, and windows recur: PATCH-006's verify swept one
+binary over absolute start paths of 57 to 177 characters, one at a time, and M11 `mix_plane`
+ran slow at 72 to 81 (1.60x), 152 to 161 (1.40x) and from 174 (1.88x), up to 22 % of any
+64-character span; LEICA-Q2 `develop` had no window. What keeps a row's median out of them
+is the spread and item 8 together: a child in a window reads above 1.2x the fastest and is
+left out. Replayed over that sweep from every base, the padded median stayed within 1.1 % of
+the fast reading at 3, 5 and 7 rounds, where one unpadded length in five read 1.4x to 1.9x.
+A window milder than item 8's 1.2x, or a span mostly inside windows, is not covered.
+
 ## References
 
 - Related specs: SPEC-107 (the harness), SPEC-069 (`examples/unpack-timing.rs`), SPEC-100
