@@ -216,6 +216,13 @@ lint-red-proof:
 cost-audit-red-proof:
     ./scripts/cost-audit-red-proof.sh
 
+# PATCH-006's red-proof for `just handback-sync`: in a temp copy, a patch
+# (archived and active) and a spec archived under specs/done/ each get their
+# verify handback synced, and a second run changes nothing. Red before
+# PATCH-006 ("Unknown argument: PATCH-005", "Spec not found: SPEC-122").
+handback-sync-red-proof:
+    ./scripts/handback-sync-red-proof.sh
+
 # SPEC-016's red-proof for the front-matter PARSE gate in `just validate`.
 # `just validate` reported "valid required front-matter" by GREPPING for keys —
 # it never parsed — so front matter no YAML parser could read was reported valid
@@ -384,6 +391,16 @@ fuzz-develop seconds="60":
     mkdir -p fuzz/corpus/develop
     PATH="$HOME/.cargo/bin:$PATH" ~/.cargo/bin/cargo +nightly fuzz run develop \
         fuzz/corpus/develop fuzz/seeds/develop -- -max_total_time={{seconds}}
+
+# Run the DEMOSAIC fuzz target (SPEC-032; recipe PATCH-006): parse, unpack,
+# demosaic, the colour develop whole and by row band, the mono mixer and the
+# developed mix. Same `+toolchain` trap and two-corpus-dirs reasoning as `just
+# fuzz`/`just fuzz-plane` above; the `mkdir -p` matters because
+# `fuzz/corpus/demosaic` is gitignored and absent on a fresh checkout.
+fuzz-demosaic seconds="60":
+    mkdir -p fuzz/corpus/demosaic
+    PATH="$HOME/.cargo/bin:$PATH" ~/.cargo/bin/cargo +nightly fuzz run demosaic \
+        fuzz/corpus/demosaic fuzz/seeds/demosaic -- -max_total_time={{seconds}}
 
 # Run the WARP_OPCODE fuzz target (SPEC-018, AGENTS.md §12 bar 2) — the
 # OpcodeList byte-stream parser's own new input surface (real OpcodeList3

@@ -36,8 +36,13 @@ jobs:
       # has never passed is a deleted job; the sibling case is a gate that has
       # never FAILED, which cannot be told from one that never ran. So the
       # red-proof runs in CI beside the gate it proves.
-      - name: cost-audit goes red on an unfilled stage orchestration_cost
+      - name: cost-audit goes red on an unfilled stage orchestration_cost or wrong totals
         run: ./scripts/cost-audit-red-proof.sh
+
+      # PATCH-006. handback-sync takes a patch, and a spec or patch already
+      # archived under done/; its red-proof syncs each in a temp copy.
+      - name: handback-sync syncs a patch and an archived spec
+        run: ./scripts/handback-sync-red-proof.sh
 
       # Opt-in by existence: passes quietly until you run `just decisions-index`
       # once and commit the result. After that it fails if the index falls
@@ -367,6 +372,30 @@ jobs:
       - run: cargo install cargo-fuzz --locked
       - run: mkdir -p fuzz/corpus/ljpeg
       - run: cargo +nightly fuzz run ljpeg fuzz/corpus/ljpeg fuzz/seeds/ljpeg -- -max_total_time=60
+
+  # PATCH-006 (signal fuzz-targets-without-a-ci-smoke-job). The `develop` and
+  # `demosaic` targets ran only by hand, while SPEC-091 to SPEC-093 and
+  # SPEC-121/SPEC-122 added the colour develop, the mono mixer, the developed
+  # mix and the threaded develops to them. Each gets the same 60s smoke run.
+  fuzz-develop:
+    name: rust / fuzz smoke — develop (60s)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+      - run: cargo install cargo-fuzz --locked
+      - run: mkdir -p fuzz/corpus/develop
+      - run: cargo +nightly fuzz run develop fuzz/corpus/develop fuzz/seeds/develop -- -max_total_time=60
+
+  fuzz-demosaic:
+    name: rust / fuzz smoke — demosaic (60s)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+      - run: cargo install cargo-fuzz --locked
+      - run: mkdir -p fuzz/corpus/demosaic
+      - run: cargo +nightly fuzz run demosaic fuzz/corpus/demosaic fuzz/seeds/demosaic -- -max_total_time=60
 
   # SPEC-094 (SPEC-061 verify F3). The public DNG writer's `dng_write` target
   # ran only locally (`just fuzz-dng-write`); it gets the same 60s smoke run

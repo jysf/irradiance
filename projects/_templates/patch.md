@@ -88,6 +88,8 @@ for a patch.
 
 - Add a CHANGELOG entry under `[Unreleased] → Fixed`.
 - Append cost sessions (patch + verify metered; ship null-with-note), then
-  compute `cost.totals`.
+  compute `cost.totals`. `just handback-sync PATCH-NNN` transcribes the verify
+  handoff's handback into `cost.sessions` and recomputes the totals;
+  `just cost-audit` fails if the totals are not the sum of the sessions.
 - `just advance-cycle PATCH-NNN ship`, then `just archive-patch PATCH-NNN`.
 - **No stage bookkeeping** — a patch attaches to the project, not a stage.
