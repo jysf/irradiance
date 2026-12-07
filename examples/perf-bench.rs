@@ -25,6 +25,19 @@
 //! child of a row, of both binaries, must give the same digest, or the run
 //! exits 1. The table gains a rounds section and the file the rounds fields;
 //! without either flag the sweep, its children and its file are as before.
+//! An `--against` file that is not executable is a usage error (exit 2)
+//! before any child. In the rounds table a binary with no children on a row
+//! (an entry the `against` binary does not know, say) reads `no children` in
+//! its median column, the ratio and the disjoint column read `n/a`, and the
+//! other binary's figures print as usual (`SPEC-122`).
+//!
+//! Filters (`SPEC-122`): `--body S` and `--entry S` are substrings of the
+//! body's manifest path and of the entry's name, and they may repeat. They
+//! form pairs: each flag fills the last pair's empty half, else starts a new
+//! pair, so `--body A --entry x --body B --entry y` is two pairs and
+//! `--body A --entry x --entry y` is `(A, x)` and `(any, y)`. A row is swept
+//! when any pair matches it (a missing half matches everything), once, in
+//! table order; no pair sweeps every row.
 //!
 //! The logic is in `tests/support/perf_bench.rs`, tested by
 //! `tests/perf_bench.rs`; this file is the wiring.
@@ -51,13 +64,13 @@ use irradiance::develop::{
 use irradiance::ifd::{Container, Rational, Sensor};
 use irradiance::plane::unpack_into;
 use perf_bench::{
-    baseline_mismatches, best_and_median, check_against, child_digest_mismatches, disjoint,
-    entries_for, first_run_mismatch, fnv1a_f32, fnv1a_u16, format_child_line, hex, merge_children,
-    parse_args, parse_child_line, parse_results, parse_time_output, partner_mismatches,
-    replacements, round_plan, row_stat, slow_children, spawn_links, versus_row, write_report,
-    BaselineChoice, Binary, ChildArgs, ChildFigures, ChildLine, ChildTag, Machine, Options, OsPeak,
-    Record, Report, Results, RoundsData, RowChildren, RowStat, Settings, Step, Versus,
-    CHILD_PREFIX, DEFAULT_BASELINE, USAGE,
+    baseline_mismatches, best_and_median, check_against, child_digest_mismatches, entries_for,
+    first_run_mismatch, fnv1a_f32, fnv1a_u16, format_child_line, hex, merge_children, parse_args,
+    parse_child_line, parse_results, parse_time_output, partner_mismatches, replacements,
+    round_plan, rounds_row, row_stat, selects, selects_body, slow_children, spawn_links,
+    versus_row, write_report, BaselineChoice, Binary, ChildArgs, ChildFigures, ChildLine, ChildTag,
+    Machine, Options, OsPeak, Record, Report, Results, RoundsData, RowChildren, Settings, Step,
+    Versus, CHILD_PREFIX, DEFAULT_BASELINE, USAGE,
 };
 
 /// The held bodies, by manifest path. Adding one is one line.
@@ -465,15 +478,6 @@ fn load_baseline(o: &Options) -> Result<Option<(PathBuf, Vec<Record>)>, String> 
     Ok(Some((path, results.records)))
 }
 
-fn ms(ns: u64) -> String {
-    format!("{:.1}", ns as f64 / 1e6)
-}
-
-fn indices(list: &[usize]) -> String {
-    let items: Vec<String> = list.iter().map(ToString::to_string).collect();
-    items.join(" ")
-}
-
 /// The rounds section: per row and binary the median of the non-slow
 /// children's bests, their range and the slow children; with `--against`
 /// the ratio `self / against` and whether the ranges are disjoint.
@@ -492,7 +496,6 @@ fn print_rounds(
             .collect();
         row_stat(&bests).map(|s| (s, bests.len()))
     };
-    let range = |s: &RowStat| format!("{}-{}", ms(s.min_ns), ms(s.max_ns));
     println!();
     println!(
         "rounds: {}, the median of each binary's non-slow children's bests",
@@ -510,30 +513,18 @@ fn print_rounds(
     }
     for (row, &(b, rec)) in rows.iter().enumerate() {
         let (body, entry) = (swept[b], &records[rec].entry);
-        match (
-            o.against.is_some(),
-            stat(row, Binary::This),
-            stat(row, Binary::Against),
-        ) {
-            (true, Some((s, _)), Some((a, _))) => println!(
-                "| {body} | {entry} | {} | {} | {:.3} | {} | {} | {} | {} | {} |",
-                ms(s.median_ns),
-                ms(a.median_ns),
-                s.median_ns as f64 / a.median_ns as f64,
-                range(&s),
-                range(&a),
-                disjoint((s.min_ns, s.max_ns), (a.min_ns, a.max_ns)),
-                indices(&s.slow),
-                indices(&a.slow)
-            ),
-            (false, Some((s, n)), _) => println!(
-                "| {body} | {entry} | {} | {} | {n} | {} |",
-                ms(s.median_ns),
-                range(&s),
-                indices(&s.slow)
-            ),
-            _ => println!("| {body} | {entry} | no children | | | | | | | |"),
-        }
+        let this = stat(row, Binary::This);
+        let that = stat(row, Binary::Against);
+        println!(
+            "{}",
+            rounds_row(
+                body,
+                entry,
+                o.against.is_some(),
+                this.as_ref().map(|(s, n)| (s, *n)),
+                that.as_ref().map(|(s, _)| s)
+            )
+        );
     }
 }
 
@@ -593,7 +584,7 @@ fn parent(o: &Options) -> ExitCode {
     let bodies: Vec<&str> = BODIES
         .iter()
         .copied()
-        .filter(|b| o.body.as_deref().is_none_or(|s| b.contains(s)))
+        .filter(|b| selects_body(&o.filters, b))
         .collect();
     let mut present = Vec::new();
     for body in bodies {
@@ -657,7 +648,7 @@ fn parent(o: &Options) -> ExitCode {
         swept.push(body);
         let mut n = 0;
         for (entry, applicable) in entries_for(cfa) {
-            if o.entry.as_deref().is_some_and(|s| !entry.contains(s)) {
+            if !selects(&o.filters, body, entry) {
                 continue;
             }
             if applicable {

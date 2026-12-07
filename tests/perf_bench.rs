@@ -300,7 +300,7 @@ fn usage_rejects_zero_and_junk() {
         std::path::PathBuf::from("target/perf-bench/latest.toml")
     );
     assert_eq!(o.baseline, BaselineChoice::Default);
-    assert_eq!((o.body, o.entry), (None, None));
+    assert!(o.filters.is_empty(), "no filter sweeps every row");
     assert_eq!(parse_args(&args(&["--help"])), Ok(Command::Help));
     assert!(matches!(
         parse_args(&args(&["--no-baseline"])),
@@ -400,8 +400,7 @@ fn each_flag_value_reaches_its_own_field() {
         o.baseline,
         BaselineChoice::Path(std::path::PathBuf::from("/tmp/base.toml"))
     );
-    assert_eq!(o.body.as_deref(), Some("Q3"));
-    assert_eq!(o.entry.as_deref(), Some("mix"));
+    assert_eq!(o.filters, vec![filter(Some("Q3"), Some("mix"))]);
 }
 
 #[test]
@@ -993,9 +992,12 @@ fn rounds_and_against_arguments() {
     assert!(o.rounds_mode());
     assert!(USAGE.contains("--rounds N") && USAGE.contains("--against PATH"));
 
-    // The example's check, before any child runs: an existing file only.
+    // The example's check, before any child runs: an existing executable
+    // file only (`SPEC-122` takes the executable half; see
+    // `spec122_an_against_that_is_not_executable_is_a_usage_error`).
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    assert_eq!(check_against(&root.join("Cargo.toml")), Ok(()));
+    let exe = std::env::current_exe().expect("the test binary's path");
+    assert_eq!(check_against(&exe), Ok(()));
     let missing = check_against(&root.join("no-such-perf-bench"));
     assert!(
         missing
@@ -1169,4 +1171,203 @@ fn both_binaries_start_from_paths_of_the_same_length() {
         );
         assert_eq!(this.parent(), that.parent(), "{dir}");
     }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SPEC-122: the harness's small edges (SPEC-113 FU-1 and FU-2, SPEC-114 F-3)
+// ─────────────────────────────────────────────────────────────────────────────
+
+fn filter(body: Option<&str>, entry: Option<&str>) -> RowFilter {
+    RowFilter {
+        body: body.map(str::to_owned),
+        entry: entry.map(str::to_owned),
+    }
+}
+
+/// FU-1: a file that exists but cannot be executed fails the pre-check, so
+/// the run stops with a usage error (exit 2) before any child, instead of
+/// spending this binary's children and then failing every `against` one.
+#[cfg(unix)]
+#[test]
+fn spec122_an_against_that_is_not_executable_is_a_usage_error() {
+    use std::os::unix::fs::PermissionsExt;
+    let path = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("spec122-against-{}", std::process::id()));
+    std::fs::write(&path, b"#!/bin/sh\nexit 0\n").expect("write the probe file");
+    for (mode, executable) in [
+        (0o644, false),
+        (0o600, false),
+        (0o755, true),
+        (0o700, true),
+        (0o711, true),
+        (0o744, true),
+    ] {
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode))
+            .expect("set the probe's mode");
+        let got = check_against(&path);
+        if executable {
+            assert_eq!(got, Ok(()), "mode {mode:o}");
+        } else {
+            assert!(
+                got.as_ref().is_err_and(
+                    |e| e.contains("not executable") && e.contains(&*path.to_string_lossy())
+                ),
+                "mode {mode:o}: {got:?}"
+            );
+        }
+    }
+    let _ = std::fs::remove_file(&path);
+    // The rule is any execute bit (owner, group or other); whether this user
+    // may run it is still the OS's answer at spawn. `Cargo.toml` has none.
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let manifest = check_against(&root.join("Cargo.toml"));
+    assert!(
+        manifest
+            .as_ref()
+            .is_err_and(|e| e.contains("not executable")),
+        "{manifest:?}"
+    );
+}
+
+/// FU-2: a row where only one binary has children names the binary that has
+/// none, and leaves the ratio and the disjoint test `n/a`; the other binary's
+/// figures are printed as usual.
+#[test]
+fn spec122_a_rounds_row_names_the_binary_without_children() {
+    let s = row_stat(&[412_300_000, 400_100_000, 420_000_000]).unwrap();
+    let a = row_stat(&[390_000_000, 410_000_000, 395_000_000]).unwrap();
+    // Both binaries: the SPEC-113 row, unchanged.
+    assert_eq!(
+        rounds_row("Q3", "colour_u16", true, Some((&s, 3)), Some(&a)),
+        "| Q3 | colour_u16 | 412.3 | 395.0 | 1.044 | 400.1-420.0 | 390.0-410.0 | false |  |  |"
+    );
+    // Only this binary: the `against` binary refused the row (an entry it
+    // does not know, say).
+    assert_eq!(
+        rounds_row("Q3", "develop_threaded", true, Some((&s, 3)), None),
+        "| Q3 | develop_threaded | 412.3 | no children | n/a | 400.1-420.0 |  | n/a |  |  |"
+    );
+    // Only the `against` binary.
+    assert_eq!(
+        rounds_row("Q3", "colour_u16", true, None, Some(&a)),
+        "| Q3 | colour_u16 | no children | 395.0 | n/a |  | 390.0-410.0 | n/a |  |  |"
+    );
+    // Neither.
+    assert_eq!(
+        rounds_row("Q3", "colour_u16", true, None, None),
+        "| Q3 | colour_u16 | no children | no children | n/a |  |  | n/a |  |  |"
+    );
+    // Without `--against`: the SPEC-113 rows, unchanged.
+    assert_eq!(
+        rounds_row("Q3", "colour_u16", false, Some((&s, 3)), None),
+        "| Q3 | colour_u16 | 412.3 | 400.1-420.0 | 3 |  |"
+    );
+    assert_eq!(
+        rounds_row("Q3", "colour_u16", false, None, None),
+        "| Q3 | colour_u16 | no children |  | 0 |  |"
+    );
+    // A slow child's index is printed in its binary's column.
+    let slow = row_stat(&[100_000_000, 101_000_000, 150_000_000]).unwrap();
+    assert_eq!(slow.slow, vec![2]);
+    let row = rounds_row("M11", "mix_plane", true, Some((&slow, 3)), None);
+    assert!(row.ends_with("| 2 |  |"), "{row}");
+    // Every row has the header's column count.
+    for row in [
+        rounds_row("Q3", "e", true, Some((&s, 3)), None),
+        rounds_row("Q3", "e", true, None, None),
+    ] {
+        assert_eq!(row.matches('|').count(), 11, "{row}");
+    }
+    for row in [
+        rounds_row("Q3", "e", false, Some((&s, 3)), None),
+        rounds_row("Q3", "e", false, None, None),
+    ] {
+        assert_eq!(row.matches('|').count(), 7, "{row}");
+    }
+}
+
+/// F-3: one run takes several `--body` / `--entry` pairs. Each flag fills the
+/// last pair's empty slot, else starts a new pair, so one pair reads as before
+/// in either order, and `--body A --entry x --body B --entry y` is two pairs.
+#[test]
+fn spec122_one_run_takes_several_body_entry_pairs() {
+    let run = |list: &[&str]| match parse_args(&args(list)) {
+        Ok(Command::Run(o)) => o,
+        other => panic!("{list:?}: {other:?}"),
+    };
+    assert_eq!(
+        run(&["--body", "Q3", "--entry", "colour_u16"]).filters,
+        vec![filter(Some("Q3"), Some("colour_u16"))]
+    );
+    assert_eq!(
+        run(&["--entry", "colour_u16", "--body", "Q3"]).filters,
+        vec![filter(Some("Q3"), Some("colour_u16"))],
+        "one pair in either order"
+    );
+    let o = run(&[
+        "--rounds",
+        "5",
+        "--body",
+        "Q3",
+        "--entry",
+        "colour_u16",
+        "--body",
+        "M11",
+        "--entry",
+        "mix_plane",
+        "--against",
+        "p",
+    ]);
+    assert_eq!(
+        o.filters,
+        vec![
+            filter(Some("Q3"), Some("colour_u16")),
+            filter(Some("M11"), Some("mix_plane")),
+        ]
+    );
+    assert_eq!((o.rounds, o.against.is_some()), (5, true));
+    assert_eq!(
+        run(&["--body", "Q3", "--body", "M11"]).filters,
+        vec![filter(Some("Q3"), None), filter(Some("M11"), None)]
+    );
+    assert_eq!(
+        run(&["--entry", "colour_u16", "--entry", "mix_plane"]).filters,
+        vec![
+            filter(None, Some("colour_u16")),
+            filter(None, Some("mix_plane"))
+        ]
+    );
+    assert_eq!(
+        run(&["--body", "Q3", "--entry", "a", "--entry", "b"]).filters,
+        vec![filter(Some("Q3"), Some("a")), filter(None, Some("b"))],
+        "a second entry starts a pair of its own, on every body"
+    );
+    assert!(parse_args(&args(&["--body", "Q3", "--entry"])).is_err());
+    assert!(USAGE.contains("--body S") && USAGE.contains("--entry S"));
+
+    // Which rows a list selects: a row is swept when any pair matches both
+    // halves (a substring each, an absent half matching everything).
+    let pairs = [
+        filter(Some("Q3"), Some("colour_u16")),
+        filter(Some("M11"), Some("mix_plane")),
+    ];
+    let q3 = "LEICA-Q3-PB/leica_q3_01.dng";
+    let m11 = "LEICA-M11-PB/leica_m11_01.dng";
+    let pixel = "GOOGLE-PIXEL-7-PRO/PXL_20221204_063131635.dng";
+    assert!(selects(&pairs, q3, "colour_u16"));
+    assert!(selects(&pairs, q3, "colour_u16_threaded"), "a substring");
+    assert!(selects(&pairs, m11, "mix_plane"));
+    assert!(!selects(&pairs, q3, "mix_plane"), "pairs, not a product");
+    assert!(!selects(&pairs, m11, "colour_u16"), "pairs, not a product");
+    assert!(!selects(&pairs, pixel, "colour_u16"));
+    assert!(selects_body(&pairs, q3) && selects_body(&pairs, m11));
+    assert!(!selects_body(&pairs, pixel));
+    // No pair: every row, as a run without `--body` / `--entry` always was.
+    assert!(selects(&[], pixel, "unpack") && selects_body(&[], pixel));
+    // A half left out matches everything.
+    let any_entry = [filter(Some("Q3"), None)];
+    assert!(selects(&any_entry, q3, "unpack") && !selects(&any_entry, m11, "unpack"));
+    let any_body = [filter(None, Some("unpack"))];
+    assert!(selects(&any_body, pixel, "unpack") && !selects(&any_body, pixel, "develop"));
+    assert!(selects_body(&any_body, pixel));
 }

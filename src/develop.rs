@@ -1929,6 +1929,15 @@ pub fn develop_with_into(
 ///   bookkeeping: the band queue, the per-band row segments of a transposed
 ///   unwarped mix and what `std::thread` allocates to spawn. It grows with
 ///   `threads` and the output's height, never with its area.
+/// - **Choosing `threads`.** Pass about the available core count
+///   (`std::thread::available_parallelism`), not more (`SPEC-122`, `SPEC-121`
+///   FU-1). Under the developed mix the scratch holds one band region per
+///   band and the call spawns one thread per band, both growing with
+///   `threads` up to the strip pass's rows: on a 60 MP Leica Q3 about 122 MB
+///   of scratch at one thread, 884 MB at 1,000 and 4.96 GB at `usize::MAX`.
+///   Threads beyond the cores add that memory and their spawn cost and no
+///   speed. The mono develop's scratch does not grow with `threads`. The
+///   count is not capped for you.
 ///
 /// # Errors
 ///
@@ -1953,6 +1962,10 @@ pub fn develop_with_into_threaded(
 /// - **Allocations.** None at `threads <= 1` (`DEC-060` §2). From `2`
 ///   threads no buffer of samples, only the band bookkeeping
 ///   [`develop_with_into_threaded`] lists (`DEC-102` rule 5).
+/// - **Choosing `threads`.** About the available core count, as
+///   [`develop_with_into_threaded`] says: under the developed mix the
+///   scratch [`scratch_len_threaded`] asks for, and the threads spawned, grow
+///   with `threads` up to the strip pass's rows.
 ///
 /// # Errors
 ///
@@ -1985,9 +1998,13 @@ pub fn develop_with_scratch_into_threaded(
 ///   rows))`, `rows` the strip pass's rows (the `ActiveArea`'s height with a
 ///   warp, the crop's without, under the options' framing).
 ///
-/// So at `threads` `0` and `1` it is [`scratch_len`]. Ask for it rather than
-/// computing it: like [`scratch_len`], a later version may need a different
-/// amount without the output changing.
+/// So at `threads` `0` and `1` it is [`scratch_len`]. Under the developed
+/// mix it grows by one band region per thread up to the strip pass's rows
+/// (a 60 MP Leica Q3: about 122 MB at one thread, 884 MB at 1,000, 4.96 GB at
+/// `usize::MAX`), so pass about the available core count (`SPEC-122`,
+/// `SPEC-121` FU-1). Ask for it rather than computing it: like
+/// [`scratch_len`], a later version may need a different amount without the
+/// output changing.
 ///
 /// # Errors
 ///

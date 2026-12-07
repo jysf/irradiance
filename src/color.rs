@@ -8203,6 +8203,199 @@ mod tests {
         assert_eq!(got.as_slice(), MAIN_CROPPED_PINS.as_slice(), "{got:#x?}");
     }
 
+    // ─────────────────────────────────────────────────────────────────────
+    // SPEC-122 (SPEC-114 F-1): one-pixel `ActiveArea`s on the warped colour
+    // path, so a change to `RadialMap::source`'s `m = 0` shortcut turns a
+    // colour test red, not only the `RadialMap` unit tests.
+    // ─────────────────────────────────────────────────────────────────────
+
+    /// The one-pixel ring fixtures on the 24 × 20 `ca_sensor`:
+    /// - `one-by-one`, `one-by-one-n1`: a 1 × 1 `ActiveArea` with `N = 3`
+    ///   differing sets and with `N = 1`. The map's `m` is 0, so the pixel is
+    ///   the optical centre and any `W` leaves it where it is;
+    /// - `one-wide`: a 1 × 20 `ActiveArea` (one camera column through the
+    ///   ring, `mx = 0` but `m > 0`) with `N = 3`.
+    fn one_pixel_fixtures() -> Vec<RingFixture> {
+        vec![
+            RingFixture {
+                name: "one-by-one",
+                width: 24,
+                height: 20,
+                active: active(9, 11, 10, 12),
+                list: ca_warp_list(&[CA_RED, CA_GREEN, CA_BLUE]),
+            },
+            RingFixture {
+                name: "one-by-one-n1",
+                width: 24,
+                height: 20,
+                active: active(9, 11, 10, 12),
+                list: ca_warp_list(&[CA_GREEN]),
+            },
+            RingFixture {
+                name: "one-wide",
+                width: 24,
+                height: 20,
+                active: active(0, 11, 20, 12),
+                list: ca_warp_list(&[CA_RED, CA_GREEN, CA_BLUE]),
+            },
+        ]
+    }
+
+    /// The developed mix of `sensor` (Rec. 709 luma) at `threads`.
+    fn one_pixel_mix(sensor: &Sensor, src: &[u16], threads: usize) -> Vec<u16> {
+        use crate::develop::{develop_with_into_threaded, output_dimensions_with, DevelopOptions};
+        let options = DevelopOptions {
+            mono_mix: Some([
+                Rational {
+                    num: 2126,
+                    den: 10000,
+                },
+                Rational {
+                    num: 7152,
+                    den: 10000,
+                },
+                Rational {
+                    num: 722,
+                    den: 10000,
+                },
+            ]),
+            ..DevelopOptions::default()
+        };
+        let (ow, oh) = output_dimensions_with(sensor, &options).unwrap();
+        let mut dst = vec![0x5A5Au16; usize::try_from(ow * oh).unwrap()];
+        develop_with_into_threaded(sensor, src, &mut dst, &options, threads).unwrap();
+        dst
+    }
+
+    /// SPEC-122 AC (F-1): on a 1 × 1 `ActiveArea` every `W` is the identity,
+    /// so each warped colour entry and the developed mix, single-thread and
+    /// threaded, give the bytes of the same sensor with `OpcodeList3` removed.
+    #[test]
+    fn a_one_pixel_active_area_warps_as_the_identity() {
+        for fixture in one_pixel_fixtures()
+            .into_iter()
+            .filter(|f| f.name.starts_with("one-by-one"))
+        {
+            let src = fixture.src();
+            for orientation in [1u32, 6] {
+                let warped = fixture.sensor(orientation);
+                let mut plain = warped.clone();
+                plain.opcode_list_3 = None;
+                plain.opcode_lists[2] = false;
+                assert_eq!(
+                    crate::develop::output_dimensions(&warped).unwrap(),
+                    (1, 1),
+                    "{}",
+                    fixture.name
+                );
+                let mut want_u16 = [0x5A5Au16; 3];
+                develop_color_into(&plain, &src, &mut want_u16).unwrap();
+                let mut want_f32 = [-1f32; 3];
+                develop_color_f32_into(&plain, &src, &mut want_f32).unwrap();
+                let want_mix = one_pixel_mix(&plain, &src, 1);
+                for threads in [1usize, 2, 8] {
+                    let case = format!(
+                        "{} orientation {orientation}, {threads} threads",
+                        fixture.name
+                    );
+                    let mut a = [0xA5A5u16; 3];
+                    let mut b = [-2f32; 3];
+                    if threads == 1 {
+                        develop_color_into(&warped, &src, &mut a).unwrap();
+                        develop_color_f32_into(&warped, &src, &mut b).unwrap();
+                    } else {
+                        develop_color_into_threaded(&warped, &src, &mut a, threads).unwrap();
+                        develop_color_f32_into_threaded(&warped, &src, &mut b, threads).unwrap();
+                    }
+                    assert_eq!(a, want_u16, "{case}: u16");
+                    assert_eq!(
+                        b.map(f32::to_bits),
+                        want_f32.map(f32::to_bits),
+                        "{case}: f32"
+                    );
+                    assert_eq!(
+                        one_pixel_mix(&warped, &src, threads),
+                        want_mix,
+                        "{case}: mix"
+                    );
+                }
+            }
+        }
+    }
+
+    /// The one-pixel fixtures' digests at orientations 1 to 8 (`ring_digest`,
+    /// single-thread), computed on `main` (add09b7) before this spec.
+    const MAIN_ONE_PIXEL_PINS: [(&str, [u64; 8]); 3] = [
+        (
+            "one-by-one",
+            [
+                0xc862a384b12d80b5,
+                0xc862a384b12d80b5,
+                0xc862a384b12d80b5,
+                0xc862a384b12d80b5,
+                0xc862a384b12d80b5,
+                0xc862a384b12d80b5,
+                0xc862a384b12d80b5,
+                0xc862a384b12d80b5,
+            ],
+        ),
+        (
+            "one-by-one-n1",
+            [
+                0xc862a384b12d80b5,
+                0xc862a384b12d80b5,
+                0xc862a384b12d80b5,
+                0xc862a384b12d80b5,
+                0xc862a384b12d80b5,
+                0xc862a384b12d80b5,
+                0xc862a384b12d80b5,
+                0xc862a384b12d80b5,
+            ],
+        ),
+        (
+            "one-wide",
+            [
+                0x92cae0aa4a671f38,
+                0x92cae0aa4a671f38,
+                0x44e8afff2078e888,
+                0x44e8afff2078e888,
+                0x92cae0aa4a671f38,
+                0x44e8afff2078e888,
+                0x44e8afff2078e888,
+                0x92cae0aa4a671f38,
+            ],
+        ),
+    ];
+
+    /// SPEC-122 AC (F-1): the one-pixel fixtures give `main`'s bytes at every
+    /// orientation, single-thread and threaded at T = 2, 3, 8 and 64.
+    #[test]
+    fn one_pixel_ring_fixtures_are_main_s_bytes() {
+        let fixtures = one_pixel_fixtures();
+        let got: Vec<(&str, [u64; 8])> = fixtures
+            .iter()
+            .map(|f| {
+                (
+                    f.name,
+                    core::array::from_fn(|o| ring_digest(f, o as u32 + 1, 1)),
+                )
+            })
+            .collect();
+        assert_eq!(got.as_slice(), MAIN_ONE_PIXEL_PINS.as_slice(), "{got:#x?}");
+        for (fixture, (_, pins)) in fixtures.iter().zip(MAIN_ONE_PIXEL_PINS) {
+            for (orientation, pin) in (1u32..=8).zip(pins) {
+                for threads in [2usize, 3, 8, 64] {
+                    assert_eq!(
+                        ring_digest(fixture, orientation, threads),
+                        pin,
+                        "{} orientation {orientation}, {threads} threads",
+                        fixture.name
+                    );
+                }
+            }
+        }
+    }
+
     /// `ca_warp_list(sets)` with `W`'s (the last set's) tangential terms set
     /// to `kt`.
     fn tangential_warp_list(sets: &[[f64; 4]], kt: [f64; 2]) -> Vec<u8> {
