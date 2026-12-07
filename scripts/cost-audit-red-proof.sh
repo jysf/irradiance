@@ -209,6 +209,15 @@ set_total "$SPEC_SHIPPED" estimated_usd "$(awk -v u="$usd" 'BEGIN { printf "%.3f
 ./scripts/cost-audit.sh >/dev/null 2>&1 \
     || fail "USD totals equal to the cent but written with three decimals were rejected"
 cp "$ROOT/$SPEC_SHIPPED" "$SPEC_SHIPPED"
+# PATCH-006 verify: a third decimal under half a cent off is still the same
+# number of cents (the comparison is in whole cents, not on the strings), and a
+# null total reads as 0, so it disagrees with sessions that sum to more.
+cp "$ROOT/$SPEC_SHIPPED" "$SPEC_SHIPPED"
+set_total "$SPEC_SHIPPED" estimated_usd "$(awk -v u="$usd" 'BEGIN { printf "%.3f", u + 0.004 }')"
+./scripts/cost-audit.sh >/dev/null 2>&1 \
+    || fail "USD totals within half a cent of the sum, written with three decimals, were rejected"
+cp "$ROOT/$SPEC_SHIPPED" "$SPEC_SHIPPED"
+totals_case "spec tokens null" "$SPEC_SHIPPED" tokens_total null
 
 # ── 4. NEGATIVE CONTROL: restore the subject, empty the GRANDFATHERED stage,
 #      and confirm the exemption still holds — otherwise STAGE-001 fails today.
