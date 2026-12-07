@@ -43,7 +43,7 @@ handback:
   pr: 467
   completed_at: 2026-12-06         # YYYY-MM-DD
   notes: "Verify in a side session started by the PROJ-006 orchestrator. A FLOOR measured before the final commit and the CI wait over transcript f74e216b-c063-4e58-b61a-68411fd2eeb4.jsonl (81 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 174 + cache-creation 165,682 (all 1-hour) + cache-read 14,127,966 + output 42,695, priced per component at 5 and 25 USD per million (cache reads 0.1x, 1-hour writes 2x). Verdict approved with no source change; F-1 start-path window as a harness follow-up, F-2 and F-3 nits."
-  synced_at: null                  # stamped by `just handback-sync` — do not edit
+  synced_at: 2026-12-07
 ---
 
 # HANDOFF-247: Verify harness edges, one-pixel colour pins, threaded doc and fuzz

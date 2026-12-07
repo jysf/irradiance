@@ -2007,7 +2007,7 @@ signals:
     status: codified
     disposition_at: stage-close
     first_flagged: 2026-11-20
-    last_touched: 2026-12-01
+    last_touched: 2026-12-07
     raised_by: claude
     notes: |
       ══ SPEC-098 SHIP, 2026-11-28: recurrence after codification, five mutants (SPEC-098/FU-1 to FU-4). ══
@@ -2079,6 +2079,16 @@ signals:
       fixture at size 1 and at the identity case, and every quantity that passes through an
       even (or other) rounding gets fixtures at each residue. Watch the wording at the
       STAGE-041 close.
+      ══ SPEC-122 SHIP, 2026-12-07: a fifth recurrence since codification, caught at the build. ══
+      The design's Distinguishing fixture paragraph claimed mode 711 "has execute for group
+      and other but not only owner", so an owner-only mask (M2, 0o100) would fail on it. It
+      would not: 711, like 755, 700 and 744, carries the owner bit, so every passing mode in
+      the designed test kept M2 green. The design ran M6 and M7 but not M2. The build ran M2,
+      saw it survive, and added modes 610 and 601 (HANDOFF-246), which turn the owner-only,
+      group-only and other-only masks red; the cold verify added four more mask classes, all
+      red. The paragraph was applied, but by reading, not by running the mutant. Falsifier at
+      design: run every cheap pre-registered mutant against its fixture before writing the
+      claim, or mark the claim unrun. Weigh with the SPEC-112 entry at the STAGE-041 close.
   - id: red-first-covers-only-the-integration-suite
     type: lesson
     summary: "A build applies test-before-implementation to the spec's integration suite (stubbed public surface, every test failing at run time) and writes the unit, allocation and determinism tests after the code, so their red rests on mutants alone."
@@ -2231,7 +2241,7 @@ signals:
     status: watch
     disposition_at: stage-close
     first_flagged: 2026-11-28
-    last_touched: 2026-12-05
+    last_touched: 2026-12-07
     raised_by: claude
     notes: |
       Recorded at the SPEC-098 ship. Not yet a calibration fix: the earlier PROJ-006 specs
@@ -2391,6 +2401,13 @@ signals:
       (a prototype, a 672-line sweep at three thread counts, rounds per body) and the verify
       (an independent sweep, 12 mutants, an adversarial file and a threaded fuzz copy) ran
       over. Under 2x; stays at N=2.
+      ══ SPEC-122 SHIP, 2026-12-07: a mild undershoot, an S spec, about 1.33 times ══
+      Estimate 40M as a four-cycle sum (design 14M, build 11M, verify 10M, ship 5M); actual,
+      re-summed from the transcripts: design 18.8M, build 12.9M, verify 17.1M, ship 4.4M
+      as a floor, 53.2M in all (38.04 USD). The verify ran over most (a 32-length start-path
+      sweep, 20 hand mutants, two fuzz mutants and its own 600 s fuzz run). No corpus
+      probing in the design this time, so this is the plain S-spec shape. Under 2x; stays at
+      N=2.
   - id: single-perf-sweep-cannot-judge-a-thin-time-ceiling
     type: process-debt
     summary: "A pre-registered time ceiling with a margin under about 2 % cannot be judged from one just perf-bench sweep on this laptop: about one child process in five runs 25 to 35 % slow for its whole life and does not reproduce, and runs outside that mode still spread by a few percent. A single sweep under the ceiling can be luck; acceptance should rest on repeated runs of the target rows, or the harness should flag a slow-mode child."
@@ -2451,15 +2468,15 @@ signals:
   - id: worktree-path-length-biases-a-cross-binary-timing
     type: risk
     summary: "Two byte-identical perf-bench binaries started from paths of different length can time some rows about 5 % apart, every repeat, because the start path sits on the child's initial stack and shifts its alignment; any main-versus-branch timing run from worktrees whose paths differ in length can carry that bias, and alternating the order cannot cancel it."
-    evidence: "N=1, SPEC-113 verify (HANDOFF-229 V-1, 2026-12-01). A self-versus-copy run (cp of the same binary) read Pixel colour_f32 at 0.954x, disjoint, in both spawn positions; copies at path lengths 198 and 202 read 0.942x to 0.953x on every repeat, lengths 206 to 262 read 0.993x to 1.006x, and a symlink of the original's length (143) to the copy that read 0.946x read 0.998x to 1.001x. Before the fix a 20-row colour run of branch against main put Pixel colour_f32 at 0.981x and every other row at 0.996x to 1.005x, so the size depends on the row. Fixed in the harness before merge: with --against both binaries start from links of equal length in one directory (DEC-091 item 7)."
+    evidence: "N=2. SPEC-122 build and verify (HANDOFF-246, HANDOFF-247 F-1, 2026-12-06): a 1.39x to 1.59x slow window on M11 mix_plane at particular absolute start-path lengths, which DEC-091 item 7's equal-length links do not remove; see notes. N=1, SPEC-113 verify (HANDOFF-229 V-1, 2026-12-01). A self-versus-copy run (cp of the same binary) read Pixel colour_f32 at 0.954x, disjoint, in both spawn positions; copies at path lengths 198 and 202 read 0.942x to 0.953x on every repeat, lengths 206 to 262 read 0.993x to 1.006x, and a symlink of the original's length (143) to the copy that read 0.946x read 0.998x to 1.001x. Before the fix a 20-row colour run of branch against main put Pixel colour_f32 at 0.981x and every other row at 0.996x to 1.005x, so the size depends on the row. Fixed in the harness before merge: with --against both binaries start from links of equal length in one directory (DEC-091 item 7)."
     bar: null
     status: watch
     disposition_at: stage-close
     first_flagged: 2026-12-01
-    last_touched: 2026-12-01
+    last_touched: 2026-12-07
     raised_by: claude
     notes: |
-      Recorded at the SPEC-113 ship. The built-in rounds mode is safe; the hazard is in
+      Recorded at the SPEC-113 ship. The built-in rounds mode is safe (but see the SPEC-122 entry below: not against a start-path window); the hazard is in
       timing by hand. Every earlier STAGE-041 time judgement compared binaries from two
       worktrees (a scratch main worktree and the spec's own) whose paths need not have been
       the same length, so any of them could carry a bias of up to about 5 % on some rows.
@@ -2494,6 +2511,33 @@ signals:
       the likeliest cause. Not shown by a control, and under the 1.04x ceiling either way, so
       no count change; recorded so the close can check whether the harness's own links cover
       the path the build passed.
+      ══ SPEC-122 SHIP, 2026-12-07: N=2, and the equal-length links do not remove it (SPEC-122/F-1, medium). ══
+      The build (HANDOFF-246) read M11 mix_plane at 1.390x, disjoint, on three rounds runs
+      with no code change on that row: the same branch bytes read 1.000x when copied to a
+      path the length of main's scratch tree. The cold verify (HANDOFF-247) swept one binary
+      over 16 directory-name lengths per binary, M11 mix_plane, --runs 3: the branch binary
+      ran 1,034 to 1,041 ms except at absolute start paths of 99, 103 and 107 characters
+      (1,639 to 1,656 ms, 1.59x), main's binary except at 95 and 99. So the effect is a
+      narrow slow window (about 8 to 12 characters) in absolute path length, at a different
+      place for each binary, not a smooth bias. DEC-091 item 7's equal-length links remove
+      only the difference between the two children's paths; both children still share an
+      absolute length set by the parent's build directory and its PID digits
+      (perf-bench-rounds-<pid>), so the same branch binary read 1,425.7 ms in one rounds run
+      and 1,031.2 ms in the next. Two byte-different binaries can read about 1.6x, 0.63x or
+      1.0 on a sensitive row from where and as which PID the parent ran. Exposure of the
+      stage's shipped figures: low; every recorded mix_plane rounds ratio (SPEC-111 0.983 to
+      1.021, SPEC-112 0.977 and 1.002, SPEC-121 0.982 to 1.022) sits near 1.0, and the real
+      wins were seen by rounds, sweep and baseline together. Future single readings: medium.
+      Candidate fix, a later harness patch at the maintainer's call: pad the link directory
+      by a different amount each round (the same for both binaries, say 0 to 63 bytes), so a
+      median spans offsets instead of sitting on one; or at least print the link path's
+      length and flag a row whose per-round times split into two clusters. A fixed short
+      directory alone moves the offset and does not average over it. That patch can also
+      take SPEC-122/F-2 (the threaded rustdoc's "spawns one thread per band", which is one
+      fewer) and SPEC-122/F-3 (the fuzz target's scratch-threaded refusal arm not checking
+      dst), both nits. Until it lands, a rounds reading on a sensitive row should name this
+      limit, and a by-hand result outside the noise should be re-run from a second path
+      length before it is reported.
   - id: single-sweep-sanity-bound-trips-on-load
     type: process-debt
     summary: "The 1.10x sanity bound a STAGE-041 spec puts on the build's single full perf-bench sweep (no row over 1.10x its row in the last verify's file) can fail from machine load alone, on rows the change never runs; a row over it should be re-run in rounds against main's binary before it is reported, and both readings reported."
@@ -2647,7 +2691,7 @@ signals:
     status: watch
     disposition_at: stage-close
     first_flagged: 2026-12-04
-    last_touched: 2026-12-05
+    last_touched: 2026-12-07
     raised_by: claude
     notes: |
       Recorded at the STAGE-042 close. Cheap fix: cost-audit compares each shipped spec's
@@ -2657,6 +2701,9 @@ signals:
       ══ SPEC-121 SHIP, 2026-12-05: checked by hand, they add up. ══ The ship summed the four
       re-summed sessions and compared them with cost.totals (tokens exact, USD to the cent)
       before committing. No count change; the cheap fix is still unbuilt.
+      ══ SPEC-122 SHIP, 2026-12-07: checked by hand again, they add up. ══ The four
+      sessions, each re-summed from its whole transcript, were added and compared with
+      cost.totals (tokens exact, USD to the cent) before committing. Still unbuilt.
   - id: design-failing-tests-not-rustfmt-clean
     type: process-debt
     summary: "A design that writes the failing tests as a diff for the build to apply does not run rustfmt on them, so the build either fails just fmt-check or formats them in a commit of its own, mixing a whitespace diff into the red-first record."
@@ -2687,7 +2734,7 @@ signals:
     status: watch
     disposition_at: stage-close
     first_flagged: 2026-12-05
-    last_touched: 2026-12-05
+    last_touched: 2026-12-07
     raised_by: claude
     notes: |
       Recorded at the SPEC-121 ship. Related to fuzz-targets-without-a-ci-smoke-job (a target
@@ -2695,6 +2742,13 @@ signals:
       fix, for the design prompt: a spec that adds a public entry says in its gates whether
       the named fuzz run must call it, and lists the target change in its Outputs when it
       must. A second instance decides.
+      ══ SPEC-122 SHIP, 2026-12-07: the instance closed in code; no count change. ══ The
+      committed develop target now calls both threaded entries at 1 to 8 threads against the
+      single-thread develop (SPEC-121/FU-2, taken by SPEC-122). The build's 600 s run did
+      15,321,823 inputs and the verify's 14,615,597, no crash; three mutants (M7 at design
+      and build, M8 and M9 at the verify) crashed it on the new block's messages from the
+      seeds. SPEC-122's spec named the fuzz change in its Outputs and a mutant for it, which
+      is the cheap fix above applied by hand; the prompt line is still unwritten.
   - id: perf-rounds-ran-on-a-loaded-machine
     type: process-debt
     summary: "STAGE-041 specs pre-register their time ceilings on rounds 'on a quiet machine', but the laptop the cycles run on is rarely quiet while other sessions work, so the rounds run at loads of 4 to 24 and the precondition is recorded as unmet rather than met."

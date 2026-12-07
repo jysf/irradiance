@@ -6,19 +6,19 @@
 task:
   id: SPEC-122
   type: story                      # epic | story | task | bug | chore
-  cycle: design                    # frame | design | build | verify | ship
+  cycle: ship  # frame | design | build | verify | ship
   blocked: false
   priority: medium                 # critical | high | medium | low
   complexity: S                    # XS | S | M | L | XL | XXL — the EXPECTED size, set at design
                                    #   (XL/XXL almost certainly means it's a stage, not a spec)
-  complexity_actual: null          # stamped at ship: what it ACTUALLY took, same scale.
+  complexity_actual: S             # stamped at ship: what it ACTUALLY took, same scale.
                                    #   Expected-vs-actual drift is what `just calibration` reads.
-  verify_verdict: null             # approved | punch-list | rejected — the OUTCOME of the verify
+  verify_verdict: approved  # approved | punch-list | rejected — the OUTCOME of the verify
                                    #   cycle, stamped by `just advance-cycle` when the spec leaves
                                    #   verify (same three verdicts Prompt 4 already returns).
                                    #   Recorded in front-matter, not just prose, so "verify never
                                    #   rejects anything" stops being a hunch and becomes a number.
-  verify_rounds: []                # every verify outcome, oldest first, appended by
+  verify_rounds: [approved]  # every verify outcome, oldest first, appended by
                                    #   `just advance-cycle` each time the spec leaves verify.
                                    #   verify_verdict keeps only the LAST one, so a spec sent
                                    #   back and then approved read as "approved": irradiance's
@@ -68,11 +68,50 @@ cost:
   # below (`just calibration`), so you learn whether you systematically
   # under- or over-estimate. null = didn't predict.
   tokens_estimate: 40000000       # design 14M + build 11M + verify 10M + ship 5M (S: four small pieces, the prototype lint-clean at design, a 600 s fuzz run and a default perf sweep, no rounds to judge; SPEC-113 S took 34.7M)
-  sessions: []
+  sessions:
+    - cycle: design
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 18814786
+      estimated_usd: 13.56
+      duration_minutes: 25
+      recorded_at: 2026-12-06
+      notes: "Design in a side session started by the PROJ-006 orchestrator: a prototype of the five items in the design worktree on main add09b7, then reverted; the failing tests written against main (tests/perf_bench.rs not compiling, the two colour guards green on main and red under V6); a two-pair rounds run against SPEC-120's binary; a 301 s fuzz run of the prototype target and the M7 fuzz mutant; this spec, HANDOFF-246 and the build prompt. No repo source edited. The handback reported a floor of 18,237,817 / 13.21 USD. MEASURED AT THE SHIP over the whole transcript b37bb6d0-04f5-4c1e-9fce-e4bf5acef10f.jsonl (91 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents, no compaction): input 182 + cache-creation 244,444 (all 1-hour) + cache-read 18,495,552 + output 74,608 = 18,814,786, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Duration is the transcript first-to-last timestamp. Counted here, so the STAGE-041 orchestration cost must not count this transcript again."
+    - cycle: build
+      handoff: HANDOFF-246
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 12866214
+      estimated_usd: 9.06
+      duration_minutes: 44
+      recorded_at: 2026-12-06
+      notes: "FLOOR measured live before the CI wait over transcript 92d2e413-14df-4ac8-816e-b6e82ff9776e.jsonl (62 unique message.ids): input 124 + cache-creation 154,796 (all 1-hour) + cache-read 9,727,820 + output 35,938 = 9,918,678, so 7.31 USD. RE-SUMMED AT THE SHIP over the whole transcript (76 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents, no compaction): input 154 + cache-creation 168,359 (all 1-hour) + cache-read 12,655,669 + output 42,032 = 12,866,214, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x, so 9.06 USD; duration is the transcript first-to-last timestamp, the CI wait included."
+    - cycle: verify
+      handoff: HANDOFF-247
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 17085547
+      estimated_usd: 11.41
+      duration_minutes: 47
+      recorded_at: 2026-12-06
+      notes: "Verify in a side session started by the PROJ-006 orchestrator, approved at d95af86 with no source change; F-1 to F-3 follow-ups. A FLOOR measured before the final commit and the CI wait over transcript f74e216b-c063-4e58-b61a-68411fd2eeb4.jsonl (81 unique message.ids): 14,336,517, so 9.79 USD. RE-SUMMED AT THE SHIP over the whole transcript (93 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents, no compaction): input 200 + cache-creation 174,608 (all 1-hour) + cache-read 16,861,271 + output 49,468 = 17,085,547, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x, so 11.41 USD; duration is the transcript first-to-last timestamp, the commit, the PR and the CI wait included."
+    - cycle: ship
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 4385588
+      estimated_usd: 4.01
+      duration_minutes: 37
+      recorded_at: 2026-12-07
+      notes: "Ship in a side session started by the PROJ-006 orchestrator: the design, build and verify transcripts re-summed, the follow-ups table, the reflection, the timeline, archive, the STAGE-041 backlog, count and ordering note, the brief, and signals. No DEC. A FLOOR, measured from transcript 9bf9c6df-bf8c-47ae-bf66-7df2a1c05011.jsonl (28 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents) before the commit, the PR and the CI watch: input 56 + cache-creation 140,384 (all 1-hour) + cache-read 4,225,620 + output 19,528 = 4,385,588, so 4.01 USD, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Duration is the transcript first-to-last timestamp at measurement."
   totals:
-    tokens_total: 0
-    estimated_usd: 0
-    session_count: 0
+    tokens_total: 53152135
+    estimated_usd: 38.04
+    session_count: 4
+shipped_at: 2026-12-07
 ---
 
 # SPEC-122: Harness edges, one-pixel colour pins, threaded doc and fuzz
@@ -377,25 +416,40 @@ pins the ring at one column.
 *Appended during **ship**. Three questions, short answers.*
 
 1. **What would I do differently next time?**
-   — <answer>
+   — Run every cheap pre-registered mutant at design, not only the ones that need a
+   scratch build: M2's fixture claim (mode 711 catches an owner-only mask) was wrong, and
+   one run would have shown it (the build added modes 610 and 601). Pick pair entries for
+   an "exactly these rows" AC that are not substrings of other entries (`colour_u16` also
+   sweeps `colour_u16_threaded`). And for any rounds figure, read the start path's length
+   as part of the setup: the build lost a probe to a 1.39x reading on an untouched row.
 
 2. **Does any template, constraint, or decision need updating?**
-   — <answer — if yes but not done this session, record it in
-   `/guidance/signals.yaml`: `type: lesson` (with its N-count) for a recurring
-   coding pattern, `type: process-debt` for tooling/process friction. A close
-   then forces the decision. See `docs/signals.md`.>
+   — No DEC and no template change now. `DEC-091` item 7's claim that equal-length links
+   remove the start-path bias is only half true (they remove the difference, not the
+   absolute length's window); that is recorded as evidence on the risk signal
+   `worktree-path-length-biases-a-cross-binary-timing` (now N=2) for the STAGE-041 close to
+   decide, with the padded-link fix as the candidate. Notes added to
+   `a-designed-mutant-must-be-able-to-fail-on-its-fixture` (a fifth recurrence since
+   codification, M2), `fuzz-ac-does-not-reach-the-new-entries` (the instance closed in
+   code) and `spec-cost-totals-not-checked-against-sessions` (checked here: the totals
+   equal the four sessions).
 
 3. **Is there a follow-up spec I should write now before I forget?**
-   — <answer>
+   — No spec now. F-1 (pad the rounds link directory per round) is a candidate for a later
+   harness patch, the maintainer's call at the STAGE-041 close, and F-2 and F-3 (two nits)
+   ride with it or with the next patch that touches `src/develop.rs` or the `develop` fuzz
+   target. STAGE-041's backlog is drained; the stage close is next.
 
 4. **Where was the worst defect caught?** — one word from a fixed vocabulary so
    the defect-escape distribution is greppable across specs:
    `design` | `build` | `verify` | `ship` | `escaped` (reached prod/runtime) |
    `none` (clean first try).
-   — <one word>
+   — build
    *(Runtime/operational defects — the escape-prone class — only exist once the
    artifact meets its real host. `escaped` here is a signal to strengthen the
-   §12 behavioral pre-flight for that surface.)*
+   §12 behavioral pre-flight for that surface.)* The designed test for the execute check
+   could not fail an owner-only mask (M2 survived); the build added modes 610 and 601. No
+   output or library defect was found in any cycle.
 
 5. **What can a user do now that they couldn't before?** — one sentence,
    before → after; quote the confirming number if one exists, name the outcome
@@ -404,4 +458,26 @@ pins the ring at one column.
    `impact` field is transcribed from, and both halves are already written above
    (## Context is the before, ## Goal is the after): confirm the prediction,
    don't reconstruct it from memory.
-   — <answer | none>
+   — Before, `perf-bench --against` a non-executable file failed every `against` child
+   after spending this binary's children (exit 1), a one-sided rounds row read
+   `no children` as if neither binary ran, and each `--body` / `--entry` row cost one
+   invocation (SPEC-114's build ran nine); now the bad path is refused up front (exit 2),
+   the row shows the binary that ran, and one run sweeps several pairs. The colour path's
+   1 x 1 warp is pinned (red under SPEC-114's V6, where every older colour pin stayed
+   green), the threaded develop's rustdoc tells onyx to pass about the core count (Q3 mix
+   scratch 122 MB at 1 thread, 4.96 GB at `usize::MAX`), and the committed `develop` fuzz
+   target checks the threaded entries (15,321,823 and 14,615,597 inputs in 600 s, no
+   crash). No output moved.
+
+## Follow-ups
+
+Raised in HANDOFF-246 (build) and HANDOFF-247 (verify), which used `F-N` ids; the build's
+start-path note is the same finding as the verify's F-1. Nothing in the shipped code is
+open: F-1 is a harness reading hazard, F-2 and F-3 are nits.
+
+| id | finding | disposition |
+|---|---|---|
+| `F-1` | Rounds timings have a narrow start-path-length window: M11 `mix_plane` reads about 1.59x inside an 8 to 12 character band of absolute start-path length, at a different place for each binary. `DEC-091` item 7's equal-length links do not remove it, since both children share the build directory and the PID-derived length (the same branch binary read 1,425.7 ms and 1,031.2 ms in two runs). No shipped STAGE-041 ratio falls in it (every `mix_plane` rounds ratio 0.977 to 1.022). Medium for future single readings. Suggested fix: pad the link directory by a varying amount each round | `signal: worktree-path-length-biases-a-cross-binary-timing` — evidence added (N=2, risk); the padded-link fix is a candidate for a later harness patch, the maintainer's call at the STAGE-041 close |
+| `F-2` | `develop_with_into_threaded`'s new rustdoc says the call "spawns one thread per band"; `run_bands` spawns one fewer and the calling thread takes a band ("runs one thread per band" is exact) | `signal: worktree-path-length-biases-a-cross-binary-timing` — rides with F-1's harness patch, or with the next patch that touches `src/develop.rs`; documentation only |
+| `F-3` | The `develop` fuzz target does not check that a refused `develop_with_scratch_into_threaded` call leaves `dst` untouched (the allocating form's refusal is checked; the spec asked only for the same result) | `signal: worktree-path-length-biases-a-cross-binary-timing` — rides with F-1's harness patch or the next fuzz change; test-only |
+| build note (M2) | The design's claim that mode 711 catches an owner-only execute mask was wrong (711 carries the owner bit); the pre-registered M2 survived the designed test | `fixed` — the build added modes 610 and 601 to `spec122_an_against_that_is_not_executable_is_a_usage_error` (`tests/perf_bench.rs`, PR 466); the class to `signal: a-designed-mutant-must-be-able-to-fail-on-its-fixture` |
