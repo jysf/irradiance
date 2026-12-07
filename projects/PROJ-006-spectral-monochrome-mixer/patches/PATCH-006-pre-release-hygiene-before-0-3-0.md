@@ -33,11 +33,20 @@ references:
 # Cost: patch + verify are the metered cycles — `just cost-audit` requires a
 # real tokens_total on both for a shipped patch. ship is main-loop (null-with-note).
 cost:
-  sessions: []
+  sessions:
+    - cycle: patch
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 27657931
+      estimated_usd: 18.40
+      duration_minutes: 36
+      recorded_at: 2026-12-07
+      notes: "Patch cycle in a side session started by the PROJ-006 orchestrator: six items with their red-proofs (handback-sync red-proof, cost-audit totals cases, the perf-bench padding test, CI fuzz commands on planted crashes, the F-3 fuzz mutant), mutants in scratch copies, the full suite with the corpus (1,224 passed, 0 failed, 1 ignored; 17/17), a local perf-bench rounds reading, PATCH-006, HANDOFF-248, signals, PR 471. A FLOOR measured over transcript afd176bb-e2a9-457f-bb8f-4c7333edc230.jsonl just before the cost commit (127 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 258 + cache-creation 261,600 (all 1-hour) + cache-read 27,310,782 + output 85,291, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The cost commit and the CI wait come after."
   totals:
-    tokens_total: 0
-    estimated_usd: 0
-    session_count: 0
+    tokens_total: 27657931
+    estimated_usd: 18.40
+    session_count: 1
 ---
 
 # PATCH-006: pre-release hygiene before 0.3.0
