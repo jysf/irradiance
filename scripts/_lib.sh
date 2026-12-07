@@ -1011,14 +1011,22 @@ build_dirty() {
 # arbitrary on ext4, so unsorted reports listed specs differently on Linux.
 find_all_specs() {
     local project_dir="$1"
+    [ -d "${project_dir}/specs" ] || return 0
     find "${project_dir}/specs" -type f -name "SPEC-*.md" 2>/dev/null | sort
 }
 
 # All PATCH-*.md under a project's patches/ (the patch lane — DEC-003).
 # Patches use the same task.* schema as specs, so the cost/cycle helpers below
 # work on them unchanged.
+# A project with no patches/ yet returns nothing and SUCCEEDS (PATCH-006): find
+# exits 1 on a missing path, and under a caller's `set -e` a loop of
+#   for d in ...; do find_all_patches "$d"; done
+# stopped at the first such project. cost-audit's patch loop never reached past
+# PROJ-002, so PATCH-005 (PROJ-006) was never audited. find_all_specs gets the
+# same guard; every project has specs/ today, so it changes nothing yet.
 find_all_patches() {
     local project_dir="$1"
+    [ -d "${project_dir}/patches" ] || return 0
     find "${project_dir}/patches" -type f -name "PATCH-*.md" 2>/dev/null | sort
 }
 
@@ -1468,6 +1476,37 @@ write_cost_totals() {
         in_tot && /^    session_count:/ { print "    session_count: " cnt; next }
         { print }
     ' "$file" > "${file}.tmp" && mv "${file}.tmp" "$file"
+}
+
+# A spec's or patch's cost.totals against the sum of its cost.sessions
+# (PATCH-006, signal spec-cost-totals-not-checked-against-sessions): prints
+# why they disagree, or nothing when tokens match exactly and USD to the cent.
+# A missing or null total reads as 0, the convention write_cost_totals keeps.
+cost_totals_mismatch() {
+    local file="$1" st su tt tu
+    st=$(sum_cost_tokens_for_spec "$file")
+    su=$(sum_cost_usd_for_spec "$file")
+    read -r tt tu < <(awk '
+        /^---$/ { fm = !fm; next }
+        !fm { next }
+        /^cost:/ { in_cost = 1; next }
+        in_cost && /^[a-zA-Z_]/ { in_cost = 0 }
+        in_cost && /^  totals:/ { in_tot = 1; next }
+        in_cost && in_tot && /^  [a-zA-Z_]/ { in_tot = 0 }
+        in_tot && /^    tokens_total:/  { tok = $2 }
+        in_tot && /^    estimated_usd:/ { usd = $2 }
+        END {
+            if (tok !~ /^[0-9]+$/) tok = 0
+            if (usd !~ /^[0-9]+(\.[0-9]+)?$/) usd = 0
+            print tok, usd
+        }
+    ' "$file")
+    awk -v st="$st" -v su="$su" -v tt="$tt" -v tu="$tu" 'BEGIN {
+        # Cents as integers, so 38.04 and 38.040 agree and 38.03 does not.
+        sc = sprintf("%.0f", su * 100); tc = sprintf("%.0f", tu * 100)
+        if (st != tt || sc != tc)
+            printf "totals read %s tokens and %s USD, the sessions sum to %s and %s\n", tt, tu, st, su
+    }'
 }
 
 # --- Cost-capture audit helpers (AGENTS.md §4; docs/cost-tracking.md) ----

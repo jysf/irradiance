@@ -1932,8 +1932,9 @@ pub fn develop_with_into(
 /// - **Choosing `threads`.** Pass about the available core count
 ///   (`std::thread::available_parallelism`), not more (`SPEC-122`, `SPEC-121`
 ///   FU-1). Under the developed mix the scratch holds one band region per
-///   band and the call spawns one thread per band, both growing with
-///   `threads` up to the strip pass's rows: on a 60 MP Leica Q3 about 122 MB
+///   band and the call spawns one thread for every band but one (the
+///   calling thread runs a band too), both growing with `threads` up to the
+///   strip pass's rows: on a 60 MP Leica Q3 about 122 MB
 ///   of scratch at one thread, 884 MB at 1,000 and 4.96 GB at `usize::MAX`.
 ///   Threads beyond the cores add that memory and their spawn cost and no
 ///   speed. The mono develop's scratch does not grow with `threads`. The

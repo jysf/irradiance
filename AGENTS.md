@@ -285,6 +285,8 @@ and `just doc-check-red-proof`; `SPEC-096` added `just wasm-check` and
 measurements, not gates); `SPEC-071` added `just fuzz-ljpeg` (the SOF-3
 decoder's fuzz target, `SPEC-038`, which until then had no recipe) and listed
 all seven of these in the block, which had fallen behind `app.just`;
+`PATCH-006` added `just fuzz-demosaic` (the demosaic target, `SPEC-032`, which had no
+recipe), `just handback-sync-red-proof`, and CI smoke jobs for `develop` and `demosaic`;
 `SPEC-072` moved `just test` onto the optimised `corpus` cargo profile
 (`test` plus opt-level 3, so assertions and overflow checks stay on; DEC-066),
 which runs the full corpus suite in about 2.5 minutes instead of about 37, and
@@ -560,9 +562,19 @@ PATH="$HOME/.cargo/bin:$PATH" ~/.cargo/bin/cargo +nightly fuzz run plane \
 #              Orientation's own fuzz target (SPEC-014): attacker-controlled
 #              crop origin, crop size, ActiveArea and orientation. Same
 #              +toolchain trap and seed/corpus split as `fuzz` above.
+#              CI runs it too, as `rust / fuzz smoke — develop (60s)` (PATCH-006).
 mkdir -p fuzz/corpus/develop
 PATH="$HOME/.cargo/bin:$PATH" ~/.cargo/bin/cargo +nightly fuzz run develop \
     fuzz/corpus/develop fuzz/seeds/develop -- -max_total_time=60
+
+# fuzz-demosaic — the Bayer demosaic's fuzz target (SPEC-032; recipe PATCH-006):
+#              parse, unpack, demosaic, then the colour develop whole and by
+#              row band, the mono mixer and the developed mix. Same +toolchain
+#              trap and seed/corpus split as `fuzz` above. CI runs it too, as
+#              `rust / fuzz smoke — demosaic (60s)` (PATCH-006).
+mkdir -p fuzz/corpus/demosaic
+PATH="$HOME/.cargo/bin:$PATH" ~/.cargo/bin/cargo +nightly fuzz run demosaic \
+    fuzz/corpus/demosaic fuzz/seeds/demosaic -- -max_total_time=60
 
 # fuzz-warp   — the OpcodeList byte-stream parser's own fuzz target
 #              (SPEC-018): real OpcodeList3 bytes are attacker-influenced
@@ -838,9 +850,11 @@ number.
 
 ```bash
 just handback-sync SPEC-042         # transcribe reported cost → cost.sessions
+just handback-sync PATCH-006        # a patch's verify handback, the same way
 ```
 
-`handback-sync` is idempotent (it stamps `synced_at`) and **exits 1 if any
+`handback-sync` takes a spec or a patch, archived under `done/` or not. It is
+idempotent (it stamps `synced_at`) and **exits 1 if any
 handoff hasn't handed back cleanly**, naming which one and why. The orchestrator
 **never estimates a delegated cycle's cost** — an invented number is worse than
 no number, because it looks real in every downstream rollup.

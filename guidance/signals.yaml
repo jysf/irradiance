@@ -2208,10 +2208,10 @@ signals:
     summary: "Two of the eight fuzz targets, develop and demosaic, have no 60 s fuzz smoke job in CI, and demosaic has no just recipe either, so they run only when someone fuzzes them by hand."
     evidence: "N=1, SPEC-094 (PR 339): its Context said every other fuzz target had a CI smoke job; the verify (HANDOFF-196) found develop and demosaic have none. Predates PROJ-005. N=2, SPEC-091 (HANDOFF-198): four new public entries joined the demosaic target, still with no CI job. N=3, SPEC-092 (HANDOFF-202, HANDOFF-203): the three mixer entries joined it, still with no CI job. N=4, SPEC-093 (HANDOFF-204, HANDOFF-205): the developed mix joined demosaic and develop, still with no CI job."
     bar: null
-    status: accepted
+    status: done
     disposition_at: project-close
     first_flagged: 2026-11-25
-    last_touched: 2026-11-27
+    last_touched: 2026-12-07
     raised_by: claude
     notes: |
       Recorded at the STAGE-017 close. Small: two CI jobs shaped like the dng_write one,
@@ -2234,6 +2234,12 @@ signals:
       directory is made by hand (the build hit it). The same hygiene patch should make the
       hand-run path create its corpus directory, for every target (a just recipe per target
       that runs mkdir -p, or the mkdir in AGENTS.md's commands).
+      ══ PATCH-006, 2026-12-07: DONE (pending its verify and ship). ══ CI jobs fuzz-develop
+      and fuzz-demosaic, shaped like the other six, and a just fuzz-demosaic recipe with its
+      AGENTS.md command block (mkdir -p first, like every other target's recipe and block).
+      Each job's command was run locally on a scratch copy with a panic planted in the
+      library entry its target calls, and failed; on the branch it ran 60 s clean. All eight
+      targets now have a CI smoke job.
   - id: ljpeg-private-doc-links-break-the-private-items-doc-build
     type: process-debt
     summary: "cargo doc --no-deps --document-private-items with warnings denied fails on 13 intra-doc links in the private ljpeg module, with or without features. just doc-check does not build private items, so nothing gates it."
@@ -2242,12 +2248,19 @@ signals:
     status: accepted
     disposition_at: project-close
     first_flagged: 2026-11-25
-    last_touched: 2026-11-25
+    last_touched: 2026-12-07
     raised_by: claude
     notes: |
       Recorded at the STAGE-017 close. Fix the 13 links (plain code or reachable paths);
       optionally add the private-items build to doc-check so they stay fixed.
       ══ PROJ-005 CLOSE, 2026-11-25: ACCEPTED, scheduled: the same hygiene patch as fuzz-targets-without-a-ci-smoke-job. Fix the 13 links; decide there whether doc-check builds private items. ══
+      ══ PATCH-006, 2026-12-07: not taken, it grew; stays accepted. ══ Measured on f6483cf:
+      cargo doc --no-deps --document-private-items --all-features with -D warnings fails on
+      26 unresolved links, not 13: 14 in the ljpeg module (counted 13 at SPEC-094) plus 12 newer ones in color.rs (3),
+      warp.rs (8) and demosaic.rs (1), most naming items that no longer exist
+      (ChromaticShift::resample, ChromaticShift::value, bilinear_sample, GreenPlane). Each
+      needs its target looked up, and keeping them fixed means doc-check building private
+      items, a gate change. Left for its own small patch or the release stage.
   - id: token-estimate-undershoots-corpus-probing-specs
     type: lesson
     summary: "Design's tokens_estimate for a STAGE-034 spec undershot its actual several-fold: the estimate was sized like the build alone, while the design itself and the verify each ran on 60 MP corpus files and long sweeps."
@@ -2565,6 +2578,21 @@ signals:
       for the spec template: name a rounds reading's start-path length, and re-run an outlier
       from a second path length until that patch lands. No shipped STAGE-041 judgement is
       re-opened (every mix_plane ratio sat at 0.977 to 1.022).
+      ══ PATCH-006, 2026-12-07: the padded-link fix landed in the harness; stays watch. ══
+      With --against, child i (round r is r - 1, replacement k is rounds + k - 1) starts
+      from a sub-folder padded by (17 i) mod 64 characters, both binaries of a round sharing
+      it (DEC-091 item 7 amended). From 3 rounds a window under 17 characters holds fewer
+      than half of a row's rounds, so the median is not set inside one, and a child inside
+      a window reads slow and is replaced from a padding no round used. Pinned by
+      tests/perf_bench.rs patch006_each_round_starts_from_a_differently_padded_folder, red
+      under five mutants. The risk stays for timings taken by hand and for rounds runs
+      without --against (one binary from its own path); the template line proposed at the
+      STAGE-041 close (name the start-path length, re-run an outlier from a second length)
+      still applies to those.
+      Measured at the patch (rounds 7 against a byte copy, M11 mix_plane, load 11 to 12.6):
+      ratio 0.998, ranges overlapping, but paddings 17, 38 and 8 were slow for both binaries,
+      so slow lengths can recur within 64 characters; the padding spreads the rounds and the
+      slow-child rule drops what lands in a window, but it bounds one window, not several.
   - id: single-sweep-sanity-bound-trips-on-load
     type: process-debt
     summary: "The 1.10x sanity bound a STAGE-041 spec puts on the build's single full perf-bench sweep (no row over 1.10x its row in the last verify's file) can fail from machine load alone, on rows the change never runs; a row over it should be re-run in rounds against main's binary before it is reported, and both readings reported."
@@ -2673,10 +2701,10 @@ signals:
     summary: "just handback-sync accepts only a SPEC-NNN id, so a patch's verify handback (cost and verdict) is transcribed into the patch's cost.sessions by hand and its synced_at stays null."
     evidence: "N=1, PATCH-005 ship (2026-12-03): just handback-sync PATCH-005 exits 1 with 'Unknown argument: PATCH-005'. HANDOFF-239's verify cost (3,044,088 tokens, 3.03 USD) was copied into PATCH-005's cost.sessions by the ship session. The patch template's Ship section says to append the verify session but names no tool for it."
     bar: null
-    status: accepted
+    status: done
     disposition_at: project-close
     first_flagged: 2026-12-03
-    last_touched: 2026-12-04
+    last_touched: 2026-12-07
     raised_by: claude
     notes: |
       Recorded at the PATCH-005 ship. Either handback-sync takes a PATCH-NNN (find_spec
@@ -2689,6 +2717,12 @@ signals:
       the-private-items-doc-build: either handback-sync takes a PATCH-NNN or the patch
       template names the hand copy. Only one patch shipped this stage, so no second instance
       yet. Disposition moves to project-close with the other accepted hygiene items.
+      ══ PATCH-006, 2026-12-07: DONE (pending its verify and ship). ══ handback-sync takes a
+      PATCH-NNN, and finds a spec or patch already under done/ (the STAGE-041 close's
+      "Spec not found" for SPEC-122), with the project directory read from the path. The
+      patch template's Ship section names the command. Red-proof:
+      scripts/handback-sync-red-proof.sh (an archived patch, an active patch, an archived
+      spec, a second run), red on main in all three sync scenarios, in CI's cost-data job.
   - id: reshaped-ljpeg-tile-support
     type: product
     summary: "A Compression-7 tile whose lossless-JPEG frame has the tile's sample count but a different width, length or component count is valid DNG (1.7.1, Compression 7) and Adobe's reader decodes it in flat TIFF order, but irradiance refuses it with LjpegReshapedTileUnsupported after SPEC-119; supporting it is a follow-up of expected size M to L."
@@ -2722,7 +2756,7 @@ signals:
     summary: "A shipped spec's cost.totals can disagree with the sum of its cost.sessions and nothing catches it: just cost-audit checks that the metered cycles carry a tokens_total, not that the totals add up."
     evidence: "N=3. SPEC-108 and SPEC-110, found at the STAGE-041 close (2026-12-07): each totals block left out the ship session; see notes. Instance 1, STAGE-042 close (2026-12-04). SPEC-117's totals read 60,043,121 tokens and 41.43 USD while its four sessions, re-summed at its ship, add to 67,981,784 and 47.75. The ship wrote the totals before it re-summed the design, build and verify transcripts. The STAGE-042 backlog line already carried 68.0M and 47.75, so the error showed only when the close summed the files; the close corrected the totals."
     bar: null
-    status: accepted
+    status: done
     disposition_at: project-close
     first_flagged: 2026-12-04
     last_touched: 2026-12-07
@@ -2745,6 +2779,14 @@ signals:
       The close corrected both. The cheap fix (cost-audit compares totals with the sum of the
       sessions, USD within a cent, and names the file) joins handback-sync-does-not-take-a-patch
       and fuzz-targets-without-a-ci-smoke-job in that patch.
+      ══ PATCH-006, 2026-12-07: DONE (pending its verify and ship). ══ cost-audit fails a
+      shipped spec or patch whose cost.totals are not the sum of its cost.sessions (tokens
+      exactly, USD compared in whole cents) and names the file and both figures; every
+      shipped file agrees today. Building it found a second gap: find_all_patches exited 1
+      for a project with no patches/ folder, and under set -e cost-audit's patch loop
+      stopped at PROJ-002, so PATCH-005 (PROJ-006) had never been audited at all. Both
+      find helpers now return success on a missing folder. Red-proof: three totals cases
+      added to scripts/cost-audit-red-proof.sh, plus a three-decimal negative case.
   - id: design-failing-tests-not-rustfmt-clean
     type: process-debt
     summary: "A design that writes the failing tests as a diff for the build to apply does not run rustfmt on them, so the build either fails just fmt-check or formats them in a commit of its own, mixing a whitespace diff into the red-first record."

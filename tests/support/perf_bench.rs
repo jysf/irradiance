@@ -1160,6 +1160,41 @@ pub fn spawn_links(dir: &std::path::Path) -> (PathBuf, PathBuf) {
     (dir.join(SPAWN_LINKS[0]), dir.join(SPAWN_LINKS[1]))
 }
 
+/// How far apart, in characters, the link folders of consecutive children are
+/// padded, and the span the padding cycles through (`PATCH-006`,
+/// `SPEC-122`/F-1). Equal-length links remove the difference between the two
+/// binaries' start paths, but both still share one absolute length, and a
+/// sensitive row has a narrow slow window in that length: SPEC-122's verify
+/// read M11 `mix_plane` at about 1.59x at 99 to 107 characters and at speed at
+/// 95 and 111, at a different place for each binary. Padding each round's
+/// folder by a different amount spreads a run's rounds over most of the span,
+/// so a window under [`LINK_PAD_STEP`] characters wide holds fewer than half
+/// of them from 3 rounds, and the median is not set inside it. 17 is coprime
+/// to 64, so 64 consecutive children get 64 different paddings.
+pub const LINK_PAD_STEP: usize = 17;
+pub const LINK_PAD_SPAN: usize = 64;
+
+/// The padding, in characters, of child `child`'s link folder.
+pub fn link_pad(child: u32) -> usize {
+    (child as usize).wrapping_mul(LINK_PAD_STEP) % LINK_PAD_SPAN
+}
+
+/// A child's index for its padding: round `r` (from 1) is `r - 1`, and
+/// replacement `k` (from 1) follows the `rounds` rounds, so it starts from
+/// a padding no round of the run used. Both binaries share each index.
+pub fn round_child(rounds: u32, round: u32, replacement: bool) -> u32 {
+    let base = if replacement { rounds } else { 0 };
+    base.saturating_add(round.saturating_sub(1))
+}
+
+/// [`spawn_links`] in `dir`'s sub-folder for child `child`: a name of
+/// [`link_pad`]`(child) + 1` characters, so the two link paths keep equal
+/// lengths and their length moves by the padding.
+pub fn padded_spawn_links(dir: &std::path::Path, child: u32) -> (PathBuf, PathBuf) {
+    let folder = format!("p{}", "_".repeat(link_pad(child)));
+    spawn_links(&dir.join(folder))
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Arguments
 // ─────────────────────────────────────────────────────────────────────────────

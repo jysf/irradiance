@@ -254,6 +254,13 @@ fuzz_target!(|data: &[u8]| {
                     developed_ts == developed_with,
                     "develop_with_scratch_into_threaded's output differs at {threads} threads"
                 );
+            } else {
+                // PATCH-006 (SPEC-122/F-3): the refusal arm checks dst, as the
+                // allocating threaded entry's does above.
+                assert!(
+                    developed_ts.iter().all(|&v| v == 0x5A5A),
+                    "develop_with_scratch_into_threaded wrote to dst before refusing at {threads} threads"
+                );
             }
         }
     }

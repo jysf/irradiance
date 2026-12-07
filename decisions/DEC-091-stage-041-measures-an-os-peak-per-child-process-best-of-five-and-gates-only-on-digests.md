@@ -21,7 +21,7 @@ repo:
 created_at: 2026-11-28
 supersedes: null
 superseded_by: null
-status: accepted                   # items 7 to 9 at the SPEC-113 ship, 2026-12-01 (proposed by its design; verify HANDOFF-229 approved them). Items 1 to 6: at the SPEC-107 ship, 2026-11-29 (verify HANDOFF-216 approved it); jysf accepts by merging the ship PR
+status: accepted                   # item 7 amended by PATCH-006 (padded link folders), 2026-12-07. Items 7 to 9 at the SPEC-113 ship, 2026-12-01 (proposed by its design; verify HANDOFF-229 approved them). Items 1 to 6: at the SPEC-107 ship, 2026-11-29 (verify HANDOFF-216 approved it); jysf accepts by merging the ship PR
 deciders: [claude, jysf]
 
 affected_scope:
@@ -200,6 +200,28 @@ verify PR 419 (approved, merged as `e6502ac`).
   (exit 1) after this binary's children have run, where exit 2 up front was meant; and a row
   where only this binary has children prints `no children` in the versus section. Neither
   changes a measured number.
+
+## Amended by PATCH-006 (2026-12-07): the rounds' link folder is padded per round
+
+Item 7's equal-length links remove the difference between the two binaries' start paths,
+but not their shared absolute length, and SPEC-122's verify (HANDOFF-247, F-1) found a
+narrow slow window in that length: one binary copied into folders whose names differed
+only in length ran M11 `mix_plane` at 1,034 to 1,041 ms except at absolute start paths of
+99, 103 and 107 characters (1,639 to 1,656 ms, 1.59x); main's binary except at 95 and 99.
+The window sits at a different place for each binary, and the parent's folder name holds
+its PID, so one rounds run could read the same bytes at 1,425.7 ms and the next at
+1,031.2 ms.
+
+With `--against`, each child now starts from a sub-folder of the run's link folder whose
+name is padded by `(17 · i) mod 64` characters, where `i` is the child's index (round `r`
+is `r − 1`, replacement `k` is `rounds + k − 1`); both binaries of a round share it. So a
+row's rounds start from different absolute lengths spread over 64 characters, a window
+under 17 characters wide holds fewer than half of them from 3 rounds, and a replacement
+never re-runs from a length a round of that run used. A child that does land in a window
+reads slow and is left out of the median by item 8. Nothing else changes: the children,
+their order, the digest gate and the report's fields are as before; the link folder is
+removed after the run as before. `tests/perf_bench.rs`
+`patch006_each_round_starts_from_a_differently_padded_folder` pins the spread.
 
 ## References
 

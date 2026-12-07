@@ -1376,3 +1376,89 @@ fn spec122_one_run_takes_several_body_entry_pairs() {
     assert!(selects(&any_body, pixel, "unpack") && !selects(&any_body, pixel, "develop"));
     assert!(selects_body(&any_body, pixel));
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// PATCH-006: the link folder is padded differently for each round (SPEC-122/F-1)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// The widest slow window SPEC-122's verify measured in a child's absolute
+/// start-path length: M11 `mix_plane` ran about 1.59x at 99 to 107 characters
+/// and at speed at 95 and 111, so the window is under 16 characters wide.
+const SLOW_WINDOW: usize = 16;
+
+/// Every child of a rounds run starts from a link folder padded by its own
+/// amount, the same for both binaries, so no single absolute path length
+/// decides a row: a slow window can catch fewer than half of a run's rounds,
+/// and the median of the non-slow children stays outside it.
+#[test]
+fn patch006_each_round_starts_from_a_differently_padded_folder() {
+    let base = std::path::Path::new(
+        "/Users/someone/irradiance/target/release/examples/perf-bench-rounds-123",
+    );
+    for rounds in 1..=9u32 {
+        let mut lengths = Vec::new();
+        let mut replaced = Vec::new();
+        for (round, replacement) in (1..=rounds)
+            .map(|r| (r, false))
+            .chain((1..=MAX_REPLACEMENTS as u32).map(|k| (k, true)))
+        {
+            // One index per round (and per replacement), not per binary, so
+            // both binaries of a round share the padding.
+            let child = round_child(rounds, round, replacement);
+            let (this, that) = padded_spawn_links(base, child);
+            assert_ne!(this, that);
+            assert_eq!(
+                this.as_os_str().len(),
+                that.as_os_str().len(),
+                "{}",
+                this.display()
+            );
+            assert_eq!(this.parent(), that.parent());
+            assert!(this.starts_with(base), "{}", this.display());
+            if replacement {
+                replaced.push(this.as_os_str().len());
+            } else {
+                lengths.push(this.as_os_str().len());
+            }
+        }
+        // A replacement starts from a padding no round of the run used, so a
+        // child replaced for being slow is not re-run from the same length.
+        for r in &replaced {
+            assert!(
+                !lengths.contains(r),
+                "rounds {rounds}: replacement at {r}, rounds at {lengths:?}"
+            );
+        }
+        // Each round's start path has its own length ...
+        let mut distinct = lengths.clone();
+        distinct.sort_unstable();
+        distinct.dedup();
+        assert_eq!(
+            distinct.len(),
+            lengths.len(),
+            "rounds {rounds}: {lengths:?}"
+        );
+        // ... and from 3 rounds no slow window holds half of them, so the
+        // median of the non-slow children is never set inside one.
+        if rounds >= 3 {
+            let (lo, hi) = (distinct[0], distinct[distinct.len() - 1]);
+            for start in lo.saturating_sub(SLOW_WINDOW)..=hi {
+                let caught = lengths
+                    .iter()
+                    .filter(|&&l| (start..start + SLOW_WINDOW).contains(&l))
+                    .count();
+                assert!(
+                    caught <= (rounds as usize - 1) / 2,
+                    "rounds {rounds}: {caught} of {lengths:?} in [{start}, {})",
+                    start + SLOW_WINDOW
+                );
+            }
+        }
+    }
+    // The padding spans most of 64 characters, more than any window measured.
+    let pads: Vec<usize> = (0..5).map(link_pad).collect();
+    assert!(
+        pads.iter().max().unwrap() - pads.iter().min().unwrap() >= 48,
+        "{pads:?}"
+    );
+}

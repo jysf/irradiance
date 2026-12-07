@@ -65,12 +65,13 @@ use irradiance::ifd::{Container, Rational, Sensor};
 use irradiance::plane::unpack_into;
 use perf_bench::{
     baseline_mismatches, best_and_median, check_against, child_digest_mismatches, entries_for,
-    first_run_mismatch, fnv1a_f32, fnv1a_u16, format_child_line, hex, merge_children, parse_args,
-    parse_child_line, parse_results, parse_time_output, partner_mismatches, replacements,
-    round_plan, rounds_row, row_stat, selects, selects_body, slow_children, spawn_links,
-    versus_row, write_report, BaselineChoice, Binary, ChildArgs, ChildFigures, ChildLine, ChildTag,
-    Machine, Options, OsPeak, Record, Report, Results, RoundsData, RowChildren, Settings, Step,
-    Versus, CHILD_PREFIX, DEFAULT_BASELINE, USAGE,
+    first_run_mismatch, fnv1a_f32, fnv1a_u16, format_child_line, hex, merge_children,
+    padded_spawn_links, parse_args, parse_child_line, parse_results, parse_time_output,
+    partner_mismatches, replacements, round_child, round_plan, rounds_row, row_stat, selects,
+    selects_body, slow_children, versus_row, write_report, BaselineChoice, Binary, ChildArgs,
+    ChildFigures, ChildLine, ChildTag, Machine, Options, OsPeak, Record, Report, Results,
+    RoundsData, RowChildren, Settings, Step, Versus, CHILD_PREFIX, DEFAULT_BASELINE, LINK_PAD_SPAN,
+    MAX_REPLACEMENTS, USAGE,
 };
 
 /// The held bodies, by manifest path. Adding one is one line.
@@ -529,33 +530,73 @@ fn print_rounds(
 }
 
 /// With `--against`, link both binaries into one directory under names of
-/// equal length and return the two paths to spawn: (this, against). A
-/// child's start path is on its initial stack, and its length alone biased a
-/// row by about 5 % between byte-identical copies (`spawn_links`).
+/// equal length and return that directory. A child's start path is on its
+/// initial stack, and its length alone biased a row by about 5 % between
+/// byte-identical copies (`spawn_links`). Each child index of the run (every
+/// round, then every replacement) gets its own sub-folder, padded by
+/// `link_pad`, so the rounds of a row start from different absolute lengths
+/// and a narrow slow window in that length cannot set the median (`PATCH-006`,
+/// `SPEC-122`/F-1). Both binaries of a round share its folder.
 #[cfg(unix)]
-fn link_both(exe: &Path, against: &Path) -> Result<(PathBuf, PathBuf), String> {
+fn link_both(exe: &Path, against: &Path, rounds: u32) -> Result<Spawn, String> {
     let dir = exe
         .parent()
         .ok_or("the executable has no parent directory")?
         // Per process, so two runs from one build never relink each other's.
         .join(format!("perf-bench-rounds-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let (this, that) = spawn_links(&dir);
-    for (link, target) in [(&this, exe), (&that, against)] {
-        let target =
-            std::fs::canonicalize(target).map_err(|e| format!("{}: {e}", target.display()))?;
-        // A link left by an earlier run may point elsewhere.
-        let _ = std::fs::remove_file(link);
-        std::os::unix::fs::symlink(&target, link)
-            .map_err(|e| format!("{}: {e}", link.display()))?;
+    let targets = [exe, against]
+        .map(|t| std::fs::canonicalize(t).map_err(|e| format!("{}: {e}", t.display())));
+    let [exe, against] = targets;
+    let (exe, against) = (exe?, against?);
+    let children = rounds.saturating_add(MAX_REPLACEMENTS as u32);
+    for child in 0..children {
+        let (this, that) = padded_spawn_links(&dir, child);
+        if let Some(folder) = this.parent() {
+            std::fs::create_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+        }
+        for (link, target) in [(&this, &exe), (&that, &against)] {
+            // A link left by an earlier run may point elsewhere.
+            let _ = std::fs::remove_file(link);
+            std::os::unix::fs::symlink(target, link)
+                .map_err(|e| format!("{}: {e}", link.display()))?;
+        }
     }
-    Ok((this, that))
+    eprintln!(
+        "perf-bench: the rounds start from links under {}, the folder padded by 0 to {} characters, a different amount each round",
+        dir.display(),
+        LINK_PAD_SPAN - 1
+    );
+    Ok(Spawn::Links(dir))
 }
 
 /// Without symlinks the binaries run from their own paths.
 #[cfg(not(unix))]
-fn link_both(exe: &Path, against: &Path) -> Result<(PathBuf, PathBuf), String> {
-    Ok((exe.to_path_buf(), against.to_path_buf()))
+fn link_both(exe: &Path, against: &Path, _rounds: u32) -> Result<Spawn, String> {
+    Ok(Spawn::Direct(exe.to_path_buf(), against.to_path_buf()))
+}
+
+/// Where `--against`'s children start from: the padded links under one
+/// folder, or (without symlinks) each binary's own path.
+enum Spawn {
+    #[cfg_attr(not(unix), allow(dead_code))]
+    Links(PathBuf),
+    #[cfg_attr(unix, allow(dead_code))]
+    Direct(PathBuf, PathBuf),
+}
+
+impl Spawn {
+    fn program(&self, rounds: u32, tag: ChildTag) -> PathBuf {
+        let (this, that) = match self {
+            Spawn::Links(dir) => {
+                padded_spawn_links(dir, round_child(rounds, tag.round, tag.replacement))
+            }
+            Spawn::Direct(this, that) => (this.clone(), that.clone()),
+        };
+        match tag.binary {
+            Binary::This => this,
+            Binary::Against => that,
+        }
+    }
 }
 
 fn parent(o: &Options) -> ExitCode {
@@ -606,9 +647,9 @@ fn parent(o: &Options) -> ExitCode {
     };
     // With `--against`, both binaries' children start from equal-length
     // paths; the load children and a sweep without `--against` use `exe`.
-    let spawn = match o.against.as_deref().map(|a| link_both(&exe, a)) {
+    let spawn = match o.against.as_deref().map(|a| link_both(&exe, a, o.rounds)) {
         None => None,
-        Some(Ok(paths)) => Some(paths),
+        Some(Ok(spawn)) => Some(spawn),
         Some(Err(e)) => {
             eprintln!("perf-bench: linking the rounds binaries: {e}");
             return ExitCode::FAILURE;
@@ -674,12 +715,11 @@ fn parent(o: &Options) -> ExitCode {
     let run_one = |row: usize, tag: ChildTag, failures: &mut Vec<String>| {
         let (b, rec) = rows[row];
         let (body, entry) = (swept[b], records[rec].entry.as_str());
-        let program = match (tag.binary, &spawn) {
-            (Binary::This, Some((this, _))) => this.as_path(),
-            (Binary::Against, Some((_, that))) => that.as_path(),
-            _ => exe.as_path(),
+        let program = match &spawn {
+            Some(spawn) => spawn.program(o.rounds, tag),
+            None => exe.clone(),
         };
-        let run = spawn_child(program, tool, body, entry, o);
+        let run = spawn_child(&program, tool, body, entry, o);
         match run.line {
             Ok(l) => {
                 let suffix = if rounds_mode {
@@ -764,12 +804,9 @@ fn parent(o: &Options) -> ExitCode {
     }
 
     // Every child has run: the links go (best effort; they are only links).
-    if let Some((this, that)) = &spawn {
-        let _ = std::fs::remove_file(this);
-        let _ = std::fs::remove_file(that);
-        if let Some(dir) = this.parent() {
-            let _ = std::fs::remove_dir(dir);
-        }
+    // `remove_dir_all` removes the links themselves, never what they point at.
+    if let Some(Spawn::Links(dir)) = &spawn {
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     // Per row: the digest gate across every child of both binaries

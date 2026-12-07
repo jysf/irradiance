@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # scripts/cost-audit.sh — the mechanical backstop for the Cost Tracking
 # Discipline (AGENTS.md §4). Fails if any SHIPPED spec is missing real
-# build/verify cost data (a positive `tokens_total` on those cycles).
+# build/verify cost data (a positive `tokens_total` on those cycles), or
+# whose cost.totals are not the sum of its cost.sessions (PATCH-006).
 #
 # Why this exists: documentation alone tells agents to record cost, and
 # documentation alone is skippable — cost tracking silently goes empty
@@ -63,6 +64,20 @@ done
 offenders=0
 warnings=()
 off_names=(); off_missing=()
+
+# PATCH-006 (signal spec-cost-totals-not-checked-against-sessions): a shipped
+# spec's or patch's cost.totals must be the sum of its cost.sessions, tokens
+# exactly and USD to the cent. SPEC-117, SPEC-108 and SPEC-110 shipped totals
+# that left a session out, and nothing caught it until a stage close summed
+# the files by hand. The reason is recorded as "totals" in the JSON output.
+check_totals() {
+    local f="$1" name="$2" why
+    why=$(cost_totals_mismatch "$f")
+    [ -n "$why" ] || return 0
+    off_names+=("$name"); off_missing+=("totals")
+    [ "$JSON_OUT" = 1 ] || printf "  %-58s cost.totals disagree: %s\n" "$name" "$why"
+    offenders=$((offenders + 1))
+}
 while IFS= read -r f; do
     [ -n "$f" ] || continue
     case "$f" in *-timeline.md) continue ;; esac
@@ -81,6 +96,7 @@ while IFS= read -r f; do
         [ "$JSON_OUT" = 1 ] || printf "  %-58s missing cost on: %s\n" "$name" "$missing"
         offenders=$((offenders + 1))
     fi
+    check_totals "$f" "$name"
     imp=$(spec_implausible_cost_cycles "$f")
     [ -n "$imp" ] && warnings+=("${name}: ${imp}")
 done < <(for project_dir in "${project_dirs[@]}"; do find_all_specs "$project_dir"; done)
@@ -104,6 +120,7 @@ while IFS= read -r f; do
         [ "$JSON_OUT" = 1 ] || printf "  %-58s missing cost on: %s\n" "$name" "$missing"
         offenders=$((offenders + 1))
     fi
+    check_totals "$f" "$name"
     imp=$(spec_implausible_cost_cycles "$f" patch verify)
     [ -n "$imp" ] && warnings+=("${name}: ${imp}")
 done < <(for project_dir in "${project_dirs[@]}"; do find_all_patches "$project_dir"; done)
@@ -182,6 +199,6 @@ fi
 
 if [ "$offenders" -gt 0 ]; then
     echo ""
-    die "cost-audit: ${offenders} shipped artifact(s) missing cost. Specs/patches need metered-cycle tokens_total; a shipped STAGE needs orchestration_cost.sessions filled at its close (AGENTS.md §4, the stage template's own instruction, docs/cost-tracking.md)."
+    die "cost-audit: ${offenders} shipped artifact(s) missing cost or with wrong totals. Specs/patches need metered-cycle tokens_total and cost.totals equal to the sum of cost.sessions (recompute with write_cost_totals); a shipped STAGE needs orchestration_cost.sessions filled at its close (AGENTS.md §4, the stage template's own instruction, docs/cost-tracking.md)."
 fi
-success "cost-audit: all shipped specs and patches have their metered-cycle cost recorded, and every shipped stage records its orchestration cost."
+success "cost-audit: all shipped specs and patches have their metered-cycle cost recorded and totals that are the sum of their sessions, and every shipped stage records its orchestration cost."
