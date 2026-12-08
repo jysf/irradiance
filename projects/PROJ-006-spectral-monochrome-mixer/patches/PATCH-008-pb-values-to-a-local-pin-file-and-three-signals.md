@@ -122,7 +122,7 @@ Three signals were scheduled for the next hygiene patch:
    `cargo semver-checks --baseline-root` with `CARGO_NET_OFFLINE=true`, default features
    and then all features. `just semver-check`'s comment says it downloads.
 3. **`examples/fuzz-seeds.rs`** gains `colour_ca_seed()`: PATCH-007's colour seed plus an
-   `OpcodeList1` with one three-plane `WarpRectilinear` (synthetic coefficients, centre
+   `OpcodeList3` with one three-plane `WarpRectilinear` (synthetic coefficients, centre
    0.5). Written as `fuzz/seeds/develop/mono-mix-colour-ca-default.tiff` (option `0x40`),
    `mono-mix-colour-ca-alpha-half.tiff` (`0x48`, alpha 0.5) and
    `fuzz/seeds/demosaic/colour-cfa-calibrated-ca.tiff` (the same 14-byte tail as
