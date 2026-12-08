@@ -2289,7 +2289,7 @@ signals:
     status: watch
     disposition_at: stage-close
     first_flagged: 2026-11-28
-    last_touched: 2026-12-07
+    last_touched: 2026-12-08
     raised_by: claude
     notes: |
       Recorded at the SPEC-098 ship. Not yet a calibration fix: the earlier PROJ-006 specs
@@ -2468,6 +2468,13 @@ signals:
       floor, 37.0M in all (27.93 USD). The build came in well under its guess (the prototype
       was complete at design, so the build transcribed it). No corpus probing in any cycle.
       Not an undershoot; no count change.
+      ══ SPEC-124 SHIP, 2026-12-08: a mild undershoot, an S spec, about 1.33 times ══
+      Estimate 30M as a four-cycle sum (design 13M, build 7M, verify 6M, ship 4M); actual,
+      re-summed from the transcripts: design 18.2M, build 8.7M, verify 8.0M, ship 4.9M as a
+      floor, 39.8M in all (30.87 USD). Every cycle over its guess, the design most (its
+      probe ran the five presets over the 24 MP M10 and 47 MP Q2 and timed the tier-B file),
+      the very corpus-probing pattern this signal names; but not several-fold, so no count
+      change. Guessing the design below SPEC-123's actual 15.1M was the miss.
   - id: single-perf-sweep-cannot-judge-a-thin-time-ceiling
     type: process-debt
     summary: "A pre-registered time ceiling with a margin under about 2 % cannot be judged from one just perf-bench sweep on this laptop: about one child process in five runs 25 to 35 % slow for its whole life and does not reproduce, and runs outside that mode still spread by a few percent. A single sweep under the ceiling can be luck; acceptance should rest on repeated runs of the target rows, or the harness should flag a slow-mode child."
@@ -2956,3 +2963,31 @@ signals:
       cache's irradiance-<last published version>), or a semver-check-offline recipe that
       finds that directory and refuses if it is missing. For the next hygiene patch or the
       0.3.0 release stage, which runs the semver check against 0.2.x anyway.
+  - id: verify-handoff-assumes-the-build-pr-is-still-open
+    type: process-debt
+    summary: "A verify handoff names the build branch as the verify PR's base, but the orchestrator may merge the build PR before the verify session starts; the verify then finds its base deleted and has to re-place its commit on main by itself."
+    evidence: "N=1, SPEC-124 verify (HANDOFF-253 V-1, 2026-12-08). PR 485 was squash-merged as be5b0d1 and its branch deleted before the verify ran; the verify confirmed the build head and main were identical, cut its commit on main and targeted main. Its reflection asks to check the build PR's state with gh before cutting the verify commit."
+    bar: null
+    status: watch
+    disposition_at: stage-close
+    first_flagged: 2026-12-08
+    last_touched: 2026-12-08
+    raised_by: claude
+    notes: |
+      Recorded at the SPEC-124 ship. Cheap fix: a line in the verify prompt or handoff
+      template, check the build PR with gh first; if merged, cut the verify from main and
+      target main. Or the orchestrator holds the build PR open until the verify is in.
+  - id: out-dir-guard-misses-the-checkout-around-a-worktree
+    type: lesson
+    summary: "A guard that keeps generated files out of the repository by refusing paths under CARGO_MANIFEST_DIR protects only the worktree when it runs in a .claude/worktrees/ worktree, which sits inside the main checkout; the checkout above it is left open."
+    evidence: "N=1, SPEC-124 (verify V-2, fixed at the ship 2026-12-08). examples/filter-presets.rs refused --out under the worktree but allowed the main checkout around it, where -PB renders would sit in a git working tree. Fixed with guarded_root in tests/support/preset_sheet.rs, which guards the checkout before a .claude/worktrees component; test v2_a_worktree_guards_its_main_checkout, shown red under a mutant."
+    bar: "N=2 same-outcome"
+    status: watch
+    disposition_at: stage-close
+    first_flagged: 2026-12-08
+    last_touched: 2026-12-08
+    raised_by: claude
+    notes: |
+      Recorded at the SPEC-124 ship. Applies to any future example, tool or test that keys
+      a repository boundary on CARGO_MANIFEST_DIR. If a second such guard appears, reuse
+      guarded_root or write the rule into the coding conventions.

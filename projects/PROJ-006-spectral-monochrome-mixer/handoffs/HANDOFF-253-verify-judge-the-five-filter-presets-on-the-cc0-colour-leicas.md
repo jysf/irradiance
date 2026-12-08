@@ -51,14 +51,14 @@ handback:
                                    #   to_agent above is a prediction from tier_map
   verdict: approved                # verify handoffs: approved | punch-list | rejected
   basis: transcript                # transcript | agent-result | slash-cost | api-usage | estimate
-  tokens_total: 5672462            # REAL combined count — what cost-audit reads
-  estimated_usd: 4.83              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
-  duration_minutes: 14
+  tokens_total: 7983689            # REAL combined count — what cost-audit reads
+  estimated_usd: 6.21              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
+  duration_minutes: 29
   branch: claude/spec-124-verify-6258a5
   pr: 486
   completed_at: 2026-12-08         # YYYY-MM-DD
-  notes: "Verify in a side session started by the PROJ-006 orchestrator. A FLOOR measured before the verify commit, the PR and the CI wait over transcript 6d69d038-02ca-4d98-8946-7e3d47ef18d7.jsonl (35 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 70 + cache-creation 145,562 (all 1-hour) + cache-read 5,501,756 + output 25,074, priced per component at 5 and 25 USD per million (cache reads 0.1x, 1-hour writes 2x). Verdict approved, no punch items; two nits left for the ship (V-2, V-3). PR 485 was already merged to main (be5b0d1) when this verify started, so the verify PR targets main, not the deleted build branch."
-  synced_at: null                  # stamped by `just handback-sync` — do not edit
+  notes: "Verify in a side session started by the PROJ-006 orchestrator. A FLOOR measured before the verify commit, the PR and the CI wait over transcript 6d69d038-02ca-4d98-8946-7e3d47ef18d7.jsonl (35 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 70 + cache-creation 145,562 (all 1-hour) + cache-read 5,501,756 + output 25,074, priced per component at 5 and 25 USD per million (cache reads 0.1x, 1-hour writes 2x). Verdict approved, no punch items; two nits left for the ship (V-2, V-3). PR 485 was already merged to main (be5b0d1) when this verify started, so the verify PR targets main, not the deleted build branch. RE-SUMMED AT THE SHIP over the whole transcript (46 unique message.ids, no subagents): input 96 + cache-creation 156,461 (all 1-hour) + cache-read 7,797,283 + output 29,849 = 7,983,689, so 6.21 USD; the floor above was 5,672,462 / 4.83."
+  synced_at: 2026-12-08
 ---
 
 # HANDOFF-253: Verify judge the five filter presets on the CC0 colour Leicas
