@@ -43,10 +43,19 @@ cost:
       duration_minutes: 240
       recorded_at: 2026-12-08
       notes: "Patch cycle in a side session started by the PROJ-006 orchestrator: the -PB values moved to a generated, gitignored local pin file (scripts/local-pins.py), the test support that merges it and skips without it, the cfg(test) warp geometries and perf_bench figures made synthetic, pb-guard with a red-proof and CI steps, semver-check-offline, the mix CA fuzz seeds red-proved by a planted panic, cost-audit's quoted session_count message, just test three ways (1,253 passed each), PR 490. A FLOOR measured before the cost commit and CI wait from transcript a9c7931c-fa87-477a-a38a-0458288993a1.jsonl (136 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 272 + cache-creation 423,610 (all 1-hour) + cache-read 31,545,753 + output 121,913, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The ship may recompute it over the whole transcript."
+    - cycle: patch
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 3823994
+      estimated_usd: 2.60
+      duration_minutes: 30
+      recorded_at: 2026-12-08
+      notes: "Fix-up of the verify's punch list (HANDOFF-254, PR 491) in the same patch session, on a new branch from main 9c3267c: V-1 test comments, V-2 perf_bench support comments, V-3 pb-guard's exact check for comma-grouped and exponent spellings with red-proof cases 2a and 2b, the value sweep, just test three ways. A FLOOR measured before the cost commit and CI wait over the turn's part of transcript a9c7931c-fa87-477a-a38a-0458288993a1.jsonl from the orchestrator's message (23 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 48 (0.0002 USD) + cache-creation 32,535 all 1-hour (0.33) + cache-read 3,775,759 (1.89) + output 15,652 (0.39), at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x."
   totals:
-    tokens_total: 32091548
-    estimated_usd: 23.06
-    session_count: 1
+    tokens_total: 35915542
+    estimated_usd: 25.66
+    session_count: 2
 ---
 
 # PATCH-008: the -PB values move to a local pin file, and three tooling signals
@@ -204,6 +213,30 @@ Run in a SEPARATE session/agent from the patch pass (HANDOFF-254).
   the corpus would have kept every pin out of the tree; add the marker check when a corpus
   source is admitted.
 - **Defect-catch-stage:** `escaped`
+
+## Verify punch list — fix-up (HANDOFF-254, PR 491)
+
+The verify returned ⚠ PUNCH LIST: three figures derived from the -PB files left in test comments, and two spellings the guard's exact check missed. Fixed in a fix-up turn of the patch session on a new branch cut from main at `9c3267c` (both PR 490 and PR 491 merged), branch `patch/patch-008-fixup-punch-list`, PR 493 (https://github.com/jysf/irradiance/pull/493).
+
+- **V-1.** Test comments no longer carry -PB-derived figures:
+  - `tests/leica_colour.rs` AC8 doc (the SL3's bad-photosite counts, column ranges and the crop's last column);
+  - the `SPEC-112` verify doc (the Q3 and SL3 scratch lengths and C values);
+  - `tests/colour_sdk_stage3.rs`'s module doc (the SL3's bad-column range).
+
+  Each keeps its meaning in words, or points to the local pin file. The Q2's figures (CC0) stay.
+- **V-2.** `tests/support/perf_bench.rs`'s two sample-line comments now show the synthetic figures `tests/perf_bench.rs` already uses (976563 kB; 1000000512 bytes), not the Q3-measured peaks.
+- **V-3.** `scripts/pb-guard.py`'s exact check now:
+  - also searches each line with the commas between digit groups removed (the original form too);
+  - parses every number with a decimal point or an exponent and compares it by value, catching a pin float in exponent notation and an integer pin written as an exponent.
+
+  `scripts/pb-guard-red-proof.sh` gains cases 2a (`987,654,321` in a comment) and 2b (`1.23456789012e-1`), both against the synthetic pin file. With main's guard: 2a red ("passed the exact check"), and, with 2a skipped, 2b red. With the fix: every case green.
+- **Sweep.** Every value of the local pin file, plus every literal removed by PR 490 from the five files it emptied, was searched over every tracked file, in plain, comma-grouped, underscore-grouped and parsed-number (exponent) forms. With the new guard, the in-scope code tree has 0 findings. The only hits in code are not -PB-derived: the CC0 Q2's own scratch literals in `tests/leica_colour.rs` (they sat on a line PR 490 rewrote), a coincidental entry of the generated table in `src/tone_table.rs`, and the bare frame width in a `src/color.rs` test that the patch pass left (see Callers checked). Spec, handoff, CHANGELOG and decision prose still quotes figures, as the brief allows.
+- **Tests.** `just test` bare, three ways, each 1,253 passed, 0 failed, 1 ignored:
+  - corpus with the pin file: 17/17 present, local-pins present;
+  - the pin file moved aside, then restored byte-identical: 14/14 present, local-pins SKIP;
+  - `IRRADIANCE_CORPUS_DIR` unset: 0/14 present.
+
+  `fmt-check`, `lint-ci`, `doc-check`, `gate-audit`, `pb-guard` (with and without the corpus) and `pb-guard-red-proof` all exit 0.
 
 ## Ship
 

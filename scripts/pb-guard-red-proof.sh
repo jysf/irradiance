@@ -6,6 +6,9 @@
 #   1        fails on a -PB path beside a 64-bit hex literal, naming file and line;
 #   2        fails on a pin value planted far from any -PB name (only the exact
 #            check sees it), written with Rust underscores, naming file and line;
+#   2a       fails on a pin integer written with thousands separators (987,654,321)
+#            in a comment (PATCH-008 verify V-3);
+#   2b       fails on a pin float written in exponent notation (V-3);
 #   3        passes when that value is in prose out of scope (docs/);
 #   4        fails, refusing to pass, when the scan finds no file in scope.
 # Exit 0 when every case behaves, 1 naming the first that does not.
@@ -85,6 +88,25 @@ cp "$WORK/saved" "$copy/$target"
 printf '%s\n' "$out" | grep -q "$target:$line: 5a5a12349876fedc is a value of the local pin file" \
     || fail "2: refused, but not naming $target:$line and the value: $out"
 
+# 2a, 2b (PATCH-008 verify V-3). The same values in other spellings: a pin
+# integer with thousands separators in a comment, and a pin float in exponent
+# notation. Both are far from any -PB name, so only the exact check sees them.
+plant_other_spelling() {  # $1 = case, $2 = the line to plant, $3 = the value named
+    local case="$1" plant="$2" named="$3"
+    target="src/lib.rs"
+    cp "$copy/$target" "$WORK/saved"
+    printf '\n%s\n' "$plant" >>"$copy/$target"
+    line=$(wc -l <"$copy/$target" | tr -d " ")
+    run --pins "$pins"
+    cp "$WORK/saved" "$copy/$target"
+    [ "$rc" -ne 0 ] || fail "$case: a pin value written as '$plant' passed the exact check"
+    printf '%s\n' "$out" | grep -qF "$target:$line: $named" \
+        || fail "$case: refused, but not naming $target:$line and $named: $out"
+}
+plant_other_spelling 2a "// The plant is 987,654,321 bytes." "987654321 is a value of the local pin file"
+plant_other_spelling 2b "#[cfg(test)] const _PLANT: f64 = 1.23456789012e-1;" \
+    "1.23456789012e-1 is a value of the local pin file (0.123456789012)"
+
 # 3. The same value in prose out of scope passes (the maintainer's rule).
 mkdir -p "$copy/docs"
 printf 'The plant measured 0x5a5a_1234_9876_fedc beside SYNTHETIC-PB/plant.dng.\n' \
@@ -105,4 +127,4 @@ rc=$?
 set -e
 [ "$rc" -ne 0 ] || fail "4: a scan of no file passed"
 
-printf '✓ pb-guard red-proof: control clean (no pin file, synthetic pins) → a -PB path beside a digest REJECTED by file:line → a pin value far from any -PB name REJECTED by the exact check → the same value in docs/ prose passes → an empty scan refuses.\n'
+printf '✓ pb-guard red-proof: control clean (no pin file, synthetic pins) → a -PB path beside a digest REJECTED by file:line → a pin value far from any -PB name REJECTED by the exact check → the same values with thousands separators and in exponent notation REJECTED → the same value in docs/ prose passes → an empty scan refuses.\n'

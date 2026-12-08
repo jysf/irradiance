@@ -55,6 +55,13 @@ HEX_LIT = re.compile(r"0x[0-9a-fA-F]{8,}")
 HEX_STR = re.compile(r"(?<![0-9a-fA-F])(?:[0-9a-f]{64}|[0-9a-f]{32})(?![0-9a-fA-F])")
 FLOAT = re.compile(r"(?<![0-9.])[0-9]+\.[0-9]+(?:[eE][-+]?[0-9]+)?(?![0-9])")
 INT = re.compile(r"(?<![0-9.xXa-fA-F])[0-9]{6,}(?![0-9.])")
+# Check 2's other spellings (PATCH-008 verify V-3): a comma between digit
+# groups, and any number with a decimal point or an exponent.
+GROUPED = re.compile(r"(?<=[0-9]),(?=[0-9]{3}(?![0-9]))")
+NUMBER = re.compile(
+    r"(?<![0-9a-z.])[0-9]+(?:\.[0-9]*)?(?:e[-+]?[0-9]+)?(?![0-9a-z])|"
+    r"(?<![0-9a-z.])\.[0-9]+(?:e[-+]?[0-9]+)?(?![0-9a-z])"
+)
 
 
 def significant(f):
@@ -152,12 +159,33 @@ def exact(root, files, pins_path):
         if text is None:
             continue
         for n, line in enumerate(text.split("\n"), 1):
-            norm = line.replace("_", "").lower()
-            for v in values:
-                if v in norm and re.search(
-                    r"(?<![0-9a-f.])" + re.escape(v) + r"(?![0-9a-f])", norm
-                ):
-                    findings.append(f"{f}:{n}: {v} is a value of the local pin file")
+            base = line.replace("_", "").lower()
+            # PATCH-008 verify V-3: a value may be written with thousands
+            # separators ("1,234,567"), so each line is also searched with the
+            # commas between digit groups removed (the original form is kept
+            # too, so a list such as [100,200] is not only read joined).
+            for norm in {base, GROUPED.sub("", base)}:
+                for v in values:
+                    if v in norm and re.search(
+                        r"(?<![0-9a-f.])" + re.escape(v) + r"(?![0-9a-f])", norm
+                    ):
+                        findings.append(f"{f}:{n}: {v} is a value of the local pin file")
+                # ... and a float may be written in another form, such as
+                # exponent notation ("9.96e-1"): every number with a decimal
+                # point or an exponent is parsed and compared by value.
+                for tok in NUMBER.findall(norm):
+                    try:
+                        x = float(tok)
+                    except ValueError:
+                        continue
+                    forms = {repr(x)}
+                    if "e" in tok and x.is_integer() and abs(x) < 2**64:
+                        forms.add(str(int(x)))  # an integer pin as 1.035e6
+                    for r in forms & values:
+                        if r != tok:
+                            findings.append(
+                                f"{f}:{n}: {tok} is a value of the local pin file ({r})"
+                            )
     return sorted(set(findings)), len(values)
 
 

@@ -18,8 +18,8 @@
 //! - **red-proof:** `|shift(green-only, SDK full) − shift(green-only, SDK green)|
 //!   ≥ 0.30 px`, so a reference that skipped the CA step fails the first bound.
 //!
-//! The patches never reach the SL3's bad columns (9528 to 9535, outside its
-//! crop), so `n` here applies no bad-pixel fix: `n = min(⌊max(raw − 512, 0)·65535
+//! The patches never reach the SL3's bad columns (at its right edge, outside
+//! its crop), so `n` here applies no bad-pixel fix: `n = min(⌊max(raw − 512, 0)·65535
 //! / (16383 − 512) + 0.5⌋, 65535)` on all three files.
 //!
 //! `SPEC-100` AC9 (`DEC-088`) adds the developed outputs: the colour develop's
