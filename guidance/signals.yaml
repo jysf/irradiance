@@ -885,7 +885,7 @@ signals:
     status: watch
     disposition_at: stage-close
     first_flagged: 2026-09-06
-    last_touched: 2026-12-07
+    last_touched: 2026-12-08
     raised_by: claude
     notes: |
       ══ STAGE-012 CLOSE, 2026-11-09: no instance (colour-develop/threading stage), still N=2, trigger unchanged. ══
@@ -943,6 +943,7 @@ signals:
       ══ STAGE-042 CLOSE, 2026-12-04: walked, stays watch, no new instance in SPEC-115 to
       SPEC-119 or PATCH-005. ══
       ══ STAGE-041 CLOSE, 2026-12-07: walked, stays watch, no new instance in SPEC-107 to SPEC-114 or SPEC-120 to SPEC-122. ══
+      ══ STAGE-043 CLOSE, 2026-12-08: walked, stays watch, no new instance in SPEC-123 or SPEC-124. ══
 
   - id: handback-sync-treats-hash-as-comment-in-unquoted-notes
     type: process-debt
@@ -1186,7 +1187,7 @@ signals:
     status: watch
     disposition_at: stage-close
     first_flagged: 2026-10-30
-    last_touched: 2026-12-07
+    last_touched: 2026-12-08
     raised_by: claude
     notes: |
       ══ STAGE-014 CLOSE, 2026-11-21: walked, stays watch, APPLIED not violated. Re-measuring four inherited outlines on main before framing found one obsolete (DEC-029 removed its error) and one half overtaken; framing from the old text would have specced dead work. ══
@@ -1240,6 +1241,7 @@ signals:
       ══ STAGE-042 CLOSE, 2026-12-04: walked, stays watch, no new instance in SPEC-115 to
       SPEC-119 or PATCH-005. ══
       ══ STAGE-041 CLOSE, 2026-12-07: walked, stays watch, no new instance in SPEC-107 to SPEC-114 or SPEC-120 to SPEC-122. ══
+      ══ STAGE-043 CLOSE, 2026-12-08: walked, stays watch, no new instance in SPEC-123 or SPEC-124. ══
 
   # --- lesson: a named algorithm/dependency can be patent-encumbered ----------
   - id: patent-check-named-algorithms-at-frame
@@ -1250,7 +1252,7 @@ signals:
     status: watch
     disposition_at: stage-close
     first_flagged: 2026-11-01
-    last_touched: 2026-12-07
+    last_touched: 2026-12-08
     raised_by: claude
     notes: |
       ══ STAGE-012 CLOSE, 2026-11-09: no instance, still N=1. ══ No named/patented
@@ -1289,6 +1291,7 @@ signals:
       ══ STAGE-042 CLOSE, 2026-12-04: walked, stays watch, no new instance in SPEC-115 to
       SPEC-119 or PATCH-005. ══
       ══ STAGE-041 CLOSE, 2026-12-07: walked, stays watch, no new instance in SPEC-107 to SPEC-114 or SPEC-120 to SPEC-122. ══
+      ══ STAGE-043 CLOSE, 2026-12-08: walked, stays watch, no new instance in SPEC-123 or SPEC-124. ══
 
   # --- golden-path: a reusable bit-exact oracle harness --------------------------
   - id: reusable-bit-exact-oracle-harness
@@ -1358,7 +1361,7 @@ signals:
     status: watch
     disposition_at: stage-close
     first_flagged: 2026-11-02
-    last_touched: 2026-12-07
+    last_touched: 2026-12-08
     raised_by: claude
     notes: |
       ══ STAGE-012 CLOSE, 2026-11-09: no instance, still N=1. ══ The threading specs
@@ -1398,6 +1401,7 @@ signals:
       ══ STAGE-042 CLOSE, 2026-12-04: walked, stays watch, no new instance in SPEC-115 to
       SPEC-119 or PATCH-005. ══
       ══ STAGE-041 CLOSE, 2026-12-07: walked, stays watch, no new instance in SPEC-107 to SPEC-114 or SPEC-120 to SPEC-122. ══
+      ══ STAGE-043 CLOSE, 2026-12-08: walked, stays watch, no new instance in SPEC-123 or SPEC-124. ══
 
   # --- lesson: a round-trip oracle is blind to a helper both halves share ------
   - id: shared-path-oracle-tautology
@@ -1622,7 +1626,7 @@ signals:
     status: watch
     disposition_at: stage-close
     first_flagged: 2026-11-09
-    last_touched: 2026-12-07
+    last_touched: 2026-12-08
     raised_by: claude
     notes: |
       The branch mitigations are already practised: cut each new cycle's branch from
@@ -1639,6 +1643,7 @@ signals:
       ══ STAGE-042 CLOSE, 2026-12-04: walked, stays watch, no new instance in SPEC-115 to
       SPEC-119 or PATCH-005. ══
       ══ STAGE-041 CLOSE, 2026-12-07: walked, stays watch, no new instance in SPEC-107 to SPEC-114 or SPEC-120 to SPEC-122. ══
+      ══ STAGE-043 CLOSE, 2026-12-08: walked, stays watch, no new instance in SPEC-123 or SPEC-124. ══
 
   # --- lesson: a tolerant consumer cannot pin a structural property -----------
   - id: tolerant-oracle-cannot-pin-structure
@@ -1677,7 +1682,7 @@ signals:
     status: watch
     disposition_at: stage-close
     first_flagged: 2026-11-12
-    last_touched: 2026-12-07
+    last_touched: 2026-12-08
     raised_by: claude
     notes: |
       Capture, do NOT promote: N=1. Same family as [[tolerant-oracle-cannot-pin-structure]]
@@ -1701,6 +1706,7 @@ signals:
       ══ STAGE-042 CLOSE, 2026-12-04: walked, stays watch, no new instance in SPEC-115 to
       SPEC-119 or PATCH-005. ══
       ══ STAGE-041 CLOSE, 2026-12-07: walked, stays watch, no new instance in SPEC-107 to SPEC-114 or SPEC-120 to SPEC-122. ══
+      ══ STAGE-043 CLOSE, 2026-12-08: walked, stays watch, no new instance in SPEC-123 or SPEC-124. ══
   - id: closed-form-numeric-needs-extreme-magnitude-fixtures
     type: lesson
     summary: "A closed-form numeric check specified as 'exact, no tolerance' was tested for NaN and degenerate shapes but not for finite extremes; huge finite inputs overflowed an intermediate and flipped a refusal into an admission. Give every numeric guard a fixture at the extremes of the finite range, and at ill-conditioned coefficients (one term tiny beside another): the held corpus is well-conditioned and exercises neither."
@@ -1709,7 +1715,7 @@ signals:
     status: watch
     disposition_at: stage-close
     first_flagged: 2026-11-12
-    last_touched: 2026-12-07
+    last_touched: 2026-12-08
     raised_by: claude
     notes: |
       Capture, do NOT promote: N=1. Falsifier, cheap at design: for each numeric guard,
@@ -1751,6 +1757,7 @@ signals:
       SPEC-119 or PATCH-005. ══
       ══ STAGE-041 CLOSE, 2026-12-07: walked, stays watch at N=2. ══ SPEC-109's ill-conditioned roots
       were the second instance; SPEC-112's V-3 applied the lesson and found nothing. No third.
+      ══ STAGE-043 CLOSE, 2026-12-08: walked, stays watch, no new instance in SPEC-123 or SPEC-124. ══
 
   - id: analytic-oracle-premise-must-survive-rounding
     type: lesson
@@ -1760,7 +1767,7 @@ signals:
     status: watch
     disposition_at: stage-close
     first_flagged: 2026-11-13
-    last_touched: 2026-12-07
+    last_touched: 2026-12-08
     raised_by: claude
     notes: |
       Capture, do NOT promote: N=1. Falsifier, cheap at design: compute the oracle's
@@ -1788,6 +1795,7 @@ signals:
       ══ STAGE-042 CLOSE, 2026-12-04: walked, stays watch, no new instance in SPEC-115 to
       SPEC-119 or PATCH-005. ══
       ══ STAGE-041 CLOSE, 2026-12-07: walked, stays watch, no new instance in SPEC-107 to SPEC-114 or SPEC-120 to SPEC-122. ══
+      ══ STAGE-043 CLOSE, 2026-12-08: walked, stays watch, no new instance in SPEC-123 or SPEC-124. ══
 
   # --- process-debt: whole-corpus tier-B tests are slow in the debug profile -----
   - id: slow-tier-b-tests-in-debug
@@ -1815,7 +1823,7 @@ signals:
     status: watch
     disposition_at: stage-close
     first_flagged: 2026-11-14
-    last_touched: 2026-12-07
+    last_touched: 2026-12-08
     raised_by: claude
     notes: |
       Capture, do NOT promote: N=1. Falsifier, cheap at review: for any test using a
@@ -1832,6 +1840,7 @@ signals:
       ══ STAGE-042 CLOSE, 2026-12-04: walked, stays watch, no new instance in SPEC-115 to
       SPEC-119 or PATCH-005. ══
       ══ STAGE-041 CLOSE, 2026-12-07: walked, stays watch, no new instance in SPEC-107 to SPEC-114 or SPEC-120 to SPEC-122. ══
+      ══ STAGE-043 CLOSE, 2026-12-08: walked, stays watch, no new instance in SPEC-123 or SPEC-124. ══
 
   - id: spec-must-carry-what-the-probe-number-depended-on
     type: lesson
@@ -1841,7 +1850,7 @@ signals:
     status: watch
     disposition_at: stage-close
     first_flagged: 2026-11-14
-    last_touched: 2026-12-07
+    last_touched: 2026-12-08
     raised_by: claude
     notes: |
       Capture, do NOT promote: N=1. Falsifier at design: diff the probe's final code
@@ -1856,6 +1865,7 @@ signals:
       ══ STAGE-042 CLOSE, 2026-12-04: walked, stays watch, no new instance in SPEC-115 to
       SPEC-119 or PATCH-005. ══
       ══ STAGE-041 CLOSE, 2026-12-07: walked, stays watch, no new instance in SPEC-107 to SPEC-114 or SPEC-120 to SPEC-122. ══
+      ══ STAGE-043 CLOSE, 2026-12-08: walked, stays watch, no new instance in SPEC-123 or SPEC-124. ══
 
   - id: a-faster-test-lane-can-blind-tests-that-measure-the-compiler
     type: lesson
@@ -1865,7 +1875,7 @@ signals:
     status: watch
     disposition_at: stage-close
     first_flagged: 2026-11-18
-    last_touched: 2026-12-07
+    last_touched: 2026-12-08
     raised_by: claude
     notes: |
       Capture, do NOT promote: N=1. Falsifier at design: grep the tests for global
@@ -1880,6 +1890,7 @@ signals:
       ══ STAGE-042 CLOSE, 2026-12-04: walked, stays watch, no new instance in SPEC-115 to
       SPEC-119 or PATCH-005. ══
       ══ STAGE-041 CLOSE, 2026-12-07: walked, stays watch, no new instance in SPEC-107 to SPEC-114 or SPEC-120 to SPEC-122. ══
+      ══ STAGE-043 CLOSE, 2026-12-08: walked, stays watch, no new instance in SPEC-123 or SPEC-124. ══
 
   - id: generated-artifact-filenames-near-the-path-limit
     type: process-debt
@@ -2109,7 +2120,7 @@ signals:
     status: watch
     disposition_at: stage-close
     first_flagged: 2026-11-27
-    last_touched: 2026-12-07
+    last_touched: 2026-12-08
     raised_by: claude
     notes: |
       Capture, do NOT promote: N=2. The build's own fix (HANDOFF-204 reflection 3): write
@@ -2121,6 +2132,7 @@ signals:
       ══ STAGE-042 CLOSE, 2026-12-04: walked, stays watch, no new instance in SPEC-115 to
       SPEC-119 or PATCH-005. ══
       ══ STAGE-041 CLOSE, 2026-12-07: walked, stays watch, no new instance in SPEC-107 to SPEC-114 or SPEC-120 to SPEC-122. ══
+      ══ STAGE-043 CLOSE, 2026-12-08: walked, stays watch, no new instance in SPEC-123 or SPEC-124. ══
   - id: validate-does-not-parse-feedback-or-docs
     type: process-debt
     summary: "`just validate` parses front matter only under projects/ and decisions/, so feedback/ and docs/ front matter is never checked, and an AC that says 'validate parses it' is unenforced."
@@ -2170,7 +2182,7 @@ signals:
     status: watch
     disposition_at: stage-close
     first_flagged: 2026-11-21
-    last_touched: 2026-12-07
+    last_touched: 2026-12-08
     raised_by: claude
     notes: |
       Low priority. Revisit when a tier-B test gains a tool gate: derive the lists from
@@ -2182,6 +2194,7 @@ signals:
       ══ STAGE-042 CLOSE, 2026-12-04: walked, stays watch, no new instance in SPEC-115 to
       SPEC-119 or PATCH-005. ══
       ══ STAGE-041 CLOSE, 2026-12-07: walked, stays watch, no new instance in SPEC-107 to SPEC-114 or SPEC-120 to SPEC-122. ══
+      ══ STAGE-043 CLOSE, 2026-12-08: walked, stays watch, no new instance in SPEC-123 or SPEC-124. ══
   - id: fuzz-red-proof-copies-files-a-target-includes
     type: process-debt
     summary: "scripts/lint-fuzz-red-proof.sh copies a hand-written list of paths into its temp dir, so a fuzz target that includes a file outside fuzz/ by path breaks the control build, and only CI's red-proof job notices."
@@ -2190,7 +2203,7 @@ signals:
     status: watch
     disposition_at: stage-close
     first_flagged: 2026-11-24
-    last_touched: 2026-12-07
+    last_touched: 2026-12-08
     raised_by: claude
     notes: |
       Two possible fixes if it recurs: copy every file the targets name by path (grep
@@ -2203,6 +2216,7 @@ signals:
       ══ STAGE-042 CLOSE, 2026-12-04: walked, stays watch, no new instance in SPEC-115 to
       SPEC-119 or PATCH-005. ══
       ══ STAGE-041 CLOSE, 2026-12-07: walked, stays watch, no new instance in SPEC-107 to SPEC-114 or SPEC-120 to SPEC-122. ══
+      ══ STAGE-043 CLOSE, 2026-12-08: walked, stays watch, no new instance in SPEC-123 or SPEC-124. ══
   - id: fuzz-targets-without-a-ci-smoke-job
     type: process-debt
     summary: "Two of the eight fuzz targets, develop and demosaic, have no 60 s fuzz smoke job in CI, and demosaic has no just recipe either, so they run only when someone fuzzes them by hand."
@@ -2475,6 +2489,10 @@ signals:
       probe ran the five presets over the 24 MP M10 and 47 MP Q2 and timed the tier-B file),
       the very corpus-probing pattern this signal names; but not several-fold, so no count
       change. Guessing the design below SPEC-123's actual 15.1M was the miss.
+      ══ STAGE-043 CLOSE, 2026-12-08: walked, stays watch at N=2 several-fold undershoots. ══
+      SPEC-123 ran at 0.88x of its estimate and SPEC-124 at 1.33x (the stage 76.8M against 72M,
+      1.07x), neither several-fold. SPEC-124's undershoot was its design share, guessed below
+      SPEC-123's actual design; its reflection asks to size it from the last spec's design.
   - id: single-perf-sweep-cannot-judge-a-thin-time-ceiling
     type: process-debt
     summary: "A pre-registered time ceiling with a margin under about 2 % cannot be judged from one just perf-bench sweep on this laptop: about one child process in five runs 25 to 35 % slow for its whole life and does not reproduce, and runs outside that mode still spread by a few percent. A single sweep under the ceiling can be luck; acceptance should rest on repeated runs of the target rows, or the harness should flag a slow-mode child."
@@ -2702,7 +2720,7 @@ signals:
     status: watch
     disposition_at: stage-close
     first_flagged: 2026-12-03
-    last_touched: 2026-12-07
+    last_touched: 2026-12-08
     raised_by: claude
     notes: |
       Recorded at the SPEC-118 ship. DEC-099's rule rests on DNG 1.7.1.0 Appendix A issue 7,
@@ -2716,6 +2734,7 @@ signals:
       path it relied on. A second spec citing dng_validate for a rule it does not check makes
       this a lesson.
       ══ STAGE-041 CLOSE, 2026-12-07: walked, stays watch, no new instance in SPEC-107 to SPEC-114 or SPEC-120 to SPEC-122. ══
+      ══ STAGE-043 CLOSE, 2026-12-08: walked, stays watch, no new instance in SPEC-123 or SPEC-124. ══
   - id: mono-writer-colour-rewrites-fail-dng-validate
     type: risk
     summary: "For PROJ-007: 9 of the 48 corpus re-writes through the mono writer (the colour Q2, Q3 and SL3 planes at three framings, carrying their colour opcode lists verbatim over one mono plane) fail dng_validate; the outputs are byte-identical on main, so it is not a regression, and the lists are valid over the CFA plane PROJ-007's writer will write."
@@ -2861,7 +2880,7 @@ signals:
     status: watch
     disposition_at: stage-close
     first_flagged: 2026-12-04
-    last_touched: 2026-12-07
+    last_touched: 2026-12-08
     raised_by: claude
     notes: |
       Recorded at the SPEC-120 ship. Cheap fix, for the design prompt: run cargo fmt over the
@@ -2877,6 +2896,9 @@ signals:
       tests in the design's scratch worktree before writing the diff".
       ══ STAGE-041 CLOSE, 2026-12-07: walked, stays watch at N=1. ══ SPEC-121 and SPEC-122 committed
       their failing tests rustfmt-clean; the clippy gap SPEC-121 noted had no second instance.
+      ══ STAGE-043 CLOSE, 2026-12-08: walked, stays watch at N=1. ══ No formatting commit was
+      recorded in SPEC-123's or SPEC-124's builds; the designs say their failing tests were
+      lint-clean.
   - id: fuzz-ac-does-not-reach-the-new-entries
     type: process-debt
     summary: "A spec's gate list can name a fuzz target's run (say ten minutes of the develop target) that never calls the entries the spec adds, so the run passes without exercising the new code; the spec should say whether the fuzz run is meant to cover its new entries and, if so, extend the target."
@@ -2885,7 +2907,7 @@ signals:
     status: watch
     disposition_at: stage-close
     first_flagged: 2026-12-05
-    last_touched: 2026-12-07
+    last_touched: 2026-12-08
     raised_by: claude
     notes: |
       Recorded at the SPEC-121 ship. Related to fuzz-targets-without-a-ci-smoke-job (a target
@@ -2925,6 +2947,10 @@ signals:
       (develop 955,603 runs, demosaic 1,655,285, both exit 0). The arm has its own ring and
       column arithmetic. A seed with the colour calibration and a WarpRectilinear would close
       it, for the next hygiene patch or the 0.3.0 release stage.
+      ══ STAGE-043 CLOSE, 2026-12-08: walked, stays watch at N=1. ══ STAGE-043 added no entry a
+      fuzz target must call (FilterPreset is values passed to the existing mixer). The
+      PATCH-007/V-4 residual, no seed reaching mix_strips_shifted, is a seed gap rather than
+      this signal's gap, and is now tracked as its own signal, no-fuzz-seed-reaches-the-mix-ca-arm.
   - id: perf-rounds-ran-on-a-loaded-machine
     type: process-debt
     summary: "STAGE-041 specs pre-register their time ceilings on rounds 'on a quiet machine', but the laptop the cycles run on is rarely quiet while other sessions work, so the rounds run at loads of 4 to 24 and the precondition is recorded as unmet rather than met."
@@ -2952,10 +2978,10 @@ signals:
     summary: "just semver-check runs a bare cargo semver-checks, which resolves its baseline from crates.io; under the no-download rule a cycle has to work out by itself that the published crate already sits in the local cargo registry cache and can be passed with --baseline-root offline."
     evidence: "N=2, SPEC-123 build and verify (HANDOFF-250, HANDOFF-251, 2026-12-07). Both ran cargo semver-checks with CARGO_NET_OFFLINE=true and --baseline-root on the cached published irradiance 0.2.7 source (202 checks, 202 pass, 58 skip, no semver update required), and both reflections asked for that form in the recipe's comment. Finding the recipe in app.just and whether it would fetch cost the build a few turns."
     bar: null
-    status: watch
-    disposition_at: stage-close
+    status: accepted
+    disposition_at: project-close
     first_flagged: 2026-12-07
-    last_touched: 2026-12-07
+    last_touched: 2026-12-08
     raised_by: claude
     notes: |
       Recorded at the SPEC-123 ship. Cheap fix: a line in app.just's semver-check comment
@@ -2963,6 +2989,9 @@ signals:
       cache's irradiance-<last published version>), or a semver-check-offline recipe that
       finds that directory and refuses if it is missing. For the next hygiene patch or the
       0.3.0 release stage, which runs the semver check against 0.2.x anyway.
+      ══ STAGE-043 CLOSE, 2026-12-08: ACCEPTED, moved to project-close, N=2. ══ Scheduled for
+      the 0.3.0 release stage, which runs the semver check against 0.2.x anyway, or the next
+      hygiene patch, whichever comes first. SPEC-124 added no public API and did not run it.
   - id: verify-handoff-assumes-the-build-pr-is-still-open
     type: process-debt
     summary: "A verify handoff names the build branch as the verify PR's base, but the orchestrator may merge the build PR before the verify session starts; the verify then finds its base deleted and has to re-place its commit on main by itself."
@@ -2977,6 +3006,9 @@ signals:
       Recorded at the SPEC-124 ship. Cheap fix: a line in the verify prompt or handoff
       template, check the build PR with gh first; if merged, cut the verify from main and
       target main. Or the orchestrator holds the build PR open until the verify is in.
+      ══ STAGE-043 CLOSE, 2026-12-08: walked, stays watch at N=1. ══ No second instance is
+      recorded in SPEC-123's handbacks. The cheap fix is proposed to the
+      maintainer in STAGE-043's reflection, not applied.
   - id: out-dir-guard-misses-the-checkout-around-a-worktree
     type: lesson
     summary: "A guard that keeps generated files out of the repository by refusing paths under CARGO_MANIFEST_DIR protects only the worktree when it runs in a .claude/worktrees/ worktree, which sits inside the main checkout; the checkout above it is left open."
@@ -2991,3 +3023,35 @@ signals:
       Recorded at the SPEC-124 ship. Applies to any future example, tool or test that keys
       a repository boundary on CARGO_MANIFEST_DIR. If a second such guard appears, reuse
       guarded_root or write the rule into the coding conventions.
+      ══ STAGE-043 CLOSE, 2026-12-08: walked, stays watch at N=1. ══ Fixed in code at SPEC-124's
+      ship; no second guard keyed on CARGO_MANIFEST_DIR exists yet.
+  - id: no-fuzz-seed-reaches-the-mix-ca-arm
+    type: process-debt
+    summary: "No committed fuzz seed reaches the developed mix's chromatic-aberration arm, mix_strips_shifted (MixCa), which has its own ring and column arithmetic; the develop and demosaic smoke jobs pass without running it."
+    evidence: "N=1, PATCH-007 verify (V-4, 2026-12-07). A panic planted at the top of mix_strips_shifted survived both 60 s smokes from the seeds PATCH-007 added (develop 955,603 runs, demosaic 1,655,285, both exit 0). The colour-calibrated seed PATCH-007 added has no warp, so the arm is reached only if the fuzzer mutates its way to a WarpRectilinear."
+    bar: null
+    status: open
+    disposition_at: project-close
+    first_flagged: 2026-12-07
+    last_touched: 2026-12-08
+    raised_by: claude
+    notes: |
+      Split out at the STAGE-043 close from fuzz-ac-does-not-reach-the-new-entries, where it
+      sat only in the notes. Cheap fix: a seed with the colour calibration and a
+      WarpRectilinear (examples/fuzz-seeds.rs beside colour_mix_seed), red-proved by the same
+      planted panic. For the 0.3.0 release stage or the next hygiene patch.
+  - id: cost-audit-misreports-a-quoted-session-count
+    type: process-debt
+    summary: "just cost-audit rightly refuses a quoted totals.session_count such as \"4\", but its message reports \"0 sessions\", because the parser reads a non-integer as 0; the refusal is right and its wording misleads."
+    evidence: "N=1, PATCH-007 verify (V-5, HANDOFF-249, 2026-12-07). The verify's red-proof cases for the session_count check passed 4 and 04 and refused a quoted 4, reported as 0 sessions."
+    bar: null
+    status: open
+    disposition_at: project-close
+    first_flagged: 2026-12-07
+    last_touched: 2026-12-08
+    raised_by: claude
+    notes: |
+      Split out at the STAGE-043 close from spec-cost-totals-not-checked-against-sessions,
+      which is done, so this residual would otherwise not be walked. Cheap fix: report the
+      raw value when session_count is not a bare integer (for example, session_count "4" is
+      not an integer). For the 0.3.0 release stage or the next hygiene patch.
