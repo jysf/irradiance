@@ -134,7 +134,7 @@ Specs are minted at design, as STAGE-042's and STAGE-043's were. `just frame-sta
 not run. Order: 1, then 2. The release spec builds on `main` after PATCH-008 merges, so its
 package check sees the cleaned tree.
 
-- [ ] (not yet written) — [S] PATCH-008, pre-release hygiene (Open Questions 1 (c) and 5 (a)). No output bit changes; nothing is downloaded and no -PB file's pixels are read beyond what the moved tier-B tests already read locally.
+- [x] PATCH-008 [S] — pre-release hygiene (shipped on 2026-12-08; patch PR 490, verify PR 491, fix-up PR 493, ship PR pending) (Open Questions 1 (c) and 5 (a)). No output bit changes; nothing is downloaded and no -PB file's pixels are read beyond what the moved tier-B tests already read locally.
   - Every -PB-derived value moves out of `src/` and `tests/` into a local pin file outside the repository, which tier-B tests read when it is present and skip without otherwise:
     - the Q3 and SL3 `WarpRectilinear` sets and active areas in `src/warp.rs`'s `leica_geometries()` test helper, replaced in the tree with the CC0 Q2's and a synthetic set;
     - `tests/leica_colour.rs`: the M11 row of `PINS`, the Q3 and SL3 rows of `OPCODE_PINS` and `DEVELOPED_PINS`;
@@ -157,7 +157,7 @@ package check sees the cleaned tree.
 
   Sized M, not S: the notes span five stages and the most new surface since 0.2.0. Estimate 30M to 40M for the spec, from SPEC-095's 21.5M and SPEC-090's notes work.
 
-**Count:** 0 shipped / 0 active / 2 pending
+**Count:** 1 shipped / 0 active / 1 pending
 
 *At the frame (2026-12-08): proposed, with no spec written. crates.io's newest irradiance
 is 0.2.7, and the remote has tags up to `v0.2.7` (annotated, on `a360b4f`), with no
@@ -167,6 +167,10 @@ is 0.2.7, and the remote has tags up to `v0.2.7` (annotated, on `a360b4f`), with
 Q2 (a), Q3 0.3.0 with the offline check and no seal batch, Q4 (a), Q5 (a). The
 conditional preset-change spec is dropped and PATCH-008 is definite. Next: PATCH-008, then
 the release spec's design.*
+
+*At PATCH-008's ship (2026-12-08): PATCH-008 shipped and is archived, 54,078,802 tokens and
+$38.75 over four sessions with the ship (a floor); the -PB values are out of `src/` and `tests/`.
+Next: the [M] 0.3.0 release spec, minted at its design with `just new-release-spec`.*
 
 **Estimate.** About 65M to 90M and $47 to $65 for the stage with its orchestration: the
 release with its orchestration as STAGE-032 (44.6M / $30.69), scaled for the larger notes,

@@ -2978,7 +2978,7 @@ signals:
     summary: "just semver-check runs a bare cargo semver-checks, which resolves its baseline from crates.io; under the no-download rule a cycle has to work out by itself that the published crate already sits in the local cargo registry cache and can be passed with --baseline-root offline."
     evidence: "N=2, SPEC-123 build and verify (HANDOFF-250, HANDOFF-251, 2026-12-07). Both ran cargo semver-checks with CARGO_NET_OFFLINE=true and --baseline-root on the cached published irradiance 0.2.7 source (202 checks, 202 pass, 58 skip, no semver update required), and both reflections asked for that form in the recipe's comment. Finding the recipe in app.just and whether it would fetch cost the build a few turns."
     bar: null
-    status: accepted
+    status: done
     disposition_at: project-close
     first_flagged: 2026-12-07
     last_touched: 2026-12-08
@@ -2997,6 +2997,9 @@ signals:
       recipe (baseline 0.2.7 by default) finds the cached irradiance-<version> source under
       CARGO_HOME's registry, refuses if it is missing, and runs both feature surfaces with
       CARGO_NET_OFFLINE=true and --baseline-root. Status left for the ship to change.
+      ══ PATCH-008 SHIP, 2026-12-08: DONE, confirmed by its verify (HANDOFF-254). ══ The
+      verify ran semver-check-offline against the cached 0.2.7 source on both feature surfaces
+      with exit 0 and found no fetch; the release spec uses the recipe for its semver gate.
   - id: verify-handoff-assumes-the-build-pr-is-still-open
     type: process-debt
     summary: "A verify handoff names the build branch as the verify PR's base, but the orchestrator may merge the build PR before the verify session starts; the verify then finds its base deleted and has to re-place its commit on main by itself."
@@ -3035,7 +3038,7 @@ signals:
     summary: "No committed fuzz seed reaches the developed mix's chromatic-aberration arm, mix_strips_shifted (MixCa), which has its own ring and column arithmetic; the develop and demosaic smoke jobs pass without running it."
     evidence: "N=1, PATCH-007 verify (V-4, 2026-12-07). A panic planted at the top of mix_strips_shifted survived both 60 s smokes from the seeds PATCH-007 added (develop 955,603 runs, demosaic 1,655,285, both exit 0). The colour-calibrated seed PATCH-007 added has no warp, so the arm is reached only if the fuzzer mutates its way to a WarpRectilinear."
     bar: null
-    status: open
+    status: done
     disposition_at: project-close
     first_flagged: 2026-12-07
     last_touched: 2026-12-08
@@ -3051,12 +3054,16 @@ signals:
       -alpha-half and demosaic/colour-cfa-calibrated-ca. A panic planted at the top of
       mix_strips_shifted in a scratch copy: both smokes exit 1 while loading the branch's
       seeds; with main's seeds both exit 0 after 61 s. Status left for the ship to change.
+      ══ PATCH-008 SHIP, 2026-12-08: DONE, confirmed by its verify (HANDOFF-254). ══ The
+      verify repeated the plant in its own scratch copy: with the branch's seeds both the
+      develop and demosaic smokes exit 1 at mix_strips_shifted; with main's seeds both run
+      61 s clean, and the unplanted tree runs 61 s clean with the new seeds.
   - id: cost-audit-misreports-a-quoted-session-count
     type: process-debt
     summary: "just cost-audit rightly refuses a quoted totals.session_count such as \"4\", but its message reports \"0 sessions\", because the parser reads a non-integer as 0; the refusal is right and its wording misleads."
     evidence: "N=1, PATCH-007 verify (V-5, HANDOFF-249, 2026-12-07). The verify's red-proof cases for the session_count check passed 4 and 04 and refused a quoted 4, reported as 0 sessions."
     bar: null
-    status: open
+    status: done
     disposition_at: project-close
     first_flagged: 2026-12-07
     last_touched: 2026-12-08
@@ -3071,3 +3078,6 @@ signals:
       session_count "4" is not a bare number, read as 0; the refusal is unchanged.
       cost-audit-red-proof gains the quoted case, red on main's _lib.sh. Status left for the
       ship to change.
+      ══ PATCH-008 SHIP, 2026-12-08: DONE, confirmed by its verify (HANDOFF-254). ══ The
+      verify found cost-audit-red-proof green and its new quoted case red against 80bc39f's
+      _lib.sh, which reported 0 sessions.
