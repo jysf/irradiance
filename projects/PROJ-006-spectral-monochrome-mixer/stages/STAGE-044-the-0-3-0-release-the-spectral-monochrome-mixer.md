@@ -145,7 +145,7 @@ package check sees the cleaned tree.
   - The local pin file's shape and location are fixed at its design. A guard that fails on a -PB name beside a literal value in a committed file is a design candidate.
 
   Estimate 20M to 30M, from PATCH-006 and PATCH-007, raised for the audit and the pin-file reader.
-- [ ] (not yet written) — [M] irradiance 0.3.0 release: the spectral monochrome mixer and the five filter presets (Open Questions 3 and 4 answered). Two-phase, minted with `just new-release-spec`.
+- [ ] SPEC-125 [M] — irradiance 0.3.0 release: the spectral monochrome mixer and the five filter presets (Open Questions 3 and 4 answered). Two-phase, minted with `just new-release-spec`; designed 2026-12-08 (design PR pending), build handoff HANDOFF-255, three Open Questions for the maintainer in the spec.
   - The version is 0.3.0.
   - The offline semver check, with default features and with `--all-features`, against the cached 0.2.7; the gate is additions only. The seal batch is left out.
   - The release notes name every changed input and every shrunk `scratch_len` since 0.2.7, with `DEVELOP_VERSION` 9.
@@ -157,7 +157,7 @@ package check sees the cleaned tree.
 
   Sized M, not S: the notes span five stages and the most new surface since 0.2.0. Estimate 30M to 40M for the spec, from SPEC-095's 21.5M and SPEC-090's notes work.
 
-**Count:** 1 shipped / 0 active / 1 pending
+**Count:** 1 shipped / 1 active / 0 pending
 
 *At the frame (2026-12-08): proposed, with no spec written. crates.io's newest irradiance
 is 0.2.7, and the remote has tags up to `v0.2.7` (annotated, on `a360b4f`), with no
@@ -171,6 +171,13 @@ the release spec's design.*
 *At PATCH-008's ship (2026-12-08): PATCH-008 shipped and is archived, 54,078,802 tokens and
 $38.75 over four sessions with the ship (a floor); the -PB values are out of `src/` and `tests/`.
 Next: the [M] 0.3.0 release spec, minted at its design with `just new-release-spec`.*
+
+*At SPEC-125's design (2026-12-08): the release spec is minted and designed on `f7fbe9e`. The
+offline semver check passes 202 of 202 with default and all features, the package list is
+0.2.7's 22 paths, and `pb-guard` finds nothing. The design found that only SPEC-120's
+`scratch_len` shrink touches a length 0.2.7 returned (SPEC-111's and SPEC-112's change the
+developed mix's, new since 0.2.7); its Open Question 1 asks how the notes say it. Next: the
+build (HANDOFF-255), then a cold verify.*
 
 **Estimate.** About 65M to 90M and $47 to $65 for the stage with its orchestration: the
 release with its orchestration as STAGE-032 (44.6M / $30.69), scaled for the larger notes,
