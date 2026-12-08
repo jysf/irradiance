@@ -18,7 +18,7 @@ handoff:
   from_role: architect
   to_role: implementer             # implementer | verifier
   created_at: 2026-12-07
-  status: pending                  # pending | accepted | completed | rejected
+  status: completed                # pending | accepted | completed | rejected
 
 task:
   spec_id: SPEC-123
@@ -46,18 +46,18 @@ repo:
 # write why in `notes` — then set `cost.metering_source: none` in
 # .repo-context.yaml so the gate stops asking. Do not invent a number.
 handback:
-  status: null                     # completed | blocked | rejected
-  agent: null                      # the model that ACTUALLY ran (message.model) —
+  status: completed                # completed | blocked | rejected
+  agent: claude-opus-5-5           # the model that ACTUALLY ran (message.model) —
                                    #   to_agent above is a prediction from tier_map
   verdict: null                    # verify handoffs: approved | punch-list | rejected
-  basis: null                      # transcript | agent-result | slash-cost | api-usage | estimate
-  tokens_total: null               # REAL combined count — what cost-audit reads
-  estimated_usd: null              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
-  duration_minutes: null
-  branch: null
-  pr: null
-  completed_at: null               # YYYY-MM-DD
-  notes: null                      # if unusual; double-quote it — an unquoted " #" starts a YAML comment
+  basis: transcript                # transcript | agent-result | slash-cost | api-usage | estimate
+  tokens_total: 4391576            # REAL combined count — what cost-audit reads
+  estimated_usd: 3.51              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
+  duration_minutes: 25
+  branch: feat/spec-123-filter-presets
+  pr: null                         # set in the PR description; the PR is opened after this commit
+  completed_at: 2026-12-07         # YYYY-MM-DD
+  notes: "FLOOR, measured before the handback commit. Transcript 7a079208-90ea-4235-873b-c093f3ff840c.jsonl, 30 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents: input 62 + cache-creation 108398 (all 1-hour) + cache-read 4271473 + output 11643, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Duration is the transcript span to that point. Re-sum at the ship."
   synced_at: null                  # stamped by `just handback-sync` — do not edit
 ---
 
@@ -190,43 +190,71 @@ If you cannot complete the task:
 
 ## Handback
 
-*Filled in by the receiving agent. The orchestrator does not reconstruct any of
-this — it transcribes it. The reflection questions are part of completion.*
-
 ### Execution notes
 
-- **Branch / PR:** [link]
-- **Completed at:** YYYY-MM-DD
-- **All acceptance criteria met?** yes/no (if no, explain)
-- **For `verify`:** the verdict — ✅ APPROVED (at commit SHA) / ⚠ PUNCH LIST / ❌ REJECTED
+- **Branch / PR:** `feat/spec-123-filter-presets`, cut from `origin/main` a5fc674; the PR
+  against `main` is named in its own description and the final report.
+- **Completed at:** 2026-12-07
+- **All acceptance criteria met?** yes.
+  - **Red on the branch** (the patch applied to a5fc674, before the change):
+    `tests/filter_presets.rs` does not compile, `E0432` unresolved import
+    `irradiance::color::FilterPreset` (`tests/filter_presets.rs:33:66`).
+  - **Green:** `cargo test --all-features --test filter_presets` 10 passed (AC1 to AC8 and
+    the two support-module tests); the rustdoc example on `FilterPreset` passes. The patch is
+    applied unedited; the prototype diff is applied as it stood, plus one module-doc
+    sentence.
+  - **AC7 mutants, scratch worktree** (detached at the build commit, removed afterwards;
+    this tree's `src/` and `tests/` never mutated), honest control 10 passed:
+    M1 Red's red numerator +1: ac1, ac2, ac3, ac5, ac6, ac7 red (6).
+    M2 Ortho as 0/1788/722 over 2510: ac1, ac2, ac3, ac7 red (4).
+    M3 Yellow's name spelt Orange: ac1, ac3, ac4, ac7 red (4).
+    M4 `ALL` with Red before Orange: ac1, ac3, ac5, ac6, ac7 red (5).
+    M5 Green as luminance 2126/7152/722 over 10000: ac1, ac2, ac3, ac4, ac5, ac6, ac7
+    red (7; the design's 6 used the lowest form, so ac2's form check did not fire there).
+    M6 Orange's and Red's weights exchanged: ac1, ac3, ac4, ac5, ac6, ac7 red (6).
+  - **AC8:** `IRRADIANCE_CORPUS_DIR=~/PSeven/experiments/crustimg_redo_plus/images just test`
+    exit 0, 1235 passed, 0 failed, 1 ignored (pre-existing). `MONO_MIX_VERSION` "1" and
+    `DEVELOP_VERSION` "9" unchanged; no existing test edited; no pinned digest changed.
+    `just semver-check`: run fully offline, no download. The recipe's crates.io baseline was
+    replaced by the identical published 0.2.7 source already in the local cargo registry
+    cache (`cargo semver-checks` with `--baseline-root` on that directory and
+    `CARGO_NET_OFFLINE=true`); 0.2.7 is the latest tag. Result: 202 checks, 202 pass,
+    58 skip, "no semver update required".
+  - **Gates:** `just lint-ci`, `fmt-check`, `doc-check`, `lint-no-allow`, `wasm-check`,
+    `validate`, `cost-audit`, `decisions-audit` each exit 0.
+  - **AC9:** the ledger row (after the mixer's) and the CHANGELOG `[Unreleased]` "Added"
+    entry as drafted, code spans in backticks, "approximation" kept in both.
 
 ### Cost self-report
 
-Mirror what you put in the `handback:` front-matter, and say where the number
-came from. **This is the number that lands in the spec** — the orchestrator
-transcribes it via `just handback-sync`, it does not estimate it.
-
-- **Tokens (total):** <real number, or null + why>
-- **Estimated USD:** <number, or null>
-- **Duration (minutes):** <estimate>
-- **Source of the number:** `/cost` | API `usage` | harness report | none available
+- **Tokens (total):** 4,391,576 (FLOOR, before the handback commit)
+- **Estimated USD:** 3.51
+- **Duration (minutes):** 25
+- **Source of the number:** harness transcript, deduplicated per `docs/cost-tracking.md`
 
 ### Drift and new artifacts
 
 - **New decisions emitted:**
-  - `DEC-NNN` — <title> (if any)
+  - none (`DEC-103` untouched; accepted at ship)
 - **Deviations from spec:**
-  - [list]
+  - AC8's semver check ran against the cached published 0.2.7 source by path rather than
+    letting the recipe resolve the crates.io baseline, so nothing was fetched. Same crate,
+    same version.
+  - M5 was written in a non-lowest form and turned seven tests red, not six.
 - **Follow-up work identified:**
-  - [any new specs that should be added to the stage's backlog]
+  - none
 
 ### Reflection (3 questions, short answers)
 
 1. **What was unclear in the spec or handoff that slowed you down?**
-   — <answer>
+   — Nothing material. Where `just semver-check` lives (`app.just`) and whether it would
+   fetch took a moment to find.
 
 2. **Was there a constraint or decision that should have been listed but wasn't?**
-   — <answer>
+   — That the published crate is usually already in `~/.cargo/registry/src`, so the
+   semver check can run offline with `--baseline-root`; worth naming in the recipe's
+   comment.
 
 3. **If you did this task again, what would you do differently?**
-   — <answer>
+   — Start `just test` with the harness's background mode from the first call instead of a
+   shell `&`, so one wait covers it.

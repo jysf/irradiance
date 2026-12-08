@@ -150,7 +150,9 @@
 //! as the brightest camera channel approaches white, so a highlight never
 //! darkens as it brightens through clipping. The plane's levels are the
 //! constants [`MONO_MIX_BLACK`] and [`MONO_MIX_WHITE`], and [`MONO_MIX_VERSION`]
-//! names the mixer's arithmetic.
+//! names the mixer's arithmetic. [`FilterPreset`] names five frozen weight
+//! sets (`SPEC-123`, `DEC-103`), each an approximation of a black-and-white
+//! filter look, that every mixer entry and the developed mix accept.
 //!
 //! # Panic policy (`no-panics-on-untrusted-input`)
 //!
@@ -1141,6 +1143,117 @@ pub fn mono_mix_plane_rows_into(
         mix_row_build(sensor, w),
         store_mono,
     )
+}
+
+/// A **filter preset** (`SPEC-123`, `DEC-103`): a named, frozen set of mixer
+/// weights for [`mono_mix_row`], [`mono_mix_plane_into`],
+/// [`mono_mix_plane_rows_into`] and [`crate::develop::DevelopOptions::mono_mix`].
+///
+/// **Each preset is an approximation, not a real filter's response.** Three
+/// weights on the linear-sRGB primaries cannot reproduce a glass filter's
+/// spectral cut, and a DNG carries no spectral sensitivity. The names are
+/// generic looks in the spirit of the black-and-white filters a photographer
+/// knows; the nominal wavelengths below are the inputs of `DEC-103`'s rule,
+/// not a claim about any product.
+///
+/// **The rule** (`DEC-103`): each primary's weight is its ITU-R BT.709
+/// luminance weight (`[0.2126, 0.7152, 0.0722]` on the IEC 61966-2-1 linear-sRGB
+/// primaries) times the fraction of that primary's nominal band an ideal
+/// filter passes, renormalised so the three sum to exactly one. The bands are
+/// blue 400 to 500 nm, green 500 to 600 nm and red 600 to 700 nm.
+///
+/// | Preset | Ideal filter (nominal) | Passes R, G, B | Weights `[R, G, B]` |
+/// |---|---|---|---|
+/// | [`Yellow`](Self::Yellow) | long-pass, cut-on 495 nm | 1, 1, 1/20 | `21260/93141, 71520/93141, 361/93141` |
+/// | [`Green`](Self::Green) | band-pass 480 to 580 nm (centre 530) | 0, 4/5, 1/5 | `0, 14304/14665, 361/14665` |
+/// | [`Orange`](Self::Orange) | long-pass, cut-on 550 nm | 1, 1/2, 0 | `1063/2851, 1788/2851, 0` |
+/// | [`Red`](Self::Red) | long-pass, cut-on 590 nm | 1, 1/10, 0 | `5315/7103, 1788/7103, 0` |
+/// | [`Ortho`](Self::Ortho) | band-pass 420 to 520 nm (centre 470) | 0, 1/5, 4/5 | `0, 894/1255, 361/1255` |
+///
+/// **Frozen.** A published preset's weights never change. A correction is a
+/// new variant, never an edit, so a caller that resolves a preset gets the same
+/// weights in every later release. The enum is `#[non_exhaustive]` so a new
+/// preset is an addition. A caller that stores a look should store the
+/// resolved [`weights`](Self::weights), as onyx does, not the name.
+///
+/// ```
+/// use irradiance::color::FilterPreset;
+/// use irradiance::ifd::Rational;
+///
+/// let red = FilterPreset::Red.weights();
+/// assert_eq!(red[0], Rational { num: 5315, den: 7103 });
+/// assert_eq!(FilterPreset::Red.name(), "Red");
+/// assert_eq!(FilterPreset::ALL.len(), 5);
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum FilterPreset {
+    /// Yellow: in the spirit of a yellow long-pass filter, nominal cut-on
+    /// 495 nm. Darkens blue (a blue sky) and keeps red and green near
+    /// luminance. An approximation, not a real filter's response.
+    Yellow,
+    /// Green: in the spirit of a green band-pass filter, nominal centre
+    /// 530 nm. Lightens green (foliage), darkens red to nothing and blue a
+    /// little. An approximation, not a real filter's response.
+    Green,
+    /// Orange: in the spirit of an orange long-pass filter, nominal cut-on
+    /// 550 nm. Removes blue and halves green against red. An approximation,
+    /// not a real filter's response.
+    Orange,
+    /// Red: in the spirit of a red long-pass filter, nominal cut-on 590 nm.
+    /// Removes blue and keeps a tenth of green, so red dominates. An
+    /// approximation, not a real filter's response.
+    Red,
+    /// Ortho: in the spirit of a blue band-pass filter, nominal centre
+    /// 470 nm, giving an orthochromatic (red-blind) look. Removes red and
+    /// raises blue. An approximation, not a real filter's response.
+    Ortho,
+}
+
+impl FilterPreset {
+    /// Every preset, in a fixed order: Yellow, Green, Orange, Red, Ortho. A
+    /// slice, so a later preset is appended without changing this item's type.
+    pub const ALL: &'static [FilterPreset] = &[
+        FilterPreset::Yellow,
+        FilterPreset::Green,
+        FilterPreset::Orange,
+        FilterPreset::Red,
+        FilterPreset::Ortho,
+    ];
+
+    /// The preset's linear-sRGB weights `[R, G, B]`, frozen (`DEC-103`): three
+    /// non-negative [`Rational`]s over one common denominator, in lowest
+    /// terms, summing to exactly one, so every mixer entry accepts them.
+    #[must_use]
+    pub const fn weights(self) -> [Rational; 3] {
+        const fn w(r: i32, g: i32, b: i32, den: i32) -> [Rational; 3] {
+            [
+                Rational { num: r, den },
+                Rational { num: g, den },
+                Rational { num: b, den },
+            ]
+        }
+        match self {
+            FilterPreset::Yellow => w(21260, 71520, 361, 93141),
+            FilterPreset::Green => w(0, 14304, 361, 14665),
+            FilterPreset::Orange => w(1063, 1788, 0, 2851),
+            FilterPreset::Red => w(5315, 1788, 0, 7103),
+            FilterPreset::Ortho => w(0, 894, 361, 1255),
+        }
+    }
+
+    /// The preset's name, as its variant is spelled: `"Yellow"`, `"Green"`,
+    /// `"Orange"`, `"Red"` or `"Ortho"`. Frozen with the weights.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            FilterPreset::Yellow => "Yellow",
+            FilterPreset::Green => "Green",
+            FilterPreset::Orange => "Orange",
+            FilterPreset::Red => "Red",
+            FilterPreset::Ortho => "Ortho",
+        }
+    }
 }
 
 /// The mixer's `build` step: the colour matrix, then the row folded from it

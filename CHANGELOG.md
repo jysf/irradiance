@@ -10,6 +10,14 @@ the patch lane files fixes here (`[Unreleased] → Fixed`), and a release spec
 
 ### Added
 
+- **Filter presets** (SPEC-123, STAGE-043, PROJ-006, DEC-103): `color::FilterPreset`,
+  five named, frozen linear-sRGB weight sets for the mono mixer and the developed mix
+  (`Yellow`, `Green`, `Orange`, `Red` and `Ortho`), with `weights()`, `name()` and
+  `ALL`. Each is an approximation of a filter look, not a real filter's response,
+  derived by a stated rule from the BT.709 luminance row and recorded in the
+  provenance ledger. A preset's weights never change once published; a correction
+  will be a new variant. Additive; no existing output, `MONO_MIX_VERSION` or
+  `DEVELOP_VERSION` changes.
 - **The threaded develop** (SPEC-121, STAGE-041, PROJ-006, DEC-102):
   `develop::develop_with_into_threaded`, `develop_with_scratch_into_threaded` and
   `scratch_len_threaded`, the thread count last. They run the develop for every
