@@ -225,6 +225,20 @@ totals_case "spec session_count one high" "$SPEC_SHIPPED" session_count "$((cnt 
 pcnt="$(total_of "$PATCH_SHIPPED" session_count)"
 totals_case "patch session_count one low" "$PATCH_SHIPPED" session_count "$((pcnt - 1))"
 totals_case "spec session_count null" "$SPEC_SHIPPED" session_count null
+# PATCH-008 (signal cost-audit-misreports-a-quoted-session-count): a quoted
+# count is refused, and the message shows it as written, never as "0 sessions".
+cp "$ROOT/$SPEC_SHIPPED" "$SPEC_SHIPPED"
+set_total "$SPEC_SHIPPED" session_count "\"$cnt\""
+set +e; quoted_out="$(./scripts/cost-audit.sh 2>&1)"; quoted_rc=$?; set -e
+cp "$ROOT/$SPEC_SHIPPED" "$SPEC_SHIPPED"
+[ "$quoted_rc" -ne 0 ] || fail "a quoted session_count \"$cnt\" passed the gate"
+printf '%s\n' "$quoted_out" | grep -qF -- "and \"$cnt\" sessions, the sessions sum to" \
+    || fail "a quoted session_count was refused, but the message does not show it as written: $quoted_out"
+printf '%s\n' "$quoted_out" | grep -qF -- "session_count \"$cnt\" is not a bare number, read as 0" \
+    || fail "a quoted session_count was refused, but the message does not say why: $quoted_out"
+if printf '%s\n' "$quoted_out" | grep -q -- " and 0 sessions,"; then
+    fail "a quoted session_count is still reported as 0 sessions: $quoted_out"
+fi
 
 # ── 4. NEGATIVE CONTROL: restore the subject, empty the GRANDFATHERED stage,
 #      and confirm the exemption still holds — otherwise STAGE-001 fails today.

@@ -87,6 +87,17 @@ jobs:
       - name: name-length-check — no tracked name over 150 bytes
         run: ./scripts/name-length-check.sh
 
+      # PATCH-008. No value read from or derived from a Photography Blog (-PB)
+      # corpus file in the committed code and data: such values live only in the
+      # local pin file outside the repository. CI has no pin file, so only check 1
+      # runs here (a -PB path beside a pin-shaped literal); check 2 runs where the
+      # files are. The red-proof plants both kinds in a temp copy with a synthetic
+      # pin file and shows each refused by file and line, with a clean control.
+      - name: pb-guard — no -PB-derived value in the committed tree
+        run: python3 scripts/pb-guard.py
+      - name: pb-guard goes red on a planted -PB value
+        run: ./scripts/pb-guard-red-proof.sh
+
       # SPEC-023 red-proof (oracle-must-be-shown-red covers gates, SPEC-003/FU-14):
       # a gate that has never gone red cannot be told from one that never ran.
       # Proves gate-audit catches each of the three mute-death shapes injected into

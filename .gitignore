@@ -49,6 +49,9 @@ Cargo.lock
 # RAW corpus — tier B is NEVER committed (docs/conformance-matrix.md).
 # Real camera files are 30-60 MB and copyrighted by whoever shot them.
 tests/corpus/tier-b/
+# PATCH-008: the local -PB pin file belongs in the corpus root, outside the
+# repository; this catches a copy dropped anywhere in the tree by mistake.
+irradiance-local-pins.toml
 *.DNG
 *.dng
 *.NEF

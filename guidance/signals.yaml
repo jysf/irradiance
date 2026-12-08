@@ -2992,6 +2992,11 @@ signals:
       ══ STAGE-043 CLOSE, 2026-12-08: ACCEPTED, moved to project-close, N=2. ══ Scheduled for
       the 0.3.0 release stage, which runs the semver check against 0.2.x anyway, or the next
       hygiene patch, whichever comes first. SPEC-124 added no public API and did not run it.
+      ══ PATCH-008, 2026-12-08: fixed in the patch pass, pending its verify. ══ app.just's
+      semver-check comment now says it fetches the baseline, and a new semver-check-offline
+      recipe (baseline 0.2.7 by default) finds the cached irradiance-<version> source under
+      CARGO_HOME's registry, refuses if it is missing, and runs both feature surfaces with
+      CARGO_NET_OFFLINE=true and --baseline-root. Status left for the ship to change.
   - id: verify-handoff-assumes-the-build-pr-is-still-open
     type: process-debt
     summary: "A verify handoff names the build branch as the verify PR's base, but the orchestrator may merge the build PR before the verify session starts; the verify then finds its base deleted and has to re-place its commit on main by itself."
@@ -3040,6 +3045,12 @@ signals:
       sat only in the notes. Cheap fix: a seed with the colour calibration and a
       WarpRectilinear (examples/fuzz-seeds.rs beside colour_mix_seed), red-proved by the same
       planted panic. For the 0.3.0 release stage or the next hygiene patch.
+      ══ PATCH-008, 2026-12-08: fixed in the patch pass, pending its verify. ══ examples/
+      fuzz-seeds.rs gains colour_ca_seed, the colour seed plus a three-plane WarpRectilinear
+      (synthetic coefficients), written as develop/mono-mix-colour-ca-default and
+      -alpha-half and demosaic/colour-cfa-calibrated-ca. A panic planted at the top of
+      mix_strips_shifted in a scratch copy: both smokes exit 1 while loading the branch's
+      seeds; with main's seeds both exit 0 after 61 s. Status left for the ship to change.
   - id: cost-audit-misreports-a-quoted-session-count
     type: process-debt
     summary: "just cost-audit rightly refuses a quoted totals.session_count such as \"4\", but its message reports \"0 sessions\", because the parser reads a non-integer as 0; the refusal is right and its wording misleads."
@@ -3055,3 +3066,8 @@ signals:
       which is done, so this residual would otherwise not be walked. Cheap fix: report the
       raw value when session_count is not a bare integer (for example, session_count "4" is
       not an integer). For the 0.3.0 release stage or the next hygiene patch.
+      ══ PATCH-008, 2026-12-08: fixed in the patch pass, pending its verify. ══
+      cost_totals_mismatch now names the value as written and adds, for example,
+      session_count "4" is not a bare number, read as 0; the refusal is unchanged.
+      cost-audit-red-proof gains the quoted case, red on main's _lib.sh. Status left for the
+      ship to change.
