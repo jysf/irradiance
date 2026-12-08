@@ -46,18 +46,18 @@ repo:
 # write why in `notes` — then set `cost.metering_source: none` in
 # .repo-context.yaml so the gate stops asking. Do not invent a number.
 handback:
-  status: null                     # completed | blocked | rejected
-  agent: null                      # the model that ACTUALLY ran (message.model) —
+  status: completed                # completed | blocked | rejected
+  agent: claude-opus-5-5           # the model that ACTUALLY ran (message.model) —
                                    #   to_agent above is a prediction from tier_map
-  verdict: null                    # verify handoffs: approved | punch-list | rejected
-  basis: null                      # transcript | agent-result | slash-cost | api-usage | estimate
-  tokens_total: null               # REAL combined count — what cost-audit reads
-  estimated_usd: null              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
-  duration_minutes: null
-  branch: null
-  pr: null
-  completed_at: null               # YYYY-MM-DD
-  notes: null                      # if unusual; double-quote it — an unquoted " #" starts a YAML comment
+  verdict: approved                # verify handoffs: approved | punch-list | rejected
+  basis: transcript                # transcript | agent-result | slash-cost | api-usage | estimate
+  tokens_total: 7831994            # REAL combined count — what cost-audit reads
+  estimated_usd: 5.79              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
+  duration_minutes: 20
+  branch: claude/spec-123-verify-5d5ce1
+  pr: 482
+  completed_at: 2026-12-07         # YYYY-MM-DD
+  notes: "Verify in a side session started by the PROJ-006 orchestrator. A FLOOR measured before the PR-number commit and the CI wait over transcript 07c8b0c7-35cb-4457-8d19-c2463d805d11.jsonl (50 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 100 + cache-creation 129,472 (all 1-hour) + cache-read 7,675,954 + output 26,468, priced per component at 5 and 25 USD per million (cache reads 0.1x, 1-hour writes 2x). Verdict approved; V-1 rustdoc nit fixed; V-2 nit and V-3 build-cost re-measure left for the ship."
   synced_at: null                  # stamped by `just handback-sync` — do not edit
 ---
 
@@ -123,7 +123,7 @@ this — it transcribes it. The reflection questions are part of completion.*
 
 ### Execution notes
 
-- **Branch / PR:** `claude/spec-123-verify-5d5ce1`, PR __PR__, base `feat/spec-123-filter-presets`.
+- **Branch / PR:** `claude/spec-123-verify-5d5ce1`, PR 482 (https://github.com/jysf/irradiance/pull/482), base `feat/spec-123-filter-presets`.
 - **Completed at:** 2026-12-07
 - **All acceptance criteria met?** yes, each re-checked here (Apple M4 Pro; corpus at
   `~/PSeven/experiments/crustimg_redo_plus/images`). Scratch scripts and output in the notes
@@ -250,10 +250,10 @@ successive floors. Not edited here: for the ship to re-measure and record.
 
 ### Cost self-report
 
-- **Tokens (total):** __TOK__
-- **Estimated USD:** __USD__ per component under `docs/cost-tracking.md` "Pricing" (5 and 25 USD
+- **Tokens (total):** 7,831,994 (a FLOOR: measured before the PR-number commit and the CI wait)
+- **Estimated USD:** 5.79 per component under `docs/cost-tracking.md` "Pricing" (5 and 25 USD
   per million, cache reads 0.1x, 1-hour cache writes 2x)
-- **Duration (minutes):** __DUR__
+- **Duration (minutes):** 20 (first to last transcript line at measurement)
 - **Source of the number:** this session's own transcript
   (`07c8b0c7-35cb-4457-8d19-c2463d805d11.jsonl`), deduplicated by `message.id`, largest
   `output_tokens` per message, input + cache creation + cache read + output.
