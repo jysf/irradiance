@@ -18,7 +18,7 @@ handoff:
   from_role: architect
   to_role: implementer             # implementer | verifier
   created_at: 2026-12-07
-  status: pending                  # pending | accepted | completed | rejected
+  status: completed                # pending | accepted | completed | rejected
 
 task:
   spec_id: SPEC-124
@@ -46,18 +46,17 @@ repo:
 # write why in `notes` — then set `cost.metering_source: none` in
 # .repo-context.yaml so the gate stops asking. Do not invent a number.
 handback:
-  status: null                     # completed | blocked | rejected
-  agent: null                      # the model that ACTUALLY ran (message.model) —
-                                   #   to_agent above is a prediction from tier_map
+  status: completed                # completed | blocked | rejected
+  agent: claude-opus-5-5           # the model that ACTUALLY ran (message.model)
   verdict: null                    # verify handoffs: approved | punch-list | rejected
-  basis: null                      # transcript | agent-result | slash-cost | api-usage | estimate
-  tokens_total: null               # REAL combined count — what cost-audit reads
-  estimated_usd: null              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
-  duration_minutes: null
-  branch: null
-  pr: null
-  completed_at: null               # YYYY-MM-DD
-  notes: null                      # if unusual; double-quote it — an unquoted " #" starts a YAML comment
+  basis: transcript                # transcript | agent-result | slash-cost | api-usage | estimate
+  tokens_total: 5764950            # REAL combined count — what cost-audit reads
+  estimated_usd: 4.43              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
+  duration_minutes: 23
+  branch: feat/spec-124-build-judge-filter-presets
+  pr: 485
+  completed_at: 2026-12-08         # YYYY-MM-DD
+  notes: "FLOOR, measured before the handback commit, PR and CI wait. Transcript 94b04346-69ba-4507-8ae1-6948183096d4.jsonl, 39 unique message.ids with the largest output_tokens each, all claude-opus-5-5, no subagents: input 78 + cache-creation 115,435 (all 1-hour) + cache-read 5,630,898 + output 18,539, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Re-sum at the ship."
   synced_at: null                  # stamped by `just handback-sync` — do not edit
 ---
 
@@ -212,43 +211,69 @@ If you cannot complete the task:
 
 ## Handback
 
-*Filled in by the receiving agent. The orchestrator does not reconstruct any of
-this — it transcribes it. The reflection questions are part of completion.*
-
 ### Execution notes
 
-- **Branch / PR:** [link]
-- **Completed at:** YYYY-MM-DD
-- **All acceptance criteria met?** yes/no (if no, explain)
-- **For `verify`:** the verdict — ✅ APPROVED (at commit SHA) / ⚠ PUNCH LIST / ❌ REJECTED
+- **Branch / PR:** `feat/spec-124-build-judge-filter-presets` (PR 485, cut from `origin/main`
+  ed38328; the design had already used `feat/spec-124-judge-filter-presets`).
+- **Completed at:** 2026-12-08
+- **All acceptance criteria met?** yes.
+  - **Red:** with the patch applied and no support module, `tests/preset_sheet.rs` does
+    not compile (`couldn't find file tests/support/preset_sheet.rs`).
+  - **AC0 to AC5:** `tests/filter_presets_leica.rs` 6 passed in 36 s with the corpus set
+    (peak RSS 2.29 GB, `/usr/bin/time -l`); 6 passed with it unset (`ac1: 0/2 CC0
+    file(s) present`). AC2's region: 0.894 of the M10, 0.996 of the Q2. AC4's printed
+    class sizes and means equal the design's probe to the code (quoted in the Judging
+    Record).
+  - **AC6:** `tests/preset_sheet.rs` 5 passed, the decoder red-proof included.
+  - **MT1 to MT3** (scratch worktree at `origin/main` ed38328, its own target directory,
+    removed afterwards; this tree's `src/` untouched): MT1 red in `ac2`, `ac5` (4 passed,
+    2 failed); MT2 red in `ac2`, `ac4`, `ac5`; MT3 red in `ac2`, `ac4`, `ac5`; unmutated
+    control 6 passed. Same failing lines as the design's run. Log in the notes folder,
+    `spec-124-build-mutants.txt`.
+  - **AC7:** `cargo build --release --all-features --example filter-presets`, then
+    `target/release/examples/filter-presets --out <scratchpad>/views/cc0
+    LEICA-M10/f5381888.dng LEICA-Q2/L1000750.DNG` exit 0, 14 PNGs (seven per file);
+    `--out ./target/spec124-refuse/x LEICA-M10/f5381888.dng` exit 2 ("refusing ...
+    inside the repository"), and `target/spec124-refuse` does not exist before or after;
+    `git status --short` afterwards lists only the five source files, no image.
+  - **AC8:** the Judging Record is filled; findings none.
+  - **AC9:** `git diff origin/main -- src/` is empty; no existing test edited;
+    `IRRADIANCE_CORPUS_DIR=... just test` exit 0, 1246 passed, 0 failed, 1 ignored;
+    `just lint-ci`, `fmt-check`, `doc-check`, `lint-no-allow`, `validate`, `cost-audit`,
+    `decisions-audit` all exit 0. The ledger row is added as drafted.
+- **For `verify`:** n/a (build).
 
 ### Cost self-report
 
-Mirror what you put in the `handback:` front-matter, and say where the number
-came from. **This is the number that lands in the spec** — the orchestrator
-transcribes it via `just handback-sync`, it does not estimate it.
-
-- **Tokens (total):** <real number, or null + why>
-- **Estimated USD:** <number, or null>
-- **Duration (minutes):** <estimate>
-- **Source of the number:** `/cost` | API `usage` | harness report | none available
+- **Tokens (total):** 5,764,950 (floor: measured before the handback commit, PR and CI
+  wait)
+- **Estimated USD:** 4.43 (input 78, cache-creation 115,435 at the 1-hour rate,
+  cache-read 5,630,898, output 18,539; claude-opus-5-5 at 5 and 25 USD per million)
+- **Duration (minutes):** 23
+- **Source of the number:** the session transcript, deduplicated by `message.id`
+  (`docs/cost-tracking.md` "Measuring a cycle")
 
 ### Drift and new artifacts
 
-- **New decisions emitted:**
-  - `DEC-NNN` — <title> (if any)
+- **New decisions emitted:** none.
 - **Deviations from spec:**
-  - [list]
-- **Follow-up work identified:**
-  - [any new specs that should be added to the stage's backlog]
+  - Branch name `feat/spec-124-build-judge-filter-presets` instead of the prompt's
+    `feat/spec-124-judge-filter-presets`, which the design PR had already used.
+  - None in content: the patch and prototype are applied unedited.
+- **Follow-up work identified:** none from judging (Findings: none). The Q2's Red sky is
+  milder than a film red filter's, which is `DEC-103` item 5's recorded cost of
+  non-negative weights; the maintainer may want to confirm at verify or ship that this is
+  acceptable for 0.3.0.
 
 ### Reflection (3 questions, short answers)
 
 1. **What was unclear in the spec or handoff that slowed you down?**
-   — <answer>
+   — Only the branch name, already taken by the design.
 
 2. **Was there a constraint or decision that should have been listed but wasn't?**
-   — <answer>
+   — No.
 
 3. **If you did this task again, what would you do differently?**
-   — <answer>
+   — Anchor text edits on whole lines: the spec quotes its own `## Judging Record`
+   heading inside AC8, and a substring match first replaced the wrong span (caught by
+   the diff stat and redone before commit).

@@ -335,14 +335,66 @@ reported, never re-bounded.
 
 ## Judging Record
 
-*Filled at build (AC8). Prose; numbers only for the CC0 M10 and Q2.*
+*Filled at build (AC8), 2026-12-07, on `feat/spec-124-build-judge-filter-presets` (base
+`origin/main` ed38328). Prose; numbers only for the CC0 M10 and Q2. Sheets viewed from
+`examples/filter-presets.rs` output in a scratch directory outside the repository, the
+six looks in the sheet's order: luminance, Yellow, Green (top row); Orange, Red, Ortho
+(bottom row). The figures are `ac4`'s printed class sizes and means, in codes, in the
+order Yellow, Green, Orange, Red, Ortho, luminance; they equal the design's probe to the
+code.*
 
-- **M10 (`f5381888`, CC0).** …
-- **Q2 (`L1000750`, CC0).** …
-- **Q3-PB (`leica_q3_01`, viewed locally only).** …
-- **M11-PB (`leica_m11_01`, viewed locally only).** …
-- **Attestation.** …
-- **Findings.** … (`J-N` lines, or "none")
+- **M10 (`f5381888`, CC0).** A brick factory wall over grass under a white sky; the
+  colour is muted, so the looks part gently. **Yellow** sits just above luminance on the
+  brick (warm 8734 against 8434) and just below it in the little blue sky there is (9649
+  against 9810): a mild yellow filter, as named. **Orange** lifts the brick further (9870)
+  and darkens the sky further (9432); **Red** lifts the brick most (12794, a little over
+  half a stop above luminance), fading the red disc on the grille towards the wall, and
+  darkens the sky most (8891). Yellow, Orange and Red step in that order on both classes, as `DEC-103` item 5 promises. **Green** lightens the
+  grass (foliage 13738 against 12614) and darkens the brick (6902); the red disc goes
+  dark with its white cross standing out. **Ortho** darkens the brick most (6215), turns
+  the red disc nearly black and raises the sky above every other look (10554); it also
+  darkens the grass below luminance (11484), as a red-blind, blue-heavy band would.
+  Neutrals (210,807 px) hold their tone under every look: the five means sit within 7
+  codes of each other around 10167. Every look does what its name says.
+- **Q2 (`L1000750`, CC0).** A ferry on a river under a clear blue sky that fills most of
+  the frame (sky 68.61 %). The sky is the clearest judge: **Red** renders it darkest
+  (6305 against luminance's 8107, about a third of a stop), **Orange** (7308) and
+  **Yellow** (7714) step back towards luminance, and **Ortho** renders it lightest
+  (9782), pale and close to the clouds. The river follows the sky. The ferry's red parts
+  go black under **Green** and **Ortho** and lighten through Yellow, Orange and Red (warm
+  3624, 4080, 5256 against 2890 and 2652). The bank's vegetation is lightest under
+  **Green** (foliage 4226 against 3831) and darkest under Red and Ortho (3451, 3381).
+  Neutrals (130,216 px) span 14 codes around 9218. Every look does what its name says.
+  Red's sky is darker than luminance's but not the near-black sky a deep red film filter
+  gives; that is the limit `DEC-103` item 5 already records ("what non-negativity costs":
+  the strongest non-negative red look is the red channel alone, and a sky darker than its
+  own red component needs a negative weight `DEC-083` refuses). Judged as the expected
+  result of the rule, not as a wrong value.
+- **Q3-PB (`leica_q3_01`, viewed locally only).** A large bare tree against a bright,
+  partly clouded sky, with a dark evergreen beside the trunk and leaf litter below.
+  **Yellow**, **Orange** and **Red** darken the blue gaps of the sky in turn, so the
+  clouds behind the branches gain separation, most under Red; the bright overcast parts
+  barely change, as a grey should not. **Ortho** pales the sky and flattens the clouds
+  into it, the opposite of Red, and **Green** keeps the sky near luminance while lifting
+  the evergreen slightly. The trunk, bark and ground are near-neutral and look the same
+  under every preset. Every look does what its name says.
+- **M11-PB (`leica_m11_01`, viewed locally only).** A brick railway bridge over a street,
+  low sun on the brickwork, blue sky with cloud at the upper right, bare trees. **Red**
+  lightens the sunlit brick and darkens the blue sky so the clouds stand out; **Orange**
+  and **Yellow** do the same less strongly, in that order. **Ortho** darkens the brick and
+  pales the sky; **Green** darkens the brick less than Ortho does and keeps the sky close
+  to luminance. The white balustrade and the shadowed road stay the same across the six,
+  as neutrals should. Every look does what its name says.
+- **Attestation.** No weight, `TABLE` entry or threshold was changed or tuned; nothing in
+  `src/` changed. The Q3-PB and M11-PB were rendered with `examples/filter-presets.rs`
+  only into a scratch directory outside the repository, viewed there as downscaled contact
+  sheets, and deleted afterwards. Nothing from them (no image, value, statistic or digest)
+  was committed, and no committed test reads them; the two entries above quote no number
+  from their pixels.
+- **Findings.** None. No look contradicts its name or `DEC-103` item 5 on any of the four
+  files, so no value change is suggested. The one observation, Red's sky on the Q2 being
+  mild beside a film red filter, is the documented cost of non-negative weights
+  (`DEC-103` item 5), not a value finding.
 
 ## Failing Tests
 
