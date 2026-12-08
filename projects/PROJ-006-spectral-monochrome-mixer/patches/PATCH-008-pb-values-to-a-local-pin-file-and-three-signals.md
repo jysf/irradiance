@@ -33,11 +33,20 @@ references:
 # Cost: patch + verify are the metered cycles — `just cost-audit` requires a
 # real tokens_total on both for a shipped patch. ship is main-loop (null-with-note).
 cost:
-  sessions: []
+  sessions:
+    - cycle: patch
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 32091548
+      estimated_usd: 23.06
+      duration_minutes: 240
+      recorded_at: 2026-12-08
+      notes: "Patch cycle in a side session started by the PROJ-006 orchestrator: the -PB values moved to a generated, gitignored local pin file (scripts/local-pins.py), the test support that merges it and skips without it, the cfg(test) warp geometries and perf_bench figures made synthetic, pb-guard with a red-proof and CI steps, semver-check-offline, the mix CA fuzz seeds red-proved by a planted panic, cost-audit's quoted session_count message, just test three ways (1,253 passed each), PR 490. A FLOOR measured before the cost commit and CI wait from transcript a9c7931c-fa87-477a-a38a-0458288993a1.jsonl (136 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 272 + cache-creation 423,610 (all 1-hour) + cache-read 31,545,753 + output 121,913, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The ship may recompute it over the whole transcript."
   totals:
-    tokens_total: 0
-    estimated_usd: 0
-    session_count: 0
+    tokens_total: 32091548
+    estimated_usd: 23.06
+    session_count: 1
 ---
 
 # PATCH-008: the -PB values move to a local pin file, and three tooling signals
@@ -186,7 +195,7 @@ Run in a SEPARATE session/agent from the patch pass (HANDOFF-254).
 
 ## Patch Completion
 
-- **Branch / PR:** `patch/patch-008-pb-values-to-local-pins`, PR TBD
+- **Branch / PR:** `patch/patch-008-pb-values-to-local-pins`, PR 490 (https://github.com/jysf/irradiance/pull/490)
 - **Fix summary:** every committed value derived from the -PB files moves to a local,
   generated, gitignored pin file that tier-B tests read when present; a guard keeps them
   out; three tooling signals fixed.
