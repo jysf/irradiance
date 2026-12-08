@@ -215,7 +215,6 @@ If you cannot complete the task:
 
 - **Branch / PR:** `feat/spec-124-build-judge-filter-presets` (PR 485, cut from `origin/main`
   ed38328; the design had already used `feat/spec-124-judge-filter-presets`).
-  PR that references this handoff.
 - **Completed at:** 2026-12-08
 - **All acceptance criteria met?** yes.
   - **Red:** with the patch applied and no support module, `tests/preset_sheet.rs` does
