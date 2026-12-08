@@ -5,7 +5,7 @@
 
 stage:
   id: STAGE-043                     # stable, zero-padded, continuous across the repo
-  status: active                    # proposed | active | shipped | cancelled | on_hold
+  status: shipped                   # proposed | active | shipped | cancelled | on_hold
   priority: medium                  # critical | high | medium | low
   target_complete: null             # optional: YYYY-MM-DD
 
@@ -15,14 +15,14 @@ repo:
   id: irradiance
 
 created_at: 2026-12-07
-shipped_at: null
+shipped_at: 2026-12-08
 
 # What part of the project's value thesis this stage advances.
 # If you can't articulate value_contribution, the stage may be
 # infrastructure-only — acceptable but flag it.
 value_contribution:
   advances: "the thesis's named filter looks: a colour Leica shooter picks Yellow, Green, Orange, Red or Ortho and gets the same mono on every body, through the weights-only mixer that already shipped"  # one sentence; which part of project.value.thesis
-  delivers: ["five named weight sets in the public API, each a non-negative [Rational; 3] summing to exactly one, usable with every mixer entry and the developed mix", "a provenance-ledger row per preset recording it as an approximation, with its source and licence class", "an oracle that goes red if a preset's value, sum, sign or ordering moves", "a judgement of the five looks on colour Leica files, committed only where the file is CC0"]  # user-visible capabilities this stage delivers
+  delivers: ["five named weight sets in the public API, each a non-negative [Rational; 3] summing to exactly one, usable with every mixer entry and the developed mix", "a provenance-ledger row per preset recording it as an approximation, with its source and licence class", "an oracle that goes red if a preset's value, sum, sign or ordering moves", "a judgement of the five looks on colour Leica files, committed only where the file is CC0", "Confirmed at close (2026-12-08): two specs shipped; color::FilterPreset publishes Yellow, Green, Orange, Red and Ortho as frozen non-negative weights summing to one (DEC-103), ledgered class 1 as approximations, pinned and recomputed by tests/filter_presets.rs, judged on the CC0 M10 and Q2 by tier-B checks and by eye on all four colour Leicas with no finding; every existing output unchanged (DEVELOP_VERSION 9, MONO_MIX_VERSION 1)"]  # user-visible capabilities this stage delivers
   explicitly_does_not: ["change the mixer, its row, its fade, MONO_MIX_VERSION or any existing output bit", "add negative weights, a slider, or any parameter to the mixer", "claim any preset reproduces a real filter's spectral response", "commit, fixture, digest or test anything derived from the Photography Blog (-PB) files", "download any filter or colour-matching data without the maintainer's explicit OK", "release (the release stage publishes the presets in 0.3.0)", "touch PROJ-007 or PROJ-008 files"]  # what this stage is NOT trying to do
 
 # Orchestration cost — the spend that has no spec to attach to (roadmap:
@@ -40,7 +40,20 @@ value_contribution:
 # orchestration genuinely has no observable split, add it to
 # STAGE_ORCH_COST_GRANDFATHERED by name rather than inventing a figure.
 orchestration_cost:
-  sessions: []                      # - tokens_total: N
+  sessions:
+    - tokens_total: 5687021
+      estimated_usd: 4.76
+      recorded_at: 2026-12-08
+      notes: "The STAGE-043 frame (PR 479), transcript 750a63b3-5d01-49a4-9c03-671c6bde26c8.jsonl, re-measured whole: 38 message.ids from 2026-12-07T23:19:27Z to 23:37:09Z, all claude-opus-5-5, no subagents. Deduped by message.id (largest output_tokens), priced at 5 / 25 USD per million with cache reads 0.1x and 1-hour writes 2x (no 5-minute writes): input 80 + cache-creation 128,889 (all 1-hour) + cache-read 5,530,002 + output 28,050. The earlier floor of about 4.26M and 3.89 USD was taken before the session ended."
+    - tokens_total: 22437650
+      estimated_usd: 14.70
+      recorded_at: 2026-12-08
+      notes: "FLOOR. The current PROJ-006 orchestrator session, transcript b87a17b3-7c98-4a1e-b918-395a6e50dc13.jsonl, from the maintainer's 'Merged, frame presets' at 2026-12-07T23:18:30Z to 2026-12-08T09:20:27Z, measured while it is still running (it waits on this close). Deduped by message.id (largest output_tokens), 126 message.ids, all claude-opus-5-5, no subagents, priced as above: input 318 + cache-creation 200,496 (all 1-hour) + cache-read 22,172,447 + output 64,389. Covers starting the frame, and dispatching and recording every cycle of SPEC-123 and SPEC-124, and starting this close. One context compaction falls in it (2026-12-08T05:06Z); its call is not in the transcript, so this is a floor, and its turns after this measurement (recording this close's merge) are not counted. Not counted anywhere, because it is PATCH-006 and PATCH-007 orchestration and patches have no orchestration field: 2026-12-07T08:43:03Z (where STAGE-041's close measured to) to 23:18:30Z, 89 message.ids, input 248 + cache-creation 272,645 + cache-read 14,996,737 + output 42,822 = 15,312,452 tokens, 11.30 USD, with one compaction (2026-12-07T18:59Z). Re-checked: the transcript up to 08:43:03Z re-sums to STAGE-041's 29,426,488 and 29.17 exactly, and the three windows add to the whole file's 67,176,590."
+    - tokens_total: 5791119
+      estimated_usd: 4.97
+      recorded_at: 2026-12-08
+      notes: "FLOOR. This close, transcript 5206b616-4584-4dec-a130-da1c8328a3d5.jsonl, taken before the commit (35 message.ids, deduped by message.id, claude-opus-5-5, no subagents, priced as above): input 70 + cache-creation 152,496 (all 1-hour) + cache-read 5,612,870 + output 25,683. The commit, push and CI watch come after it."
+                                    # - tokens_total: N
                                     #   estimated_usd: N
                                     #   recorded_at: YYYY-MM-DD
                                     #   notes: "framing + spec breakdown"
@@ -137,7 +150,9 @@ Order: 1, then 2.
 - [x] SPEC-123 (shipped on 2026-12-07, PR 483; 37.0M / $27.93, est. 42M) — [S] Five filter presets as frozen named weight sets (the [M] line, sized S at design because the prototype is complete; `DEC-103` accepted at the ship; design PR 480, build PR 481, verify PR 482, approved with one rustdoc nit fixed, V-2 reworded at the ship): `color::FilterPreset` (non-exhaustive: Yellow, Green, Orange, Red, Ortho) with `const fn weights() -> [Rational; 3]`, `const fn name()` and `ALL: &'static [FilterPreset]`. The rule: each primary's BT.709 luminance weight times the fraction of its nominal 100 nm band (blue 400, green 500, red 600 to 700) an ideal filter passes (long-pass at 495, 550, 590; band-pass 480 to 580 for Green and 420 to 520 for Ortho), renormalised. Frozen weights: Yellow 21260, 71520, 361 over 93141; Green 0, 14304, 361 over 14665; Orange 1063, 1788, 0 over 2851; Red 5315, 1788, 0 over 7103; Ortho 0, 894, 361 over 1255. Four weights sit exactly at zero by the rule; no look needs a negative weight. Oracle in `tests/filter_presets.rs`, synthetic only: exact pins, form and sum, the rule recomputed, ordering O1 to O7 and patch ordering P1 to P6, seven linear-sRGB patches within one code through both mixer paths on an identity-matrix fixture, in-process red-proof. Design probe: red on `main` (does not compile), 10 green on the prototype, lint clean, six mutants red. Class-1 ledger row and CHANGELOG line drafted for the build. No `irr` or example change
 - [x] SPEC-124 (shipped on 2026-12-08, PR 487; 39.8M / $30.87, est. 30M) — [S] Judge the five filter presets on the CC0 colour Leicas: tier-B checks on the CC0 M10 and Q2 only, relationships the frozen weights imply and no digest (every entry and the developed mix take every preset, the developed mix the composition of the mixed plane at every sample; each look within one code of its weights on the colour develop's unclamped linear sRGB below 0.75; neutrals keep their tone; measured sky, warm and foliage regions ordered as `DEC-103` item 5 promises, every pixel within one code and the means strictly; in-process red-proof; MT1 to MT3 red in a scratch worktree); a local viewer, `examples/filter-presets.rs`, rendering the five looks and luminance to PNGs outside the repository, with tier-A tests of its pure parts; a Judging Record in the spec, prose by eye, numbers only for the CC0 files, the -PB Q3 and M11 viewed locally only. No `src/` change, no DEC, no tuning: a suggested value change is a `J-N` finding for `DEC-103` and SPEC-123's oracle before 0.3.0. Design PR 484, build PR 485 (HANDOFF-252), verify PR 486 (HANDOFF-253), approved with no punch items. Judging Record findings: none; every look does what its name says on the M10, Q2, Q3-PB and M11-PB, the Q2's mild Red sky being `DEC-103` item 5's cost of non-negative weights. V-2 (the viewer's guard let `--out` into the main checkout around a `.claude/worktrees/` worktree) fixed at the ship in the viewer's support and example, nothing in `src/`
 
-**Count:** 2 shipped / 0 active / 0 pending (SPEC-123 and SPEC-124 shipped; the stage is ready to close)
+**Count:** 2 shipped / 0 active / 0 pending. **Closed 2026-12-08** (this close PR; the maintainer merges it).
+
+*At the stage close (2026-12-08): shipped. Two specs, every existing output unchanged; the costs are rolled up in the Stage-Level Reflection. Open Question 5 (the -PB-derived digests already in `tests/leica_colour.rs`) is still open and goes to the release stage untouched. Whether the Q2's mild Red sky (`DEC-103` item 5's cost of non-negative weights) is acceptable for 0.3.0 is the maintainer's call; the judging found it expected, not a wrong value. Next for PROJ-006: frame the release stage (0.3.0).*
 
 *At the SPEC-123 design (2026-12-07): the maintainer answered Open Questions 1 to 4; the first spec is at design with `DEC-103` proposed. Next: its build, verify and ship, then the judging spec. The stage is active.*
 
@@ -350,12 +365,131 @@ Question 5 blocks nothing in this stage.
 
 ## Stage-Level Reflection
 
-*Filled in when status moves to shipped.*
+*Filled in at the close, 2026-12-08, from the two specs' reflections, SPEC-124's Judging
+Record and the signals ledger.*
 
-- **Did we deliver the outcome in "What This Stage Is"?**
-- **How many specs did it actually take?**
-- **How many outlines survived unchanged?**
-- **What changed between starting and shipping?**
+- **Did we deliver the outcome in "What This Stage Is"?** Yes. A caller can pass a named
+  look where it passes weights today and gets the same mono on every body.
+  - Against the Success Criteria:
+    - Five presets are public: `color::FilterPreset` (non-exhaustive: Yellow, Green,
+      Orange, Red, Ortho), `weights()` returning the `[Rational; 3]` the mixer already
+      takes, `name()` and `ALL`. Every weight is non-negative and each set sums to exactly
+      one. The source is stated in `DEC-103`: BT.709 luminance times the fraction of each
+      primary's nominal band an ideal filter passes, renormalised (Open Question 1 (a)).
+    - Each preset has a class-1 row in `docs/provenance-ledger.md` that says it is an
+      approximation, from public specifications only. Nothing was downloaded.
+    - The oracle, `tests/filter_presets.rs`, goes red on a moved value, a broken sum or
+      sign, a broken ordering (O1 to O7, P1 to P6) or a wrong analytic patch result, with
+      an in-process red-proof (SPEC-123).
+    - Every existing output is unchanged: `DEVELOP_VERSION` 9, `MONO_MIX_VERSION` 1.
+      `cargo semver-checks` against the published 0.2.7 reported no semver update
+      required (run offline at SPEC-123's build and verify).
+    - The looks were judged on colour Leica files (SPEC-124). The committed tier-B checks
+      use only the CC0 M10 and Q2; the -PB Q3 and M11 were viewed locally and recorded as
+      prose. The Judging Record has no finding, and no weight moved.
+  - Nothing in `explicitly_does_not` shipped: no mixer change, no negative weight or
+    slider, no claim of a real filter's response, nothing from the -PB files committed,
+    nothing downloaded, no release, no PROJ-007 or PROJ-008 file touched.
+  - Left for the maintainer, not a defect: the Q2's Red sky is darker than luminance's
+    but milder than a deep red film filter gives. `DEC-103` item 5 records this as the
+    cost of non-negative weights (a darker sky needs a negative weight, which `DEC-083`
+    refuses). The build flagged it and the Judging Record judged it expected. Whether it
+    is acceptable for 0.3.0 is the maintainer's call; a change would be a new preset or a
+    `DEC-103` amendment before 0.3.0 freezes the values.
+- **How many specs did it actually take?** Two, as framed.
+  - Specs: 76,775,823 tokens and $58.80 against 72M estimated (1.07x).
+    - SPEC-123 37.0M/$27.93 (est. 42M, 0.88x)
+    - SPEC-124 39.8M/$30.87 (est. 30M, 1.33x)
+  - Orchestration: 33,915,790 tokens and $24.43, from the three entries above:
+    - The frame (PR 479), re-measured whole: 5.7M/$4.76.
+    - The current orchestrator's STAGE-043 window: 22.4M/$14.70, a floor (one compaction).
+    - This close: 5.8M/$4.97, a floor.
+  - Stage total: 110,691,613 tokens and $83.23 (specs 76,775,823 / $58.80 plus
+    orchestration 33,915,790 / $24.43; checked to add up).
+  - Not counted anywhere: the orchestrator's PATCH-006 and PATCH-007 stretch between
+    STAGE-041's cut-off and the maintainer's "Merged, frame presets", 15.3M/$11.30. Patches
+    have no orchestration field; their own cost blocks count their cycles.
+  - Orchestration was about three tenths of the stage's tokens and USD, against about a
+    seventh of the tokens and a fifth of the USD on STAGE-041. A two-spec stage pays the
+    frame and the close once, over little spec work.
+- **How many outlines survived unchanged?** 2 of 2. The frame (PR 479) wrote two prose
+  outlines in this file, not with `just frame-stage`.
+  - The presets line shipped within its framed scope. It was resized from M to S at its
+    design because the prototype was complete.
+  - The judging line shipped within its framed scope, the maintainer's answer (a) to Open
+    Question 4. It added a local viewer, `examples/filter-presets.rs`, that the frame had
+    allowed ("a local example program").
+  - The framing's licence findings held. The maintainer picked the class-1 rule, so the CIE
+    tables and the manufacturer curves were never needed.
+- **What changed between starting and shipping?** Little. The frame's Open Questions were
+  answered the day it merged, and both specs built what their designs said. The one
+  surprise was a tooling one: the viewer's out-of-repository guard did not cover the main
+  checkout around a `.claude/worktrees/` worktree (SPEC-124 V-2, fixed at its ship).
 - **Lessons that should update AGENTS.md, templates, or constraints?**
-- **Signals dispositioned at this close?**
+  - No AGENTS.md, template, constraint or DEC change landed at this close. Proposed for the
+    maintainer, none applied:
+    - The verify prompt or handoff template: check the build PR's state with `gh` before
+      cutting the verify commit; if it is merged, cut the verify from `main` and target
+      `main` (`verify-handoff-assumes-the-build-pr-is-still-open`, N=1). Or the
+      orchestrator holds the build PR open until the verify is in.
+    - The `just semver-check` recipe's comment, or a `semver-check-offline` recipe: the
+      offline form, `CARGO_NET_OFFLINE=true` and `--baseline-root` on the registry cache's
+      last published irradiance
+      (`semver-check-recipe-does-not-name-the-offline-baseline`, N=2). The release stage
+      runs this check anyway.
+    - The STAGE-041 close's four perf-AC lines and three design-template lines are still
+      the maintainer's, unchanged; no STAGE-043 spec had a time ceiling.
+  - For the release stage (0.3.0), carried open:
+    - Open Question 5: the -PB-derived digests already in `tests/leica_colour.rs` (its
+      `DevelopedPins`, for example) and any other tier-B test that pins a -PB file. This
+      stage did not touch them. The release decides what a published crate's repository
+      may contain.
+    - No fuzz seed reaches the developed mix's chromatic-aberration arm,
+      `mix_strips_shifted` (PATCH-007/V-4; new signal
+      `no-fuzz-seed-reaches-the-mix-ca-arm`).
+    - `just cost-audit` refuses a quoted `session_count` such as `"4"` but reports it as
+      "0 sessions" (PATCH-007/V-5; new signal
+      `cost-audit-misreports-a-quoted-session-count`).
+    - The semver-check offline baseline, above.
+- **Signals dispositioned at this close?** Every open or `watch` signal with
+  `disposition_at: stage-close` was walked, and `last_touched` was bumped to 2026-12-08.
+  - Accepted and moved to project-close, scheduled for the release stage or the next
+    hygiene patch: `semver-check-recipe-does-not-name-the-offline-baseline` (N=2).
+  - Added, open, project-close, for the release stage or the next hygiene patch:
+    `no-fuzz-seed-reaches-the-mix-ca-arm` and
+    `cost-audit-misreports-a-quoted-session-count`. Both were residuals recorded only in
+    the notes of other signals (one of them `done`), so a close could carry them past
+    unread.
+  - Stays `watch` at N=1, from SPEC-124: `verify-handoff-assumes-the-build-pr-is-still-open`
+    (process-debt) and `out-dir-guard-misses-the-checkout-around-a-worktree` (lesson).
+  - Stays `watch` at N=2 several-fold undershoots: `token-estimate-undershoots-corpus-probing-specs`.
+    SPEC-123 ran at 0.88x of its estimate and SPEC-124 at 1.33x, neither several-fold.
+  - Stays `watch` at N=1: `fuzz-ac-does-not-reach-the-new-entries` (STAGE-043 added no
+    entry a fuzz target must call; its V-4 residual is now its own signal) and
+    `design-failing-tests-not-rustfmt-clean`.
+  - Still `watch`, no new instance in SPEC-123 or SPEC-124 (15):
+    - `a-fix-inherits-the-precondition-of-the-thing-it-fixes`
+    - `probe-the-hard-assumption-at-frame-time`
+    - `patent-check-named-algorithms-at-frame`
+    - `saturating-as-cast-masks-explicit-clamp-in-quantize-tests`
+    - `confirm-pr-head-advanced-before-treating-pushed-commit-as-merged`
+    - `hostile-fixture-shadowed-by-an-earlier-guard`
+    - `closed-form-numeric-needs-extreme-magnitude-fixtures`
+    - `analytic-oracle-premise-must-survive-rounding`
+    - `parallel-tests-share-a-global-counter`
+    - `spec-must-carry-what-the-probe-number-depended-on`
+    - `a-faster-test-lane-can-blind-tests-that-measure-the-compiler`
+    - `red-first-covers-only-the-integration-suite`
+    - `preflight-tool-lists-are-hand-written`
+    - `fuzz-red-proof-copies-files-a-target-includes`
+    - `dng-validate-does-not-check-backward-version-against-opcodes`
 - **Should any spec-level reflections be promoted to stage-level lessons?**
+  - SPEC-123's "write a variant's rustdoc in terms of the final weight, not the rule's
+    intermediate" is N=1 and local to this enum. Not promoted.
+  - SPEC-123's "pre-register a mutant's expected red count from the form it will be written
+    in" is one more instance of the codified
+    `a-designed-mutant-must-be-able-to-fail-on-its-fixture` family. No new signal.
+  - SPEC-124's "size the design share of an estimate from the last spec's actual design"
+    is recorded on the token-estimate signal and not codified.
+  - SPEC-124's worktree guard lesson is recorded as its own `watch` signal; a second guard
+    keyed on `CARGO_MANIFEST_DIR` decides it.
