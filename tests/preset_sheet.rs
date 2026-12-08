@@ -16,8 +16,8 @@
 #[path = "support/preset_sheet.rs"]
 mod preset_sheet;
 
-use preset_sheet::{downscale, factor_for, out_dir_allowed, png_grey8, sheet};
-use std::path::Path;
+use preset_sheet::{downscale, factor_for, guarded_root, out_dir_allowed, png_grey8, sheet};
+use std::path::{Path, PathBuf};
 
 /// CRC-32 from a 256-entry table (the writer's is bitwise).
 fn crc(data: &[u8]) -> u32 {
@@ -212,6 +212,42 @@ fn ac6_output_stays_out_of_the_repository() {
         Path::new("/tmp/irradiance-filter-presets")
     ));
     assert!(out_dir_allowed(repo, Path::new("/work")));
+}
+
+/// `SPEC-124` ship, verify note V-2: run from a `.claude/worktrees/`
+/// worktree, the guard protects the main checkout that holds it, so an
+/// `--out` into the checkout (outside the worktree) is refused. The control
+/// shows the old guard, the manifest directory alone, allowed that path.
+#[test]
+fn v2_a_worktree_guards_its_main_checkout() {
+    let wt = Path::new("/work/irradiance/.claude/worktrees/spec-x");
+    let root = guarded_root(wt);
+    assert_eq!(root, PathBuf::from("/work/irradiance"));
+    // Control: the manifest directory alone lets the checkout through.
+    assert!(out_dir_allowed(wt, Path::new("/work/irradiance/out")));
+    // The fix: the checkout, the worktree and anything in either are refused.
+    for inside in [
+        "/work/irradiance",
+        "/work/irradiance/out",
+        "/work/irradiance/.claude/worktrees/spec-x/target/y",
+        "/work/irradiance/.claude/worktrees/other",
+    ] {
+        assert!(!out_dir_allowed(&root, Path::new(inside)), "{inside}");
+    }
+    assert!(out_dir_allowed(&root, Path::new("/work/irradiance-out")));
+    assert!(out_dir_allowed(
+        &root,
+        Path::new("/tmp/irradiance-filter-presets")
+    ));
+    // A plain checkout is its own root; a `.claude` not followed by
+    // `worktrees`, or a trailing one, changes nothing.
+    for plain in [
+        "/work/irradiance",
+        "/work/irradiance/.claude/settings",
+        "/work/irradiance/.claude",
+    ] {
+        assert_eq!(guarded_root(Path::new(plain)), PathBuf::from(plain));
+    }
 }
 
 /// AC6 (e), `oracle-must-be-shown-red`: the decoder accepts the honest file

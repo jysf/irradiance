@@ -50,14 +50,14 @@ handback:
   agent: claude-opus-5-5           # the model that ACTUALLY ran (message.model)
   verdict: null                    # verify handoffs: approved | punch-list | rejected
   basis: transcript                # transcript | agent-result | slash-cost | api-usage | estimate
-  tokens_total: 5764950            # REAL combined count — what cost-audit reads
-  estimated_usd: 4.43              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
-  duration_minutes: 23
+  tokens_total: 8670116            # REAL combined count — what cost-audit reads
+  estimated_usd: 6.20              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
+  duration_minutes: 54
   branch: feat/spec-124-build-judge-filter-presets
   pr: 485
   completed_at: 2026-12-08         # YYYY-MM-DD
-  notes: "FLOOR, measured before the handback commit, PR and CI wait. Transcript 94b04346-69ba-4507-8ae1-6948183096d4.jsonl, 39 unique message.ids with the largest output_tokens each, all claude-opus-5-5, no subagents: input 78 + cache-creation 115,435 (all 1-hour) + cache-read 5,630,898 + output 18,539, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Re-sum at the ship."
-  synced_at: null                  # stamped by `just handback-sync` — do not edit
+  notes: "FLOOR, measured before the handback commit, PR and CI wait. Transcript 94b04346-69ba-4507-8ae1-6948183096d4.jsonl, 39 unique message.ids with the largest output_tokens each, all claude-opus-5-5, no subagents: input 78 + cache-creation 115,435 (all 1-hour) + cache-read 5,630,898 + output 18,539, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Re-sum at the ship. RE-SUMMED AT THE SHIP over the whole transcript (55 unique message.ids, no subagents): input 110 + cache-creation 128,152 (all 1-hour) + cache-read 8,515,351 + output 26,503 = 8,670,116, so 6.20 USD; the floor above was 5,764,950 / 4.43."
+  synced_at: 2026-12-08
 ---
 
 # HANDOFF-252: judge the five filter presets on the CC0 colour Leicas

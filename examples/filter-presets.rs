@@ -20,7 +20,8 @@
 //!
 //! **The output stays out of git.** `DIR` defaults to
 //! `$TMPDIR/irradiance-filter-presets`, and the example refuses a `DIR` that
-//! is this repository or inside it. Images of a Photography Blog (`-PB`) file
+//! is this repository or inside it (from a `.claude/worktrees/` worktree,
+//! the main checkout that holds the worktree). Images of a Photography Blog (`-PB`) file
 //! are for looking at only: never commit, copy into the repository, digest or
 //! test them, and never tune a weight while looking at them (STAGE-043).
 
@@ -34,7 +35,7 @@ use irradiance::develop::{develop_with_into, output_dimensions_with, DevelopOpti
 use irradiance::ifd::{Container, Rational};
 use irradiance::plane::unpack_into;
 use irradiance::tone::encode_srgb8_into;
-use preset_sheet::{downscale, factor_for, out_dir_allowed, png_grey8, sheet};
+use preset_sheet::{downscale, factor_for, guarded_root, out_dir_allowed, png_grey8, sheet};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -147,7 +148,8 @@ fn main() -> ExitCode {
         rest.push(name.to_owned());
         base = parent;
     }
-    let repo = Path::new(env!("CARGO_MANIFEST_DIR"));
+    // In a `.claude/worktrees/` worktree, guard the main checkout around it too.
+    let repo = guarded_root(Path::new(env!("CARGO_MANIFEST_DIR")));
     let (Ok(repo), Ok(mut canon)) = (repo.canonicalize(), base.canonicalize()) else {
         eprintln!("cannot resolve the output directory");
         return ExitCode::FAILURE;

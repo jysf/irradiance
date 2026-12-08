@@ -6,19 +6,19 @@
 task:
   id: SPEC-124
   type: story                      # epic | story | task | bug | chore
-  cycle: design                    # frame | design | build | verify | ship
+  cycle: ship                      # frame | design | build | verify | ship
   blocked: false
   priority: medium                 # critical | high | medium | low
   complexity: S                    # XS | S | M | L | XL | XXL — the EXPECTED size, set at design
                                    #   (XL/XXL almost certainly means it's a stage, not a spec)
-  complexity_actual: null          # stamped at ship: what it ACTUALLY took, same scale.
+  complexity_actual: S             # stamped at ship: what it ACTUALLY took, same scale.
                                    #   Expected-vs-actual drift is what `just calibration` reads.
-  verify_verdict: null             # approved | punch-list | rejected — the OUTCOME of the verify
+  verify_verdict: approved         # approved | punch-list | rejected — the OUTCOME of the verify
                                    #   cycle, stamped by `just advance-cycle` when the spec leaves
                                    #   verify (same three verdicts Prompt 4 already returns).
                                    #   Recorded in front-matter, not just prose, so "verify never
                                    #   rejects anything" stops being a hunch and becomes a number.
-  verify_rounds: []                # every verify outcome, oldest first, appended by
+  verify_rounds: [approved]        # every verify outcome, oldest first, appended by
                                    #   `just advance-cycle` each time the spec leaves verify.
                                    #   verify_verdict keeps only the LAST one, so a spec sent
                                    #   back and then approved read as "approved": irradiance's
@@ -73,15 +73,45 @@ cost:
       agent: claude-opus-5-5
       interface: other
       basis: transcript
-      tokens_total: 12721094
-      estimated_usd: 11.08
-      duration_minutes: 21
+      tokens_total: 18208250
+      estimated_usd: 14.18
+      duration_minutes: 35
       recorded_at: 2026-12-07
-      notes: "FLOOR, measured before the design commit, PR and CI wait. Design in a side session started by the PROJ-006 orchestrator: a probe of the five presets on the CC0 M10 and Q2, the tier-B test file and the viewer's support module and example prototyped in the design worktree on main 7047c7c and then removed, the failing tests saved as a patch outside the repo (tier A red on main, tier B green on main by design), three mutants in a scratch worktree, this spec, HANDOFF-252 and the build prompt. Transcript 85a85dac-3864-40f6-8948-047009ad058a.jsonl, 55 unique message.ids with the largest output_tokens each, all claude-opus-5-5, no subagents: input 110 + cache-creation 264,663 (all 1-hour) + cache-read 12,366,388 + output 89,933, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Duration is the transcript span so far. Re-sum at the ship; counted here, so the STAGE-043 orchestration cost must not count this transcript again."
+      notes: "FLOOR, measured before the design commit, PR and CI wait. Design in a side session started by the PROJ-006 orchestrator: a probe of the five presets on the CC0 M10 and Q2, the tier-B test file and the viewer's support module and example prototyped in the design worktree on main 7047c7c and then removed, the failing tests saved as a patch outside the repo (tier A red on main, tier B green on main by design), three mutants in a scratch worktree, this spec, HANDOFF-252 and the build prompt. Transcript 85a85dac-3864-40f6-8948-047009ad058a.jsonl, 55 unique message.ids with the largest output_tokens each, all claude-opus-5-5, no subagents: input 110 + cache-creation 264,663 (all 1-hour) + cache-read 12,366,388 + output 89,933, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Duration is the transcript span so far. Re-sum at the ship; counted here, so the STAGE-043 orchestration cost must not count this transcript again. RE-SUMMED AT THE SHIP over the whole transcript (72 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents, no compaction): input 150 + cache-creation 279,553 (all 1-hour) + cache-read 17,829,622 + output 98,925 = 18,208,250, so 14.18 USD at the same per-component prices. Duration is the whole transcript span."
+    - cycle: build
+      handoff: HANDOFF-252
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 8670116
+      estimated_usd: 6.20
+      duration_minutes: 54
+      recorded_at: 2026-12-08
+      notes: "FLOOR, measured before the handback commit, PR and CI wait. Transcript 94b04346-69ba-4507-8ae1-6948183096d4.jsonl, 39 unique message.ids with the largest output_tokens each, all claude-opus-5-5, no subagents: input 78 + cache-creation 115,435 (all 1-hour) + cache-read 5,630,898 + output 18,539, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Re-sum at the ship. RE-SUMMED AT THE SHIP over the whole transcript (55 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents, no compaction): input 110 + cache-creation 128,152 (all 1-hour) + cache-read 8,515,351 + output 26,503 = 8,670,116, so 6.20 USD (verify note V-3); HANDOFF-252's handback carries the same figures. Duration is the whole transcript span."
+    - cycle: verify
+      handoff: HANDOFF-253
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 7983689
+      estimated_usd: 6.21
+      duration_minutes: 29
+      recorded_at: 2026-12-08
+      notes: "Verify in a side session started by the PROJ-006 orchestrator. A FLOOR measured before the verify commit, the PR and the CI wait over transcript 6d69d038-02ca-4d98-8946-7e3d47ef18d7.jsonl (35 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 70 + cache-creation 145,562 (all 1-hour) + cache-read 5,501,756 + output 25,074, priced per component at 5 and 25 USD per million (cache reads 0.1x, 1-hour writes 2x). Verdict approved, no punch items; two nits left for the ship (V-2, V-3). PR 485 was already merged to main (be5b0d1) when this verify started, so the verify PR targets main, not the deleted build branch. RE-SUMMED AT THE SHIP over the whole transcript (46 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents, no compaction): input 96 + cache-creation 156,461 (all 1-hour) + cache-read 7,797,283 + output 29,849 = 7,983,689, so 6.21 USD at the same per-component prices; HANDOFF-253's handback carries the same figures. Duration is the whole transcript span."
+    - cycle: ship
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 4888003
+      estimated_usd: 4.28
+      duration_minutes: 13
+      recorded_at: 2026-12-08
+      notes: "Ship in a side session started by the PROJ-006 orchestrator: handback-sync, the design, build and verify transcripts re-summed (the build's and verify's handbacks updated to match), the V-2 fix in the viewer's support and example with a test (nothing in src), the follow-ups table, the reflection, the timeline, archive, the STAGE-043 backlog and count (ready to close), the brief, and signals. A FLOOR, measured from transcript 2434b7da-7c59-4833-a8ad-a0c5597c9655.jsonl (30 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents) after just test and the gates, before the commit, the PR and the CI watch: input 60 + cache-creation 135,606 (all 1-hour) + cache-read 4,730,099 + output 22,238 = 4,888,003, so 4.28 USD, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Duration is the transcript first-to-last timestamp at measurement."
   totals:
-    tokens_total: 0
-    estimated_usd: 0
-    session_count: 0
+    tokens_total: 39750058
+    estimated_usd: 30.87
+    session_count: 4
+shipped_at: 2026-12-08
 ---
 
 # SPEC-124: Judge the five filter presets on the CC0 colour Leicas
@@ -486,25 +516,36 @@ class's lowest tone (`m = 0.02`, 1311 codes) by 131 codes, past its 107-code bou
 *Appended during **ship**. Three questions, short answers.*
 
 1. **What would I do differently next time?**
-   — <answer>
+   — Write the viewer's out-of-repository guard against the checkout that holds the
+   worktree, not just `CARGO_MANIFEST_DIR`: every cycle here ran in a
+   `.claude/worktrees/` worktree, inside the main checkout, so the guard as designed let
+   `--out` write into the checkout above it (V-2, fixed at this ship). And size the
+   estimate's design share from the last spec's actual design, not below it: SPEC-123's
+   design took 15.1M and this one was guessed at 13M; it took 18.2M.
 
 2. **Does any template, constraint, or decision need updating?**
-   — <answer — if yes but not done this session, record it in
-   `/guidance/signals.yaml`: `type: lesson` (with its N-count) for a recurring
-   coding pattern, `type: process-debt` for tooling/process friction. A close
-   then forces the decision. See `docs/signals.md`.>
+   — No `DEC-*` and no constraint change; no weight moved, so `DEC-103` stands as accepted.
+   Two signals: the new process-debt `verify-handoff-assumes-the-build-pr-is-still-open`
+   (V-1: PR 485 was merged before the verify started, so the verify's requested base was
+   gone), and the new lesson `out-dir-guard-misses-the-checkout-around-a-worktree` (V-2,
+   fixed here, N=1). Estimate evidence on `token-estimate-undershoots-corpus-probing-specs`.
 
 3. **Is there a follow-up spec I should write now before I forget?**
-   — <answer>
+   — No. This was STAGE-043's last backlog line; the stage is ready to close. The build's
+   note that the Q2's Red sky is milder than a film red filter's is `DEC-103` item 5's
+   recorded cost of non-negative weights, not a value finding; whether that is acceptable
+   for 0.3.0 is for the maintainer at the STAGE-043 close.
 
 4. **Where was the worst defect caught?** — one word from a fixed vocabulary so
    the defect-escape distribution is greppable across specs:
    `design` | `build` | `verify` | `ship` | `escaped` (reached prod/runtime) |
    `none` (clean first try).
-   — <one word>
+   — verify
    *(Runtime/operational defects — the escape-prone class — only exist once the
    artifact meets its real host. `escaped` here is a signal to strengthen the
-   §12 behavioral pre-flight for that surface.)*
+   §12 behavioral pre-flight for that surface.)* The viewer's guard gap (V-2), a local
+   example's nit, found by the verify and fixed at this ship. No library, value or test
+   defect in any cycle; nothing in `src/` changed.
 
 5. **What can a user do now that they couldn't before?** — one sentence,
    before → after; quote the confirming number if one exists, name the outcome
@@ -513,4 +554,21 @@ class's lowest tone (`m = 0.02`, 1311 codes) by 131 codes, past its 107-code bou
    `impact` field is transcribed from, and both halves are already written above
    (## Context is the before, ## Goal is the after): confirm the prediction,
    don't reconstruct it from memory.
-   — <answer | none>
+   — Before, the five presets were checked only on a synthetic identity-matrix fixture;
+   now they are checked on real colour Leica files (the CC0 M10 and Q2: every look within
+   one code of its weights on 89.4 % and 99.6 % of the plane, neutrals within 0.030 of
+   their tone, sky, warm and foliage ordered on every measured pixel), and a local viewer
+   renders all five for judging by eye; no library output changed.
+
+## Follow-ups
+
+Raised in the Judging Record (`J-N`, none), HANDOFF-252 (build) and HANDOFF-253 (verify,
+`V-N` ids). The design raised none. Nothing in the shipped weights, rule or API is open.
+
+| id | finding | disposition |
+|---|---|---|
+| `J-*` | The Judging Record's findings: none. No look contradicts its name or `DEC-103` item 5 on the M10, Q2, Q3-PB or M11-PB | none to carry; no value change suggested |
+| `V-1` | PR 485 was merged to `main` before the verify started, so the verify PR targeted `main` and its requested base (the build branch) no longer existed | `signal: verify-handoff-assumes-the-build-pr-is-still-open` — new, N=1, process-debt |
+| `V-2` | `out_dir_allowed` guards `CARGO_MANIFEST_DIR` only; run from a `.claude/worktrees/` worktree, that is the worktree, so `--out` into the main checkout above it was allowed | `fixed` — at this ship, in `tests/support/preset_sheet.rs` (`guarded_root`: a manifest path with `.claude/worktrees` guards the checkout before it) and `examples/filter-presets.rs` (the guard uses it); test `v2_a_worktree_guards_its_main_checkout` in `tests/preset_sheet.rs`, red with `guarded_root` mutated to return the manifest path; the example run from this ship's worktree with `--out` under the main checkout's `target/` exits 2 and creates nothing. Nothing in `src/`. Also recorded as the lesson `out-dir-guard-misses-the-checkout-around-a-worktree` |
+| `V-3` | The build's handback cost (5,764,950 / 4.43) was a floor | `fixed` — re-summed at this ship over the whole transcript, 8,670,116 / 6.20, in the build session and HANDOFF-252's handback; the design and verify floors re-summed the same way |
+| build handback note | The Q2's Red sky is darker than luminance's but milder than a film red filter's; the maintainer may want to confirm this is acceptable for 0.3.0 | `DEC-103` item 5's recorded cost of non-negative weights, judged expected in the Judging Record; for the maintainer at the STAGE-043 close, no spec |

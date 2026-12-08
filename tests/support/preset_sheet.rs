@@ -11,7 +11,7 @@
 // Each of the two crates that include this file uses a different subset.
 #![allow(dead_code)]
 
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
 
 /// The smallest integer factor `f ≥ 1` with `⌈w/f⌉ ≤ max_side` and
 /// `⌈h/f⌉ ≤ max_side`. `max_side` of 0 is treated as 1.
@@ -153,4 +153,30 @@ pub fn out_dir_allowed(repo: &Path, out: &Path) -> bool {
     }
     let (r, o) = (normal(repo), normal(out));
     !(o.len() >= r.len() && o[..r.len()] == r[..])
+}
+
+/// The directory the viewer's guard protects, given `CARGO_MANIFEST_DIR`
+/// (`SPEC-124` ship, verify note V-2). A Claude Code worktree sits at
+/// `<checkout>/.claude/worktrees/<name>`, inside the main checkout, so
+/// guarding the worktree alone would let `--out` write into the checkout
+/// above it. When `manifest` has a `.claude` component directly followed by
+/// `worktrees`, the root is the path before the last such `.claude`; anything
+/// else is its own root. Purely lexical; the caller canonicalises.
+pub fn guarded_root(manifest: &Path) -> PathBuf {
+    let parts: Vec<Component<'_>> = manifest.components().collect();
+    let names: Vec<Option<&std::ffi::OsStr>> = parts
+        .iter()
+        .map(|c| match c {
+            Component::Normal(n) => Some(*n),
+            _ => None,
+        })
+        .collect();
+    let cut = (0..names.len().saturating_sub(1)).rev().find(|&i| {
+        names[i] == Some(std::ffi::OsStr::new(".claude"))
+            && names[i + 1] == Some(std::ffi::OsStr::new("worktrees"))
+    });
+    match cut {
+        Some(i) => parts[..i].iter().collect(),
+        None => manifest.to_path_buf(),
+    }
 }
