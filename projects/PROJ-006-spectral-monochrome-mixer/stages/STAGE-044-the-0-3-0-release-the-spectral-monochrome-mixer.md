@@ -22,8 +22,8 @@ shipped_at: null
 # infrastructure-only — acceptable but flag it.
 value_contribution:
   advances: "the thesis's last success signal: a crates.io release onyx can pin exactly, with semver-check reporting additions only, so the mixer, the developed mix and the five filter presets reach onyx's Monochrom app from a published irradiance"  # one sentence; which part of project.value.thesis
-  delivers: ["irradiance 0.3.0 on crates.io (version per Open Question 3) with the linear-sRGB plane, the mixer at sensor geometry, the developed mix, the threaded develop and color::FilterPreset", "docs.rs documentation of all of it", "release notes that name every input whose result changes since 0.2.7 (STAGE-042's fixes under DEVELOP_VERSION 9, the new refusals) and every scratch_len that shrinks (SPEC-111, SPEC-112, SPEC-120)", "a published crate that carries nothing derived from the -PB files, if the maintainer answers Open Question 1 that way"]  # user-visible capabilities this stage delivers
-  explicitly_does_not: ["change library behaviour or any output bit (a defect found in prep is reported, not fixed)", "commit, fixture, digest or test anything from or derived from the -PB files", "publish, tag or download anything (the maintainer tags and publishes)", "move a filter preset's weights without the maintainer's answer to Open Question 2", "ship PROJ-007's colour writer or touch PROJ-007 or PROJ-008 files", "take the 0.3.0 seal batch from docs/rust-ecosystem-and-semver-decisions.md unless the maintainer asks (Open Question 3)"]  # what this stage is NOT trying to do
+  delivers: ["irradiance 0.3.0 on crates.io (version per Open Question 3) with the linear-sRGB plane, the mixer at sensor geometry, the developed mix, the threaded develop and color::FilterPreset", "docs.rs documentation of all of it", "release notes that name every input whose result changes since 0.2.7 (STAGE-042's fixes under DEVELOP_VERSION 9, the new refusals) and every scratch_len that shrinks (SPEC-111, SPEC-112, SPEC-120)", "a published crate and a repository tree that carry nothing derived from the -PB files (Open Question 1 (c), answered 2026-12-08)"]  # user-visible capabilities this stage delivers
+  explicitly_does_not: ["change library behaviour or any output bit (a defect found in prep is reported, not fixed)", "commit, fixture, digest or test anything from or derived from the -PB files", "publish, tag or download anything (the maintainer tags and publishes)", "move a filter preset's weights (Open Question 2 answered (a): the five ship as frozen)", "negative weights or a film-red preset (planned after the release as their own stage; see Later)", "ship PROJ-007's colour writer or touch PROJ-007 or PROJ-008 files", "take the 0.3.0 seal batch from docs/rust-ecosystem-and-semver-decisions.md unless the maintainer asks (Open Question 3)"]  # what this stage is NOT trying to do
 
 # Orchestration cost — the spend that has no spec to attach to (roadmap:
 # orchestration + framing cost attribution). Framing a stage, deciding the spec
@@ -51,7 +51,7 @@ orchestration_cost:
 ## What This Stage Is
 
 PROJ-006's last stage: the release that takes STAGE-031, 034, 041, 042 and 043 to
-crates.io. When it ships, irradiance 0.3.0 (Open Question 3 confirms the number) is
+crates.io. When it ships, irradiance 0.3.0 (Open Question 3, answered 2026-12-08) is
 published with:
 - the white-balanced linear-sRGB plane;
 - the mixer at sensor geometry and the developed mix;
@@ -71,14 +71,14 @@ every input whose result changed since 0.2.7.
   0.2.7 (2026-11-25).
 - `main` holds about three weeks of unreleased work. `git diff --stat v0.2.7 main -- src`
   shows 12 files, +15,003 and -2,963 lines.
-- The presets are frozen once published (`DEC-103`). Open Question 2 is the maintainer's
-  last chance to move one before that.
+- The presets are frozen once published (`DEC-103`). The maintainer accepted the five
+  as they are (Open Question 2 (a)).
 
 ## Success Criteria
 
 - An offline `cargo semver-checks` against the published 0.2.7 reports additions only.
-  It runs with default features and with `--all-features`. Open Question 3 decides the
-  version.
+  It runs with default features and with `--all-features`. The version is 0.3.0 (Open
+  Question 3).
 - No existing output bit changes in the prep. `DEVELOP_VERSION` stays `"9"` and
   `MONO_MIX_VERSION` stays `"1"`. The release notes say `"9"` is new since 0.2.7, where
   it was `"8"`.
@@ -95,9 +95,10 @@ every input whose result changed since 0.2.7.
   - with `write` on and with it off (the SPEC-095 lane);
   - for `wasm32-unknown-unknown` (SPEC-096's gate);
   - `just package-targets-check` passes (PATCH-005).
-- The published package (`include = src/**/*.rs`, the manifest, the README and the two
-  licences) carries nothing derived from the -PB files, if Open Question 1 is answered
-  that way.
+- Neither the published package (`include = src/**/*.rs`, the manifest, the README and
+  the two licences) nor the repository tree carries a value derived from the -PB files
+  (Open Question 1 (c)). PATCH-008 moves them to a local pin file before the release spec
+  builds.
 - A cold verify reviews the prep before the maintainer tags. The maintainer tags the
   prep's merge commit by SHA with an annotated tag and publishes.
 
@@ -112,51 +113,79 @@ every input whose result changed since 0.2.7.
   - the packaged-crate lanes;
   - the release notes, drafted from `just release-notes PROJ-006` and each spec's
     Reflection Q5, then checked against `git diff v0.2.7`.
-- Whatever the maintainer's answers to Open Questions 1, 2 and 5 put before the release.
-  Each of those runs as its own patch or spec, never inside the release spec.
+- PATCH-008, the pre-release hygiene patch (Open Questions 1 and 5, both answered (a) or
+  (c) on 2026-12-08). It runs as its own patch before the release spec, never inside it.
 
 ### Explicitly out of scope
 - Any library behaviour change. A defect found in prep is reported, not fixed.
 - PROJ-007's colour writer (STAGE-035 to 038) and PROJ-008. Both are read-only here (Open
   Question 4).
-- SPEC-122 F-1 to F-3 (the padded-link harness patch), unless the maintainer folds them
-  into Open Question 5's patch.
+- SPEC-122 F-1 to F-3 (the padded-link harness patch). The maintainer did not fold them
+  into PATCH-008.
 - Reshaped-tile support (signal `reshaped-ljpeg-tile-support`). It waits for a Q2 file
   that needs it.
-- The draft "0.3.0 seal batch" (Open Question 3, part c).
+- The draft "0.3.0 seal batch" (Open Question 3, part c: left out).
+- Negative weights and a film-red preset (Open Question 2): a planned stage after the
+  release; see Later.
 
 ## Spec Backlog
 
 Specs are minted at design, as STAGE-042's and STAGE-043's were. `just frame-stage` was
-not run. The release spec is always last. Items 1 and 2 exist only if the maintainer's
-answers call for them. They may run in parallel; they touch different files.
+not run. Order: 1, then 2. The release spec builds on `main` after PATCH-008 merges, so its
+package check sees the cleaned tree.
 
-- [ ] (not yet written) — [S] Pre-release hygiene patch, PATCH-008 (if Open Question 1 is (b) or (c), or Open Question 5 is (a)). It removes the -PB-derived constants from what the crate publishes:
-  - the Q3 and SL3 `WarpRectilinear` sets and active areas in `src/warp.rs`'s `leica_geometries()` test helper, replaced with the CC0 Q2's and a synthetic set;
-  - with (c), also the -PB pins in `tests/`, moved to a local pin file outside the repository that tier-B tests read when present.
+- [ ] (not yet written) — [S] PATCH-008, pre-release hygiene (Open Questions 1 (c) and 5 (a)). No output bit changes; nothing is downloaded and no -PB file's pixels are read beyond what the moved tier-B tests already read locally.
+  - Every -PB-derived value moves out of `src/` and `tests/` into a local pin file outside the repository, which tier-B tests read when it is present and skip without otherwise:
+    - the Q3 and SL3 `WarpRectilinear` sets and active areas in `src/warp.rs`'s `leica_geometries()` test helper, replaced in the tree with the CC0 Q2's and a synthetic set;
+    - `tests/leica_colour.rs`: the M11 row of `PINS`, the Q3 and SL3 rows of `OPCODE_PINS` and `DEVELOPED_PINS`;
+    - `tests/develop_scratch.rs`: the Q3 and SL3 `scratch_len` values;
+    - whatever its own value-by-value audit finds in `tests/metadata_oracle.rs`, `tests/ifd_reader.rs`, `tests/plane_oracle.rs`, `tests/colour_sdk_stage3.rs`, `tests/develop_threaded.rs`, `tests/perf_bench.rs` and `examples/perf-bench.rs`.
+  - Prose measurements stay (rustdoc, the CHANGELOG, the specs). History is not rewritten.
+  - The three project-close signals: the semver recipe names the offline baseline (`semver-check-recipe-does-not-name-the-offline-baseline`); a committed fuzz seed reaches `mix_strips_shifted` (`no-fuzz-seed-reaches-the-mix-ca-arm`); the cost-audit message reports a quoted `session_count` truthfully (`cost-audit-misreports-a-quoted-session-count`).
+  - The local pin file's shape and location are fixed at its design. A guard that fails on a -PB name beside a literal value in a committed file is a design candidate.
 
-  Per Open Question 5, it also takes the three project-close signals. No output bit changes. Estimate 15M to 25M, from PATCH-006 and PATCH-007.
-- [ ] (not yet written) — [S] A preset change before the freeze (only if Open Question 2 is (b)): a `DEC-103` amendment or a new `FilterPreset` variant, SPEC-123's oracle re-pinned and re-proved red. No mixer change. Estimate about 30M, from SPEC-123's 37.0M less its rule work.
-- [ ] (not yet written) — [M] irradiance 0.3.0 release: the spectral monochrome mixer and the five filter presets. Two-phase, minted with `just new-release-spec`.
-  - The offline semver check, with default features and with `--all-features`, against the held 0.2.7.
+  Estimate 20M to 30M, from PATCH-006 and PATCH-007, raised for the audit and the pin-file reader.
+- [ ] (not yet written) — [M] irradiance 0.3.0 release: the spectral monochrome mixer and the five filter presets (Open Questions 3 and 4 answered). Two-phase, minted with `just new-release-spec`.
+  - The version is 0.3.0.
+  - The offline semver check, with default features and with `--all-features`, against the cached 0.2.7; the gate is additions only. The seal batch is left out.
   - The release notes name every changed input and every shrunk `scratch_len` since 0.2.7, with `DEVELOP_VERSION` 9.
   - The packaged-crate lanes: `write` on and off, wasm32, and `just package-targets-check`.
-  - The package list is checked for -PB-derived content.
+  - The package list is checked for -PB-derived content (after PATCH-008, none is expected).
+  - The prep checks `git diff v0.2.7..<prep> -- src/` for PROJ-007 code; 0.3.0 ships PROJ-006 only, and SPEC-102's build merge is held until the tag.
   - A cold verify.
   - The maintainer tags by SHA and publishes. Parallel PRs rebase their CHANGELOG entries after the prep merges.
 
   Sized M, not S: the notes span five stages and the most new surface since 0.2.0. Estimate 30M to 40M for the spec, from SPEC-095's 21.5M and SPEC-090's notes work.
 
-**Count:** 0 shipped / 0 active / 1 to 3 pending (Open Questions 1, 2 and 5 decide items 1 and 2)
+**Count:** 0 shipped / 0 active / 2 pending
 
 *At the frame (2026-12-08): proposed, with no spec written. crates.io's newest irradiance
 is 0.2.7, and the remote has tags up to `v0.2.7` (annotated, on `a360b4f`), with no
-`v0.3.0`. The frame session's cost is recorded at the close, as STAGE-043's frame was.
-Next: the maintainer answers Open Questions 1 to 5; then backlog items 1 and 2 if the
-answers call for them, then the release spec's design.*
+`v0.3.0`. The frame session's cost is recorded at the close, as STAGE-043's frame was.*
 
-**Estimate.** About 45M to 60M and $32 to $45 for the release with its orchestration,
-from STAGE-032's 44.6M / $30.69. Each conditional item adds its own estimate above.
+*Open Questions answered by the maintainer (2026-12-08, before the frame merged): Q1 (c),
+Q2 (a), Q3 0.3.0 with the offline check and no seal batch, Q4 (a), Q5 (a). The
+conditional preset-change spec is dropped and PATCH-008 is definite. Next: PATCH-008, then
+the release spec's design.*
+
+**Estimate.** About 65M to 90M and $47 to $65 for the stage with its orchestration: the
+release with its orchestration as STAGE-032 (44.6M / $30.69), scaled for the larger notes,
+plus PATCH-008.
+
+## Later (planned after the release, not framed)
+
+- **Negative weights, then a film-red preset.** The maintainer wants them, later, as their
+  own stage after 0.3.0 (answer to Open Question 2, 2026-12-08). In order:
+  - a DEC amending `DEC-083` that relaxes the weight check to admit negative weights,
+    with its proofs (the fixed-point row's range, the fade near clip, monotone highlights)
+    redone at the wider range;
+  - onyx consulted first; it said in 2026-11 that v1 does not need negative weights;
+  - a film-red style preset as a new `FilterPreset` variant, and a judging pass on the CC0
+    files, as SPEC-124 did.
+
+  It is additive: today's mixer refuses a negative weight, so admitting one changes no
+  accepted call's output, and the five shipped presets keep their weights (`DEC-103`'s
+  freeze). No DEC, spec or stage is written for it now.
 
 ## Design Notes
 
@@ -171,9 +200,9 @@ from STAGE-032's 44.6M / $30.69. Each conditional item adds its own estimate abo
   way and reported no semver update required. `just semver-check` is a bare
   `cargo semver-checks`, which resolves its baseline from crates.io. Signal
   `semver-check-recipe-does-not-name-the-offline-baseline` (N=2) asks for the recipe to
-  name the offline form (Open Question 5).
+  name the offline form; PATCH-008 does it (Open Question 5 (a)).
 - **Freezing.** Once 0.3.0 publishes `FilterPreset`, its weights never change (`DEC-103`).
-  So Open Question 2 has to be answered before the release spec's build.
+  Open Question 2 (a) keeps all five as they are.
 - **No PROJ-007 code in the cut.** Before Phase 2, the release spec checks
   `git diff v0.2.7..<prep> -- src/` for anything from PROJ-007. SPEC-102 is at design. If
   its build merged before the tag, the colour writer would ship unannounced. The maintainer
@@ -207,7 +236,7 @@ Read-only audit at framing. Nothing was changed, downloaded or run against a -PB
 - `tests/develop_scratch.rs`: the Q3's and SL3's `scratch_len` values (60,496,384 and
   120,992,768), derived from their geometry.
 - The following name -PB paths in skip-if-absent sweeps. They were not audited value by
-  value at framing; the patch in backlog item 1 does that.
+  value at framing; PATCH-008 does that.
   - `tests/metadata_oracle.rs`
   - `tests/ifd_reader.rs`
   - `tests/plane_oracle.rs`
@@ -225,11 +254,12 @@ rewrite is proposed.
 
 ## Risks
 
-- **The -PB values ship in the crate** if Open Question 1 is answered (a) or left open when
-  the release spec builds. The release spec's package-list check is the backstop. It
-  reports such content; it does not remove it.
+- **The -PB values ship in the crate** if the release spec builds before PATCH-008 merges.
+  The order (PATCH-008 first) is the guard, and the release spec's package-list check is
+  the backstop. It reports such content; it does not remove it.
 - **A preset changes after publication.** That is a silent output change for every caller
-  that resolves a name, so Open Question 2 must be settled before the build.
+  that resolves a name. Open Question 2 is answered (a): none moves. The later
+  negative-weight stage adds a variant and never edits the five.
 - **Parallel PRs land in the prep window.** PROJ-007's SPEC-102 build, or a hygiene PR,
   could put entries under `[0.3.0]`, as PR 343 did for 0.2.7. Signal
   `parallel-pr-changelog-entries-land-under-the-promoted-version` covers this: tag by SHA,
@@ -239,9 +269,21 @@ rewrite is proposed.
 
 ## Open Questions
 
-None is answered at framing. Each lists its options and the frame's recommendation; the
-maintainer decides. Questions 1, 2 and 3 block the release spec's design. Question 4 needs
-only an acknowledgement. Question 5 decides backlog item 1's contents.
+**Answered by the maintainer on 2026-12-08** (binding; relayed by the PROJ-006
+orchestrator):
+1. **(c).** Every -PB-derived value moves out of `src/` and `tests/` into a local pin file
+   outside the repository. Prose measurements stay. No history rewrite. PATCH-008 is
+   definite.
+2. **(a).** The Q2's mild Red sky is accepted for 0.3.0; the five presets ship frozen.
+   Negative weights are wanted later, as their own stage after the release (see Later):
+   a DEC amending `DEC-083`, onyx consulted, then a film-red style `FilterPreset` variant
+   and a judging pass. The conditional preset-change spec is dropped.
+3. **0.3.0.** semver-check runs offline against the cached 0.2.7, with default features
+   and with all features. The seal batch is left out.
+4. **(a).** 0.3.0 ships PROJ-006 only; SPEC-102's build merge is held until the tag.
+5. **(a).** All three project-close signals go into PATCH-008.
+
+The questions as framed, with their options and the frame's recommendations:
 
 1. **The -PB-derived values (STAGE-043's Open Question 5).** What happens to them before
    0.3.0? See Licence and Provenance Findings: the Q3 and SL3 warp sets in `src/warp.rs`
@@ -362,8 +404,8 @@ only an acknowledgement. Question 5 decides backlog item 1's contents.
 
 ### Depends on
 - STAGE-031, STAGE-034, STAGE-041, STAGE-042, STAGE-043: shipped.
-- The maintainer's answers to Open Questions 1, 2, 3 and 5, and an acknowledgement of
-  Question 4.
+- The maintainer's answers to Open Questions 1 to 5: given 2026-12-08.
+- PATCH-008 merged before the release spec builds.
 - External: the maintainer's annotated tag by SHA and `cargo publish`.
 
 ### Enables
