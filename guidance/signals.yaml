@@ -2462,6 +2462,12 @@ signals:
       debugging and hand mutants, not corpus probing, so the four-cycle sum keeps working as
       the remedy. The design-template line proposed at the STAGE-034 close is still the
       maintainer's call.
+      ══ SPEC-123 SHIP, 2026-12-07: an overestimate, an S spec, about 0.88 times ══
+      Estimate 42M as a four-cycle sum (design 16M, build 10M, verify 11M, ship 5M); actual,
+      re-summed from the transcripts: design 15.1M, build 6.3M, verify 9.9M, ship 5.7M as a
+      floor, 37.0M in all (27.93 USD). The build came in well under its guess (the prototype
+      was complete at design, so the build transcribed it). No corpus probing in any cycle.
+      Not an undershoot; no count change.
   - id: single-perf-sweep-cannot-judge-a-thin-time-ceiling
     type: process-debt
     summary: "A pre-registered time ceiling with a margin under about 2 % cannot be judged from one just perf-bench sweep on this laptop: about one child process in five runs 25 to 35 % slow for its whole life and does not reproduce, and runs outside that mode still spread by a few percent. A single sweep under the ceiling can be luck; acceptance should rest on repeated runs of the target rows, or the harness should flag a slow-mode child."
@@ -2934,3 +2940,19 @@ signals:
       per body, and keep the rounds' slow-child replacement as the guard, with the habit of
       running the rounds first. Proposed with the other perf-AC lines; no STAGE-041 spec
       follows to apply it.
+  - id: semver-check-recipe-does-not-name-the-offline-baseline
+    type: process-debt
+    summary: "just semver-check runs a bare cargo semver-checks, which resolves its baseline from crates.io; under the no-download rule a cycle has to work out by itself that the published crate already sits in the local cargo registry cache and can be passed with --baseline-root offline."
+    evidence: "N=2, SPEC-123 build and verify (HANDOFF-250, HANDOFF-251, 2026-12-07). Both ran cargo semver-checks with CARGO_NET_OFFLINE=true and --baseline-root on the cached published irradiance 0.2.7 source (202 checks, 202 pass, 58 skip, no semver update required), and both reflections asked for that form in the recipe's comment. Finding the recipe in app.just and whether it would fetch cost the build a few turns."
+    bar: null
+    status: watch
+    disposition_at: stage-close
+    first_flagged: 2026-12-07
+    last_touched: 2026-12-07
+    raised_by: claude
+    notes: |
+      Recorded at the SPEC-123 ship. Cheap fix: a line in app.just's semver-check comment
+      giving the offline form (CARGO_NET_OFFLINE=true, --baseline-root on the registry
+      cache's irradiance-<last published version>), or a semver-check-offline recipe that
+      finds that directory and refuses if it is missing. For the next hygiene patch or the
+      0.3.0 release stage, which runs the semver check against 0.2.x anyway.

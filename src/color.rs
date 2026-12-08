@@ -1197,11 +1197,13 @@ pub enum FilterPreset {
     /// little. An approximation, not a real filter's response.
     Green,
     /// Orange: in the spirit of an orange long-pass filter, nominal cut-on
-    /// 550 nm. Removes blue and halves green against red. An approximation,
-    /// not a real filter's response.
+    /// 550 nm. Removes blue and passes half of green's band, so green's weight
+    /// (0.63) falls below luminance's and red's (0.37) rises above it. An
+    /// approximation, not a real filter's response.
     Orange,
     /// Red: in the spirit of a red long-pass filter, nominal cut-on 590 nm.
-    /// Removes blue and keeps a tenth of green, so red dominates. An
+    /// Removes blue and passes a tenth of green's band, so red's weight (0.75)
+    /// dominates and green's (0.25) is about a third of luminance's. An
     /// approximation, not a real filter's response.
     Red,
     /// Ortho: in the spirit of a blue band-pass filter, nominal centre

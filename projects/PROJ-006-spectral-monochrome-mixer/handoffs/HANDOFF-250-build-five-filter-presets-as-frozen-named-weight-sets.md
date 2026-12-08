@@ -58,7 +58,7 @@ handback:
   pr: null                         # set in the PR description; the PR is opened after this commit
   completed_at: 2026-12-07         # YYYY-MM-DD
   notes: "FLOOR, measured before the handback commit. Transcript 7a079208-90ea-4235-873b-c093f3ff840c.jsonl, 30 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents: input 62 + cache-creation 108398 (all 1-hour) + cache-read 4271473 + output 11643, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Duration is the transcript span to that point. Re-sum at the ship."
-  synced_at: null                  # stamped by `just handback-sync` — do not edit
+  synced_at: 2026-12-07
 ---
 
 # HANDOFF-250: five filter presets as frozen named weight sets

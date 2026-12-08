@@ -21,7 +21,7 @@ repo:
 created_at: 2026-12-07
 supersedes: null
 superseded_by: null
-status: proposed                   # proposed by SPEC-123's design (2026-12-07); accepted at the SPEC-123 ship; jysf accepts by merging the ship PR
+status: accepted                   # proposed by SPEC-123's design (2026-12-07); accepted at the SPEC-123 ship, 2026-12-07 (verify HANDOFF-251 approved it); jysf accepts by merging the ship PR
 deciders: [jysf, claude]           # jysf chose the source, the API shape and the names (STAGE-043 Open Questions 1 to 3, answered 2026-12-07); claude derived the rule's numbers
 
 affected_scope:
@@ -221,3 +221,25 @@ Six mutants of the table, names and order were each caught by four to six tests.
 - Judging (STAGE-043's second spec) may still move a value before 0.3.0, through this DEC
   and SPEC-123's oracle. After 0.3.0, only a new variant can.
 - `docs/provenance-ledger.md` gains a class-1 row marking the presets as an approximation.
+
+## Accepted at the SPEC-123 ship (2026-12-07)
+
+Design PR 480 (merged as `a5fc674`), build PR 481 (merged as `66c9c70`), verify PR 482
+(approved at `1336504`, on `main` at `be3014d`).
+
+- **The table stands as designed.** The build transcribed the prototype unchanged; the
+  cold verify re-derived the five sets from items 2 and 3 alone in exact rationals
+  (Python `fractions`, sharing nothing with the crate or the test), five of five field
+  for field, and typed them by hand through every mixer entry and both develop entries,
+  byte-identical.
+- **Measured.** Six designed mutants red at design and at the build (M5 turned seven tests
+  red at the build, written in a non-lowest form), eight more at the verify, none
+  surviving. `cargo semver-checks` offline against the cached published 0.2.7: no semver
+  update required (additions only, item 7). `MONO_MIX_VERSION` `"1"` and
+  `DEVELOP_VERSION` `"9"` unchanged.
+- **Rustdoc only, no value.** The verify wrote the four zero weights in the enum's table
+  over their common denominator (V-1, as item 3's form has them); the ship reworded the
+  Orange and Red variant lines, which described the passed fraction as if it were the
+  weight (V-2). No value, rule, name, order or API moved in either.
+- **Still open before 0.3.0.** Judging, STAGE-043's second spec, may move a value through
+  this DEC and SPEC-123's oracle (Consequences); after 0.3.0 only a new variant can.
