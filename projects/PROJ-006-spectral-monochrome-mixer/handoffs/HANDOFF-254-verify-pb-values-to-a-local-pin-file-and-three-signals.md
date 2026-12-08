@@ -18,7 +18,7 @@ handoff:
   from_role: architect
   to_role: verifier             # implementer | verifier
   created_at: 2026-12-08
-  status: pending                  # pending | accepted | completed | rejected
+  status: completed                # pending | accepted | completed | rejected
 
 task:
   spec_id: PATCH-008
@@ -46,18 +46,18 @@ repo:
 # write why in `notes` — then set `cost.metering_source: none` in
 # .repo-context.yaml so the gate stops asking. Do not invent a number.
 handback:
-  status: null                     # completed | blocked | rejected
-  agent: null                      # the model that ACTUALLY ran (message.model) —
+  status: completed                     # completed | blocked | rejected
+  agent: claude-opus-5-5                      # the model that ACTUALLY ran (message.model) —
                                    #   to_agent above is a prediction from tier_map
-  verdict: null                    # verify handoffs: approved | punch-list | rejected
-  basis: null                      # transcript | agent-result | slash-cost | api-usage | estimate
-  tokens_total: null               # REAL combined count — what cost-audit reads
-  estimated_usd: null              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
-  duration_minutes: null
-  branch: null
-  pr: null
-  completed_at: null               # YYYY-MM-DD
-  notes: null                      # if unusual; double-quote it — an unquoted " #" starts a YAML comment
+  verdict: punch-list                    # verify handoffs: approved | punch-list | rejected
+  basis: transcript                      # transcript | agent-result | slash-cost | api-usage | estimate
+  tokens_total: 8705991               # REAL combined count — what cost-audit reads
+  estimated_usd: 6.29              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
+  duration_minutes: 50
+  branch: claude/patch-008-verify-fbe6a9
+  pr: 491
+  completed_at: 2026-12-08               # YYYY-MM-DD
+  notes: "Verify of PATCH-008 in a side session. FLOOR measured before the commit and CI wait from transcript aefddece-2054-417f-878c-b32000948d00.jsonl (57 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 114 + cache-creation 125,129 (all 1-hour) + cache-read 8,550,075 + output 30,673, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Punch list: three -PB-derived figures left in test comments and two pb-guard blind spots; the package is clean."                      # if unusual; double-quote it — an unquoted " #" starts a YAML comment
   synced_at: null                  # stamped by `just handback-sync` — do not edit
 ---
 
@@ -172,38 +172,114 @@ this — it transcribes it. The reflection questions are part of completion.*
 
 ### Execution notes
 
-- **Branch / PR:** [link]
-- **Completed at:** YYYY-MM-DD
-- **All acceptance criteria met?** yes/no (if no, explain)
-- **For `verify`:** the verdict — ✅ APPROVED (at commit SHA) / ⚠ PUNCH LIST / ❌ REJECTED
+- **Branch / PR:** `claude/patch-008-verify-fbe6a9`, PR 491 (https://github.com/jysf/irradiance/pull/491), based on `patch/patch-008-pb-values-to-local-pins` (PR 490 open).
+- **Completed at:** 2026-12-08
+- **All acceptance criteria met?** No. The package is clean, the library is unchanged, the moved
+  checks run and fail when their pins are mutated, and every gate is green, but three groups of
+  -PB-derived figures are still in test comments (V-1, V-2), and pb-guard has two blind spots
+  that let them through (V-3).
+- **For `verify`:** ⚠ PUNCH LIST, at `6dbf68a`.
+
+**Gates on `6dbf68a`, all exit 0:** `just validate`, `cost-audit`, `cost-audit-red-proof`,
+`gate-audit`, `pb-guard` (with the corpus: 389 files, check 1 0 findings, check 2 84 pin values
+0 findings), `pb-guard-red-proof`, `fmt-check`, `lint-ci`, `doc-check`,
+`semver-check-offline` (default and all features: no semver update required). CI on PR 490:
+every check green.
+
+**`just test`, bare, three ways:**
+- corpus set, pin file present: 17/17 present, local-pins present; 1,253 passed, 0 failed, 1 ignored.
+  With `--nocapture`: AC7 colour 2/2, opcode CA 3/3, opcode develop 3/3, scratch literals 4 of 4.
+- corpus set, pin file moved aside (restored after, byte-identical): 14/14 present, local-pins SKIP;
+  1,253 passed, 0 failed, 1 ignored; the same tests read 1/1 and 1 of 4, the SL3 bad-column test
+  skips by name.
+- `IRRADIANCE_CORPUS_DIR` unset: every corpus file SKIP; 1,253 passed, 0 failed, 1 ignored.
+
+**No vacuous pass.** A scratch copy of the pin file with one value changed in each of the 11 pin
+tables (via `IRRADIANCE_LOCAL_PINS`) fails all six consumers: the three AC7 tests, AC8, the
+develop-scratch test and the scratch-literals test. A second copy with one SL3 warp coefficient and
+the M11 `bytes` changed fails the CA test and `corpus_files_match_their_pinned_sha256`.
+
+**The pins are the registered ones.** `just local-pins --out <scratch>` with
+`IRRADIANCE_CORPUS_DIR` at an empty directory writes a file byte-identical to the local one
+(no -PB file read; the script imports no network module and reads only `git show 80bc39f:`).
+All 49 numeric and digest values of its pin tables occur in `80bc39f`'s `tests/leica_colour.rs`,
+`tests/develop_scratch.rs` or manifest. `.gitignore` names the file, and an `--out` inside the
+work tree is refused ("not ignored by git: refusing").
+
+**The library.** `git diff 80bc39f HEAD -- src/` touches only `src/warp.rs`, every hunk inside
+`mod tests` (from line 1335). `DEVELOP_VERSION` is "9" and `MONO_MIX_VERSION` "1", unchanged.
+
+**The package.** `cargo package --list --offline`: 22 entries, `src/**/*.rs` and metadata only.
+A copy of exactly those files: pb-guard (with the pin file) 0 and 0; my own sweep of every pin
+value (including the `[[file]]` notes' figures) and every literal the patch removed found only
+16383, the coincidental `src/tone_table.rs` entries (the table was added on 2026-10-27, before any
+-PB file entered the corpus) and the width 9536 in `src/color.rs` (judged below).
+
+**pb-guard.** Red on `80bc39f` with the regenerated pin file: check 1, 29 findings; check 2, 126
+(both as the patch says); check 1 alone also fails (rc 1). On a scratch copy of the branch: a pin
+coefficient planted in `src/lib.rs` is caught by check 2; a -PB path beside a planted hex is caught
+by check 1. CI `cost-data` runs both `pb-guard.py` and `pb-guard-red-proof.sh`.
+
+**Signals.**
+- `semver-check-offline 9.9.9` exits 1 naming the directory it looked for.
+- Fuzz, scratch copies only, the CI command with an emptied corpus, a panic planted as the first
+  statement of `mix_strips_shifted`: branch seeds, `develop` rc 1 and `demosaic` rc 1 at the plant;
+  `80bc39f`'s seeds, rc 0 (929,623 and 1,651,099 runs in 61 s); the unplanted branch, rc 0 for 61 s
+  on both. `cargo run --example fuzz-seeds` in a clean copy rewrites every seed byte-identically,
+  and the CA sets are round synthetic numbers.
+- cost-audit: the red-proof is green; with `80bc39f`'s `_lib.sh` its new case fails ("0 sessions").
+- The patch's cost entry adds up: 272 + 423,610 + 31,545,753 + 121,913 = 32,091,548; 23.06 USD at
+  the Pricing rule with 1-hour writes.
+
+**The "left in place" items.**
+- 512 and 16383: acceptable. The CC0 Q2 (`LEICA-Q2/L1000750.DNG`) has BlackLevel 512 and WhiteLevel
+  16383 in the committed manifest, and 16383 is the 14-bit maximum.
+- 9536 in `src/color.rs`'s `the_mix_column_table_is_the_column` (packaged): acceptable. It is a bare
+  sensor width that the three -PB bodies share, a camera fact rather than a value measured from a
+  file, and the test needs only a wide width. A later patch could use the synthetic geometry's
+  width instead, if the maintainer wants nothing -PB-shaped in the package.
+- The perf-bench body list, `examples/perf-bench.rs` and the other path-only files: names only.
+
+### Punch list
+
+- **V-1.** `tests/leica_colour.rs` lines 911 to 915 (AC8's doc comment) still state the SL3's
+  bad-photosite counts, its bad and changed column ranges and its crop's last column: the values the
+  patch moved to the pin file's `bad_columns` table. Lines 1033 to 1035 state the Q3's and SL3's
+  pre-SPEC-112 scratch length and `C`. `tests/colour_sdk_stage3.rs` line 21 states the SL3 bad-column
+  range. These are rustdoc in `tests/`, not packaged, but they restate the moved pins next to the
+  test that reads them. Fix: say "the pin file's counts" and drop the figures. The maintainer may
+  instead judge them prose under Q1 (c).
+- **V-2.** `tests/support/perf_bench.rs` lines 84 and 91 (comments in `parse_time_output`) still carry
+  the Q3-measured peak RSS figures that the patch replaced with synthetic ones in
+  `tests/perf_bench.rs`. Not packaged. Fix: use the synthetic figures.
+- **V-3.** pb-guard's check 2 does not match a comma-grouped integer (the prose form V-1 uses) or an
+  exact pin float written in exponent notation (planted in a scratch copy: missed). Fix: strip commas
+  between digit groups and compare floats by value; add both to the red-proof.
 
 ### Cost self-report
 
-Mirror what you put in the `handback:` front-matter, and say where the number
-came from. **This is the number that lands in the spec** — the orchestrator
-transcribes it via `just handback-sync`, it does not estimate it.
-
-- **Tokens (total):** <real number, or null + why>
-- **Estimated USD:** <number, or null>
-- **Duration (minutes):** <estimate>
-- **Source of the number:** `/cost` | API `usage` | harness report | none available
+- **Tokens (total):** 8,705,991 (a FLOOR, measured before the commit and the CI wait)
+- **Estimated USD:** 6.29
+- **Duration (minutes):** 50
+- **Source of the number:** harness transcript `aefddece-2054-417f-878c-b32000948d00.jsonl`, each
+  `message.id` once with its largest `output_tokens`, no subagents.
 
 ### Drift and new artifacts
 
-- **New decisions emitted:**
-  - `DEC-NNN` — <title> (if any)
+- **New decisions emitted:** none.
 - **Deviations from spec:**
-  - [list]
+  - The patch file said the CA seed's warp is in `OpcodeList1`; the seed puts it in `OpcodeList3`
+    (`colour_seed`'s `opcode_lists: [None, None, list3]`). Corrected in the patch file.
 - **Follow-up work identified:**
-  - [any new specs that should be added to the stage's backlog]
+  - V-1 to V-3 above, for the patch to fix before ship.
 
 ### Reflection (3 questions, short answers)
 
 1. **What was unclear in the spec or handoff that slowed you down?**
-   — <answer>
+   — Whether rustdoc inside `tests/` counts as prose under Q1 (c); I listed it as a punch item and left the call to the maintainer.
 
 2. **Was there a constraint or decision that should have been listed but wasn't?**
-   — <answer>
+   — No.
 
 3. **If you did this task again, what would you do differently?**
-   — <answer>
+   — Run the comma- and notation-aware value sweep first; it found what the guard could not.
