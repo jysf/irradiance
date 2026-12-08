@@ -11,6 +11,7 @@ RAW bytes ──► ifd ──► plane ──► develop ──► tone ──�
                                    geometry)     encode)
 
 Bayer DNG:  plane ──► demosaic ──► color ──► linear sRGB   (develop_color_into)
+Bayer DNG:  plane ──► demosaic ──► mix ──► develop ──► mono (DevelopOptions::mono_mix)
 ```
 
 ## What it is
@@ -47,7 +48,7 @@ It is deliberately a **library, not an application**
 - **Edition 2021**, MSRV `1.90` (the measured floor; the true floor is lower
   but unmeasured — see [`Cargo.toml`](Cargo.toml)).
 
-> **Status:** early (0.2.7, on crates.io). Uncompressed **monochrome** and
+> **Status:** early (0.3.0, on crates.io). Uncompressed **monochrome** and
 > **Bayer** DNG develop work end to end. Sensor planes stored as strips or
 > **tiles**, uncompressed or `Compression 7` (lossless-JPEG, SOF-3), decode
 > bit-exact through the public `plane::unpack_into`, and can be split into
@@ -65,7 +66,12 @@ It is deliberately a **library, not an application**
 > malformed tag it reads, instead of developing them wrongly. 0.2.6 also
 > refuses a tag that reads cleanly but is empty or the wrong shape. 0.2.7 adds a
 > monochrome DNG writer behind the opt-in `write` feature
-> ([below](#writing-a-monochrome-dng-feature-write)). Size the plane
+> ([below](#writing-a-monochrome-dng-feature-write)). 0.3.0 develops a colour
+> Bayer DNG to monochrome through caller weights or five frozen filter presets
+> ([below](#mixing-a-colour-dng-to-monochrome)), adds a threaded develop, applies
+> the Leica colour opcodes so the Leica Q2, Q3, SL3, M10 and M11 colour files
+> develop, and is a minor release because some results change: see
+> [`CHANGELOG.md`](CHANGELOG.md). Size the plane
 > buffer with `plane::validate` first: it checks the layout and your own pixel budget
 > before you allocate. See
 > [tested DNG modes](#tested-dng-modes), [`CHANGELOG.md`](CHANGELOG.md) and
@@ -86,7 +92,7 @@ real DNG ([source](https://github.com/jysf/irradiance-demo)). CI builds the libr
 | [`opcode`](src/opcode.rs) | `OpcodeList` byte-stream parser (DNG 1.7.0.0 Chapter 7): `FixBadPixelsConstant`, `GainMap`, `WarpRectilinear`; the required-processing check every develop entry runs first. |
 | [`warp`](src/warp.rs) | The `WarpRectilinear` geometric resampler. |
 | [`demosaic`](src/demosaic.rs) | Bayer (RGGB family) → camera-space linear RGB, Hamilton-Adams directional kernel. |
-| [`color`](src/color.rs) | Camera RGB → linear sRGB via the DNG colour matrices (dual-illuminant interpolation); `develop_color_into` runs levels → demosaic → colour in one call. |
+| [`color`](src/color.rs) | Camera RGB → linear sRGB via the DNG colour matrices (dual-illuminant interpolation); `develop_color_into` runs levels → demosaic → colour in one call. The white-balanced linear-sRGB plane and the mono mixer at sensor geometry, and the five `FilterPreset` weight sets. |
 | [`tone`](src/tone.rs) | Display-encode layer: the sRGB OETF (IEC 61966-2-1) as table-driven encoders to linear `f32` or 8-/16-bit sRGB. |
 
 ## Usage
@@ -95,7 +101,7 @@ Add the crate from crates.io:
 
 ```toml
 [dependencies]
-irradiance = "0.2"
+irradiance = "0.3"
 ```
 
 End to end — read a DNG's bytes, develop, and display-encode to 8-bit sRGB:
@@ -147,10 +153,11 @@ let mut rgb = vec![0u16; w as usize * h as usize * 3];
 irradiance::color::develop_color_into(&sensor, &raw, &mut rgb)?;
 ```
 
-The colour path applies `OpcodeList2`'s `GainMap`s and `ActiveArea` →
-`DefaultCrop` → `Orientation` (the masked border is dropped) but not yet the
-other `OpcodeList` stages (`WarpRectilinear`, `FixBadPixelsConstant`) that
-`develop_into` runs.
+The colour path applies `OpcodeList1`'s first `FixBadPixelsConstant` on the
+mosaic, `OpcodeList2`'s `GainMap`s, a mandatory first `WarpRectilinear` (with
+the lateral chromatic-aberration step for a three-plane warp), and `ActiveArea` →
+`DefaultCrop` → `Orientation` (the masked border is dropped). It takes no
+options; an optional warp is skipped.
 
 ### Develop options (monochrome)
 
@@ -180,9 +187,48 @@ let mut scratch = vec![0u16; develop::scratch_len(&sensor, &options)?];
 develop::develop_with_scratch_into(&sensor, &raw, &mut image, &mut scratch, &options)?;
 ```
 
+### Mixing a colour DNG to monochrome
+
+The developed mix runs the monochrome develop (warp, framing, orientation) over
+a colour Bayer DNG mixed to one channel with linear-sRGB weights: three
+non-negative `Rational`s that sum to exactly one, or one of five frozen
+`color::FilterPreset`s (`Yellow`, `Green`, `Orange`, `Red`, `Ortho`; their
+weights never change once published). Set `DevelopOptions::mono_mix` and develop
+as usual:
+
+```rust
+use irradiance::color::FilterPreset;
+use irradiance::develop::{self, DevelopOptions};
+
+let mut options = DevelopOptions::default();
+options.mono_mix = Some(FilterPreset::Red.weights());
+
+let (w, h) = develop::output_dimensions_with(&sensor, &options)?;
+let mut mono = vec![0u16; w as usize * h as usize];
+develop::develop_with_into(&sensor, &raw, &mut mono, &options)?;
+```
+
+`color::mono_mix_plane_into` gives the same mixed plane at sensor geometry, with
+no warp, crop or orientation, for a consumer that applies those itself
+(`opcode::sensor_geometry_warp` names the warp to apply). The developed mix
+sizes its caller scratch with `develop::scratch_len` like the mono develop, and
+`develop_with_scratch_into` checks that length exactly: ask for it on every call
+rather than storing it. `color::MONO_MIX_VERSION` versions the mixer's output,
+alongside `DEVELOP_VERSION`.
+
+### Threaded develop
+
+`develop::develop_with_into_threaded` and `develop_with_scratch_into_threaded`
+take a thread count last and run the develop (the mono develop and the developed
+mix alike) over bands of rows, on threads scoped to the call. The output is
+bit-identical to `develop_with_into`'s for every thread count; `0` and `1` run
+on the calling thread. Size the threaded scratch with
+`develop::scratch_len_threaded`, which takes the same thread count.
+
 ### Decoding the plane in parallel
 
-irradiance stays single-threaded and dependency-free, but `plane::units` splits
+irradiance has no runtime dependencies and starts no thread unless you call a
+`_threaded` develop, but `plane::units` splits
 the plane into full-width row bands that decode independently. Each band is a
 contiguous run of the plane, so `split_at_mut` hands each thread its own slice
 with no `unsafe`, and the result equals `unpack_into` byte for byte:
@@ -358,6 +404,10 @@ waves:
   behind the `write` feature, with the EXIF block, XMP, descriptive tags,
   rendering hints and an optional caller JPEG preview, is released in 0.2.7
   (`SPEC-061`, `SPEC-081`, `SPEC-082`, `SPEC-094`).
+- **`PROJ-006` — spectral monochrome mixer** *(released in 0.3.0)*: the
+  white-balanced linear-sRGB plane and the mono mixer at sensor geometry, the
+  developed mix, five frozen filter presets, the Leica colour opcodes on the
+  colour entries, the threaded develop, and smaller develop scratch.
 
 Intentionally **not** implemented yet (by design, not omission): lossless-JPEG
 component layouts other than `Nf = 1` and `Nf = 2`, compressions other than `1` and `7`,
