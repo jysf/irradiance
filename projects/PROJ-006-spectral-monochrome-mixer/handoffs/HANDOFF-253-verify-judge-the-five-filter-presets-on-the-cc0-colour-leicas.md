@@ -55,7 +55,7 @@ handback:
   estimated_usd: 4.83              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
   duration_minutes: 14
   branch: claude/spec-124-verify-6258a5
-  pr: null
+  pr: 486
   completed_at: 2026-12-08         # YYYY-MM-DD
   notes: "Verify in a side session started by the PROJ-006 orchestrator. A FLOOR measured before the verify commit, the PR and the CI wait over transcript 6d69d038-02ca-4d98-8946-7e3d47ef18d7.jsonl (35 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 70 + cache-creation 145,562 (all 1-hour) + cache-read 5,501,756 + output 25,074, priced per component at 5 and 25 USD per million (cache reads 0.1x, 1-hour writes 2x). Verdict approved, no punch items; two nits left for the ship (V-2, V-3). PR 485 was already merged to main (be5b0d1) when this verify started, so the verify PR targets main, not the deleted build branch."
   synced_at: null                  # stamped by `just handback-sync` — do not edit
@@ -126,7 +126,7 @@ this — it transcribes it. The reflection questions are part of completion.*
 
 ### Execution notes
 
-- **Branch / PR:** `claude/spec-124-verify-6258a5`, PR PR_NUMBER, base `main`.
+- **Branch / PR:** `claude/spec-124-verify-6258a5`, PR 486 (https://github.com/jysf/irradiance/pull/486), base `main`.
 - **Completed at:** 2026-12-08
 - **All acceptance criteria met?** yes, each re-checked here (Apple M4 Pro; corpus at
   `~/PSeven/experiments/crustimg_redo_plus/images`). Scratch scripts and output in the notes
