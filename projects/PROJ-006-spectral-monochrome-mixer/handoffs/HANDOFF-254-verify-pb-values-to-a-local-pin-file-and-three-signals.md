@@ -55,7 +55,7 @@ handback:
   estimated_usd: 6.29              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
   duration_minutes: 50
   branch: claude/patch-008-verify-fbe6a9
-  pr: TBD
+  pr: 491
   completed_at: 2026-12-08               # YYYY-MM-DD
   notes: "Verify of PATCH-008 in a side session. FLOOR measured before the commit and CI wait from transcript aefddece-2054-417f-878c-b32000948d00.jsonl (57 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 114 + cache-creation 125,129 (all 1-hour) + cache-read 8,550,075 + output 30,673, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Punch list: three -PB-derived figures left in test comments and two pb-guard blind spots; the package is clean."                      # if unusual; double-quote it — an unquoted " #" starts a YAML comment
   synced_at: null                  # stamped by `just handback-sync` — do not edit
@@ -172,7 +172,7 @@ this — it transcribes it. The reflection questions are part of completion.*
 
 ### Execution notes
 
-- **Branch / PR:** `claude/patch-008-verify-fbe6a9`, PR TBD, based on `patch/patch-008-pb-values-to-local-pins` (PR 490 open).
+- **Branch / PR:** `claude/patch-008-verify-fbe6a9`, PR 491 (https://github.com/jysf/irradiance/pull/491), based on `patch/patch-008-pb-values-to-local-pins` (PR 490 open).
 - **Completed at:** 2026-12-08
 - **All acceptance criteria met?** No. The package is clean, the library is unchanged, the moved
   checks run and fail when their pins are mutated, and every gate is green, but three groups of
