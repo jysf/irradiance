@@ -908,11 +908,12 @@ fn ac7_the_opcode_files_develop() {
     assert!(mismatches.is_empty(), "AC7 digests: {mismatches:#?}");
 }
 
-/// `SPEC-098` AC8: the SL3's bad photosites. 27,651 equal its `Constant` (0),
-/// all in columns 9528 to 9535; 10,615 have a valid same-colour neighbour
-/// (counted here from `CFAPattern`) and 17,036 do not. The fix changes the
-/// plane in exactly 22,761 pixels, all in columns 9525 to 9535, and the
-/// developed crop ends at column 9523.
+/// `SPEC-098` AC8: the SL3's bad photosites. Every photosite equal to its
+/// `Constant` (0) lies in a run of columns at the right edge; some have a valid
+/// same-colour neighbour (counted here from `CFAPattern`) and the rest do not.
+/// The fix changes the plane only in columns at that edge, and the developed
+/// crop ends before them. The counts, column ranges and crop's last column are
+/// the local pin file's (`PATCH-008`), not written here.
 #[test]
 fn ac8_the_sl3_bad_columns_are_fixed() {
     // The counts are the local pin file's (`PATCH-008`); without it, skip.
@@ -1030,10 +1031,11 @@ fn ac8_the_sl3_bad_columns_are_fixed() {
 /// developed mix's `scratch_len` on the held Leicas as literals, with the
 /// default options and at `warp_alpha` 0, so `DEC-095`'s sizing is pinned on
 /// real files and not only by its formula. With the warp: `A + T + R + C`
-/// (`2A` before `SPEC-112`: Q3 and SL3 120,992,768, Q2 94,527,488). At
-/// `warp_alpha` 0 on the three with a CA step: `T + R + C`, grown by
-/// `C = 4·aw` (Q3 and SL3 343,296, Q2 303,264 before). The M11 has neither a
-/// warp nor a CA step: `T` both times. Only the sizes are read; no pixel.
+/// (`2A` before `SPEC-112`; Q2 94,527,488). At `warp_alpha` 0 on the three
+/// with a CA step: `T + R + C`, grown by `C = 4·aw` (Q2 303,264 before). The
+/// Q3, SL3 and M11 figures are the local pin file's (`PATCH-008`). The M11
+/// has neither a warp nor a CA step: `T` both times. Only the sizes are read;
+/// no pixel.
 #[test]
 fn verify_the_developed_mix_scratch_literals_on_the_held_leicas() {
     // The Q2's literals are committed (CC0); the Q3's, SL3's and M11's are

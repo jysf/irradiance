@@ -81,14 +81,14 @@ pub fn parse_time_output(stderr: &str) -> OsPeak {
     let mut peak = OsPeak::default();
     for line in stderr.lines() {
         let line = line.trim();
-        // GNU: "Maximum resident set size (kbytes): 1035360".
+        // GNU: "Maximum resident set size (kbytes): 976563".
         if let Some(rest) = line.strip_prefix("Maximum resident set size (kbytes):") {
             if let Ok(kb) = rest.trim().parse::<u64>() {
                 peak.rss = Some(kb * 1024);
             }
             continue;
         }
-        // BSD: "  1060208640  maximum resident set size".
+        // BSD: "  1000000512  maximum resident set size".
         if let Some(n) = line.strip_suffix("maximum resident set size") {
             if let Ok(b) = n.trim().parse::<u64>() {
                 peak.rss = Some(b);
