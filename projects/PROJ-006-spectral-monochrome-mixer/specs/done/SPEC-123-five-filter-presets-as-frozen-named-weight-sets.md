@@ -6,19 +6,19 @@
 task:
   id: SPEC-123
   type: story                      # epic | story | task | bug | chore
-  cycle: design                    # frame | design | build | verify | ship
+  cycle: ship                      # frame | design | build | verify | ship
   blocked: false
   priority: medium                 # critical | high | medium | low
   complexity: S                    # XS | S | M | L | XL | XXL — the EXPECTED size, set at design
                                    #   (XL/XXL almost certainly means it's a stage, not a spec)
-  complexity_actual: null          # stamped at ship: what it ACTUALLY took, same scale.
+  complexity_actual: S             # stamped at ship: what it ACTUALLY took, same scale.
                                    #   Expected-vs-actual drift is what `just calibration` reads.
-  verify_verdict: null             # approved | punch-list | rejected — the OUTCOME of the verify
+  verify_verdict: approved         # approved | punch-list | rejected — the OUTCOME of the verify
                                    #   cycle, stamped by `just advance-cycle` when the spec leaves
                                    #   verify (same three verdicts Prompt 4 already returns).
                                    #   Recorded in front-matter, not just prose, so "verify never
                                    #   rejects anything" stops being a hunch and becomes a number.
-  verify_rounds: []                # every verify outcome, oldest first, appended by
+  verify_rounds: [approved]        # every verify outcome, oldest first, appended by
                                    #   `just advance-cycle` each time the spec leaves verify.
                                    #   verify_verdict keeps only the LAST one, so a spec sent
                                    #   back and then approved read as "approved": irradiance's
@@ -73,15 +73,45 @@ cost:
       agent: claude-opus-5-5
       interface: other
       basis: transcript
-      tokens_total: 10860166
-      estimated_usd: 9.28
-      duration_minutes: 15
+      tokens_total: 15076732
+      estimated_usd: 11.67
+      duration_minutes: 26
       recorded_at: 2026-12-07
-      notes: "FLOOR, measured before the design commit. Design in a side session started by the PROJ-006 orchestrator: a prototype of FilterPreset in the design worktree on main 5550c97, then reverted; the failing tests written as a patch outside the repo and shown red on main (E0432); six mutants in a scratch worktree; DEC-103, this spec, HANDOFF-250 and the build prompt. Transcript dff89b85-f13b-4a1b-87b1-1d164bfba0a7.jsonl, unique message.ids with the largest output_tokens each, all claude-opus-5-5, no subagents: input 108 + cache-creation 216938 (all 1-hour) + cache-read 10570244 + output 72876, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Duration is the transcript span so far. Re-sum at the ship; counted here, so the STAGE-043 orchestration cost must not count this transcript again."
+      notes: "FLOOR, measured before the design commit. Design in a side session started by the PROJ-006 orchestrator: a prototype of FilterPreset in the design worktree on main 5550c97, then reverted; the failing tests written as a patch outside the repo and shown red on main (E0432); six mutants in a scratch worktree; DEC-103, this spec, HANDOFF-250 and the build prompt. Transcript dff89b85-f13b-4a1b-87b1-1d164bfba0a7.jsonl, unique message.ids with the largest output_tokens each, all claude-opus-5-5, no subagents: input 108 + cache-creation 216938 (all 1-hour) + cache-read 10570244 + output 72876, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Duration is the transcript span so far. Re-sum at the ship; counted here, so the STAGE-043 orchestration cost must not count this transcript again. RE-SUMMED AT THE SHIP over the whole transcript (69 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents, no compaction): input 144 + cache-creation 227,350 (all 1-hour) + cache-read 14,768,929 + output 80,309 = 15,076,732, so 11.67 USD at the same per-component prices. Duration is the whole transcript span."
+    - cycle: build
+      handoff: HANDOFF-250
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 6295191
+      estimated_usd: 4.73
+      duration_minutes: 35
+      recorded_at: 2026-12-07
+      notes: "FLOOR, measured before the handback commit. Transcript 7a079208-90ea-4235-873b-c093f3ff840c.jsonl, 30 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents: input 62 + cache-creation 108398 (all 1-hour) + cache-read 4271473 + output 11643, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Duration is the transcript span to that point. Re-sum at the ship. RE-SUMMED AT THE SHIP over the whole transcript (41 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents, no compaction): input 86 + cache-creation 118,826 (all 1-hour) + cache-read 6,157,942 + output 18,337 = 6,295,191, so 4.73 USD, the same figure the verify measured (HANDOFF-251 V-3). Duration is the whole transcript span."
+    - cycle: verify
+      handoff: HANDOFF-251
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 9944924
+      estimated_usd: 7.05
+      duration_minutes: 31
+      recorded_at: 2026-12-07
+      notes: "Verify in a side session started by the PROJ-006 orchestrator. A FLOOR measured before the PR-number commit and the CI wait over transcript 07c8b0c7-35cb-4457-8d19-c2463d805d11.jsonl (50 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 100 + cache-creation 129,472 (all 1-hour) + cache-read 7,675,954 + output 26,468, priced per component at 5 and 25 USD per million (cache reads 0.1x, 1-hour writes 2x). Verdict approved; V-1 rustdoc nit fixed; V-2 nit and V-3 build-cost re-measure left for the ship. RE-SUMMED AT THE SHIP over the whole transcript (61 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents, no compaction): input 126 + cache-creation 137,501 (all 1-hour) + cache-read 9,775,877 + output 31,420 = 9,944,924, so 7.05 USD at the same per-component prices. Duration is the whole transcript span."
+    - cycle: ship
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 5708918
+      estimated_usd: 4.48
+      duration_minutes: 4
+      recorded_at: 2026-12-07
+      notes: "Ship in a side session started by the PROJ-006 orchestrator: handback-sync, the design, build and verify transcripts re-summed, DEC-103 accepted with the decisions index, the V-2 rustdoc reword (doc only), the follow-ups table, the reflection, the timeline, archive, the STAGE-043 backlog and count, the brief, and signals. A FLOOR, measured from transcript 5c146a9a-0cae-40c3-9f09-bc50e14292da.jsonl (38 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents) before the gates finished, the commit, the PR and the CI watch: input 76 + cache-creation 124,434 (all 1-hour) + cache-read 5,566,329 + output 18,079 = 5,708,918, so 4.48 USD, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Duration is the transcript first-to-last timestamp at measurement."
   totals:
-    tokens_total: 0
-    estimated_usd: 0
-    session_count: 0
+    tokens_total: 37025765
+    estimated_usd: 27.93
+    session_count: 4
+shipped_at: 2026-12-07
 ---
 
 # SPEC-123: five filter presets as frozen named weight sets
@@ -388,31 +418,46 @@ and Red's centres, which breaks P2 and P5.
 *Appended during **ship**. Three questions, short answers.*
 
 1. **What would I do differently next time?**
-   — <answer>
+   — Write the variant rustdoc in terms of the final weight, not the rule's passed
+   fraction: Orange's "halves green" and Red's "keeps a tenth of green" read as weights
+   while they were `t`, and Red's green weight is about a third of luminance's, not a
+   tenth (V-2, reworded at this ship). And pre-register a mutant's expected red count from
+   the form it will actually be written in (M5 in a non-lowest form turned seven tests red,
+   not the designed six).
 
 2. **Does any template, constraint, or decision need updating?**
-   — <answer — if yes but not done this session, record it in
-   `/guidance/signals.yaml`: `type: lesson` (with its N-count) for a recurring
-   coding pattern, `type: process-debt` for tooling/process friction. A close
-   then forces the decision. See `docs/signals.md`.>
+   — `DEC-103` is accepted at this ship, with an acceptance note. No template or
+   constraint change now. Both the build and the verify ran `cargo semver-checks` offline
+   against the published crate already in the local cargo registry cache
+   (`--baseline-root`, `CARGO_NET_OFFLINE=true`) and asked for that form in
+   `just semver-check`'s comment; recorded as the new signal
+   `semver-check-recipe-does-not-name-the-offline-baseline` for the next hygiene patch or
+   the 0.3.0 release stage. Estimate evidence on `token-estimate-undershoots-corpus-probing-specs`.
 
 3. **Is there a follow-up spec I should write now before I forget?**
-   — <answer>
+   — No new spec. STAGE-043's second spec, judging the presets on the CC0 colour Leica
+   files, is already in the stage backlog and is next; if judging moves a value, the
+   change goes back through `DEC-103` and this spec's oracle before 0.3.0 freezes it.
 
 4. **Where was the worst defect caught?** — one word from a fixed vocabulary so
    the defect-escape distribution is greppable across specs:
    `design` | `build` | `verify` | `ship` | `escaped` (reached prod/runtime) |
    `none` (clean first try).
-   — <one word>
+   — verify
    *(Runtime/operational defects — the escape-prone class — only exist once the
    artifact meets its real host. `escaped` here is a signal to strengthen the
-   §12 behavioral pre-flight for that surface.)*
+   §12 behavioral pre-flight for that surface.)* Two rustdoc nits only (V-1 the zero
+   weights' written form, V-2 the passed fraction worded as a weight). No value, rule,
+   API or output defect was found in any cycle.
 
-5. **What can a user do now that they couldn't before?** — one sentence,
-   before → after; quote the confirming number if one exists, name the outcome
-   if not. Write `none` if this spec has no user-visible outcome — that is a
-   real, greppable result, not a blank. This is the line a downstream work-log's
-   `impact` field is transcribed from, and both halves are already written above
-   (## Context is the before, ## Goal is the after): confirm the prediction,
-   don't reconstruct it from memory.
-   — <answer | none>
+## Follow-ups
+
+Raised in HANDOFF-250 (build, none of its own) and HANDOFF-251 (verify, `V-N` ids). The
+design raised none. Nothing in the shipped values, rule or API is open.
+
+| id | finding | disposition |
+|---|---|---|
+| `V-1` | The enum's rustdoc table wrote the four zero weights as a bare `0`, while `DEC-103` item 3 and the code write them over the common denominator | `fixed` — in the verify, PR 482 (`0/14665`, `0/2851`, `0/7103`, `0/1255` in `src/color.rs`'s `FilterPreset` table) |
+| `V-2` | Orange's and Red's variant docs ("halves green against red", "keeps a tenth of green") describe the passed fraction `t`, not the final weight (Red's green weight is 0.2517, about a third of luminance's 0.7152) | `fixed` — at this ship, doc only: the two variant lines in `src/color.rs` now say the filter passes half (a tenth) of green's band and give the resulting weights (Orange green 0.63 below luminance's, red 0.37 above; Red red 0.75, green 0.25 about a third of luminance's). No value, rule, name or API changed |
+| `V-3` | The build's handback cost (4,391,576 / 3.51) was a floor; the verify measured 6,295,191 / 4.73 | `fixed` — re-summed at this ship over the whole transcript, 6,295,191 / 4.73, recorded in the build session |
+| build and verify reflections | `just semver-check` resolves its baseline from crates.io; both cycles ran it offline with `--baseline-root` on the cached published crate and asked for that form in the recipe's comment | `signal: semver-check-recipe-does-not-name-the-offline-baseline` — new, N=2 (build and verify), for the next hygiene patch or the 0.3.0 release stage |

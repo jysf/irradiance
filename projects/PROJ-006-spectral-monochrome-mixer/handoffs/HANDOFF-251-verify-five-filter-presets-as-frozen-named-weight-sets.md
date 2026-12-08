@@ -58,7 +58,7 @@ handback:
   pr: 482
   completed_at: 2026-12-07         # YYYY-MM-DD
   notes: "Verify in a side session started by the PROJ-006 orchestrator. A FLOOR measured before the PR-number commit and the CI wait over transcript 07c8b0c7-35cb-4457-8d19-c2463d805d11.jsonl (50 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 100 + cache-creation 129,472 (all 1-hour) + cache-read 7,675,954 + output 26,468, priced per component at 5 and 25 USD per million (cache reads 0.1x, 1-hour writes 2x). Verdict approved; V-1 rustdoc nit fixed; V-2 nit and V-3 build-cost re-measure left for the ship."
-  synced_at: null                  # stamped by `just handback-sync` — do not edit
+  synced_at: 2026-12-07
 ---
 
 # HANDOFF-251: Verify five filter presets as frozen named weight sets
