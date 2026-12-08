@@ -9,5 +9,5 @@ Cycle prompts live in `prompts/SPEC-123-<cycle>.md`.
 
 - [x] **design** — completed 2026-12-07 (PR 480); DEC-103 proposed; failing tests in the notes folder (`spec-123-failing-tests.patch`)
 - [x] **build** — completed 2026-12-07; HANDOFF-250
-- [ ] **verify**
+- [x] **verify** — completed 2026-12-07 (PR __PR__), HANDOFF-251: approved at `1336504`; one rustdoc nit fixed (V-1, zero weights over their denominator)
 - [ ] **ship**

@@ -1165,10 +1165,10 @@ pub fn mono_mix_plane_rows_into(
 /// | Preset | Ideal filter (nominal) | Passes R, G, B | Weights `[R, G, B]` |
 /// |---|---|---|---|
 /// | [`Yellow`](Self::Yellow) | long-pass, cut-on 495 nm | 1, 1, 1/20 | `21260/93141, 71520/93141, 361/93141` |
-/// | [`Green`](Self::Green) | band-pass 480 to 580 nm (centre 530) | 0, 4/5, 1/5 | `0, 14304/14665, 361/14665` |
-/// | [`Orange`](Self::Orange) | long-pass, cut-on 550 nm | 1, 1/2, 0 | `1063/2851, 1788/2851, 0` |
-/// | [`Red`](Self::Red) | long-pass, cut-on 590 nm | 1, 1/10, 0 | `5315/7103, 1788/7103, 0` |
-/// | [`Ortho`](Self::Ortho) | band-pass 420 to 520 nm (centre 470) | 0, 1/5, 4/5 | `0, 894/1255, 361/1255` |
+/// | [`Green`](Self::Green) | band-pass 480 to 580 nm (centre 530) | 0, 4/5, 1/5 | `0/14665, 14304/14665, 361/14665` |
+/// | [`Orange`](Self::Orange) | long-pass, cut-on 550 nm | 1, 1/2, 0 | `1063/2851, 1788/2851, 0/2851` |
+/// | [`Red`](Self::Red) | long-pass, cut-on 590 nm | 1, 1/10, 0 | `5315/7103, 1788/7103, 0/7103` |
+/// | [`Ortho`](Self::Ortho) | band-pass 420 to 520 nm (centre 470) | 0, 1/5, 4/5 | `0/1255, 894/1255, 361/1255` |
 ///
 /// **Frozen.** A published preset's weights never change. A correction is a
 /// new variant, never an edit, so a caller that resolves a preset gets the same
