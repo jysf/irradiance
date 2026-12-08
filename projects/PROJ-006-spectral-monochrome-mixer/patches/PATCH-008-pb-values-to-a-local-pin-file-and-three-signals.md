@@ -216,7 +216,7 @@ Run in a SEPARATE session/agent from the patch pass (HANDOFF-254).
 
 ## Verify punch list — fix-up (HANDOFF-254, PR 491)
 
-The verify returned ⚠ PUNCH LIST: three figures derived from the -PB files left in test comments, and two spellings the guard's exact check missed. Fixed in a fix-up turn of the patch session on a new branch cut from main at `9c3267c` (both PR 490 and PR 491 merged), branch `patch/patch-008-fixup-punch-list`.
+The verify returned ⚠ PUNCH LIST: three figures derived from the -PB files left in test comments, and two spellings the guard's exact check missed. Fixed in a fix-up turn of the patch session on a new branch cut from main at `9c3267c` (both PR 490 and PR 491 merged), branch `patch/patch-008-fixup-punch-list`, PR 493 (https://github.com/jysf/irradiance/pull/493).
 
 - **V-1.** Test comments no longer carry -PB-derived figures:
   - `tests/leica_colour.rs` AC8 doc (the SL3's bad-photosite counts, column ranges and the crop's last column);
