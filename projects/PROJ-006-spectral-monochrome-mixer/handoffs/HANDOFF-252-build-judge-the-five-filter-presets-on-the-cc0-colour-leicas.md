@@ -54,7 +54,7 @@ handback:
   estimated_usd: 4.43              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
   duration_minutes: 23
   branch: feat/spec-124-build-judge-filter-presets
-  pr: null
+  pr: 485
   completed_at: 2026-12-08         # YYYY-MM-DD
   notes: "FLOOR, measured before the handback commit, PR and CI wait. Transcript 94b04346-69ba-4507-8ae1-6948183096d4.jsonl, 39 unique message.ids with the largest output_tokens each, all claude-opus-5-5, no subagents: input 78 + cache-creation 115,435 (all 1-hour) + cache-read 5,630,898 + output 18,539, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Re-sum at the ship."
   synced_at: null                  # stamped by `just handback-sync` — do not edit
@@ -213,8 +213,8 @@ If you cannot complete the task:
 
 ### Execution notes
 
-- **Branch / PR:** `feat/spec-124-build-judge-filter-presets` (cut from `origin/main`
-  ed38328; the design had already used `feat/spec-124-judge-filter-presets`); PR: see the
+- **Branch / PR:** `feat/spec-124-build-judge-filter-presets` (PR 485, cut from `origin/main`
+  ed38328; the design had already used `feat/spec-124-judge-filter-presets`).
   PR that references this handoff.
 - **Completed at:** 2026-12-08
 - **All acceptance criteria met?** yes.
