@@ -11,7 +11,7 @@
 task:
   id: PATCH-008
   type: patch                      # epic | story | task | bug | chore | patch
-  cycle: patch                     # patch | verify | ship  (collapsed from a spec's 5)
+  cycle: ship  # patch | verify | ship  (collapsed from a spec's 5)
   blocked: false
   priority: medium
   complexity: S                    # S | M  (an L fix is probably a spec, not a patch)
@@ -38,24 +38,43 @@ cost:
       agent: claude-opus-5-5
       interface: other
       basis: transcript
-      tokens_total: 32091548
-      estimated_usd: 23.06
+      tokens_total: 33092833
+      estimated_usd: 23.72
       duration_minutes: 240
       recorded_at: 2026-12-08
-      notes: "Patch cycle in a side session started by the PROJ-006 orchestrator: the -PB values moved to a generated, gitignored local pin file (scripts/local-pins.py), the test support that merges it and skips without it, the cfg(test) warp geometries and perf_bench figures made synthetic, pb-guard with a red-proof and CI steps, semver-check-offline, the mix CA fuzz seeds red-proved by a planted panic, cost-audit's quoted session_count message, just test three ways (1,253 passed each), PR 490. A FLOOR measured before the cost commit and CI wait from transcript a9c7931c-fa87-477a-a38a-0458288993a1.jsonl (136 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 272 + cache-creation 423,610 (all 1-hour) + cache-read 31,545,753 + output 121,913, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The ship may recompute it over the whole transcript."
+      notes: "Patch cycle in a side session started by the PROJ-006 orchestrator: the -PB values moved to a generated, gitignored local pin file (scripts/local-pins.py), the test support that merges it and skips without it, the cfg(test) warp geometries and perf_bench figures made synthetic, pb-guard with a red-proof and CI steps, semver-check-offline, the mix CA fuzz seeds red-proved by a planted panic, cost-audit's quoted session_count message, just test three ways (1,253 passed each), PR 490. A FLOOR measured before the cost commit and CI wait from transcript a9c7931c-fa87-477a-a38a-0458288993a1.jsonl (136 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 272 + cache-creation 423,610 (all 1-hour) + cache-read 31,545,753 + output 121,913, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Re-measured at ship over the transcript up to the orchestrator's fix-up message (lines before 1473; 143 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 288 + cache-creation 428,629 (all 1-hour) + cache-read 32,537,323 + output 126,593 = 33,092,833, 23.72 USD at the same rates; the floor was 32,091,548 and 23.06."
     - cycle: patch
       agent: claude-opus-5-5
       interface: other
       basis: transcript
-      tokens_total: 3823994
-      estimated_usd: 2.60
+      tokens_total: 5854522
+      estimated_usd: 3.86
       duration_minutes: 30
       recorded_at: 2026-12-08
-      notes: "Fix-up of the verify's punch list (HANDOFF-254, PR 491) in the same patch session, on a new branch from main 9c3267c: V-1 test comments, V-2 perf_bench support comments, V-3 pb-guard's exact check for comma-grouped and exponent spellings with red-proof cases 2a and 2b, the value sweep, just test three ways. A FLOOR measured before the cost commit and CI wait over the turn's part of transcript a9c7931c-fa87-477a-a38a-0458288993a1.jsonl from the orchestrator's message (23 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 48 (0.0002 USD) + cache-creation 32,535 all 1-hour (0.33) + cache-read 3,775,759 (1.89) + output 15,652 (0.39), at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x."
+      notes: "Fix-up of the verify's punch list (HANDOFF-254, PR 491) in the same patch session, on a new branch from main 9c3267c: V-1 test comments, V-2 perf_bench support comments, V-3 pb-guard's exact check for comma-grouped and exponent spellings with red-proof cases 2a and 2b, the value sweep, just test three ways. A FLOOR measured before the cost commit and CI wait over the turn's part of transcript a9c7931c-fa87-477a-a38a-0458288993a1.jsonl from the orchestrator's message (23 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 48 (0.0002 USD) + cache-creation 32,535 all 1-hour (0.33) + cache-read 3,775,759 (1.89) + output 15,652 (0.39), at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Re-measured at ship over the rest of the transcript from the orchestrator's message (line 1473 on; 34 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 70 + cache-creation 40,350 (all 1-hour) + cache-read 5,791,735 + output 22,367 = 5,854,522, 3.86 USD at the same rates; the floor was 3,823,994 and 2.60."
+    - cycle: verify
+      handoff: HANDOFF-254
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 11804491
+      estimated_usd: 8.31
+      duration_minutes: 50
+      recorded_at: 2026-12-08
+      notes: "Verify of PATCH-008 in a side session. FLOOR measured before the commit and CI wait from transcript aefddece-2054-417f-878c-b32000948d00.jsonl (57 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 114 + cache-creation 125,129 (all 1-hour) + cache-read 8,550,075 + output 30,673, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Punch list: three -PB-derived figures left in test comments and two pb-guard blind spots; the package is clean. Re-measured at ship over the whole transcript (73 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 148 + cache-creation 141,737 (all 1-hour) + cache-read 11,619,156 + output 43,450 = 11,804,491, 8.31 USD at the same rates; the floor was 8,705,991 and 6.29."
+    - cycle: ship
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 3326956
+      estimated_usd: 2.86
+      duration_minutes: 35
+      recorded_at: 2026-12-08
+      notes: "Ship in a side session started by the PROJ-006 orchestrator: the verify cost synced by handback-sync, the patch, fix-up and verify floors re-measured over their whole transcripts, CHANGELOG Fixed entry, three signals marked done, STAGE-044 backlog ticked, archive, just test with the corpus and pin file (1,253 passed, 0 failed, 1 ignored). A FLOOR measured before the commit, push and CI wait from transcript ed3ab7e0-41d0-46e9-a7fe-3343bf3cc0f0.jsonl (29 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 60 + cache-creation 90,658 (all 1-hour) + cache-read 3,222,562 + output 13,676, at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x."
   totals:
-    tokens_total: 35915542
-    estimated_usd: 25.66
-    session_count: 2
+    tokens_total: 54078802
+    estimated_usd: 38.75
+    session_count: 4
 ---
 
 # PATCH-008: the -PB values move to a local pin file, and three tooling signals
@@ -247,3 +266,9 @@ The verify returned ⚠ PUNCH LIST: three figures derived from the -PB files lef
   `just cost-audit` fails if the totals are not the sum of the sessions.
 - `just advance-cycle PATCH-NNN ship`, then `just archive-patch PATCH-NNN`.
 - **No stage bookkeeping** — a patch attaches to the project, not a stage.
+
+**Shipped 2026-12-08.** The verify (HANDOFF-254) approved after the fix-up (PR 493); V-1 to
+V-3 are fixed there and need no further disposition. The ship added the CHANGELOG
+`[Unreleased] → Fixed` entry, synced the verify cost, re-measured the patch, fix-up and
+verify floors over their whole transcripts, recorded its own cost as a floor, marked the
+three signals done, and ticked STAGE-044's backlog (this patch was framed there as item 1).

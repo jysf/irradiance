@@ -434,6 +434,26 @@ the patch lane files fixes here (`[Unreleased] → Fixed`), and a release spec
   - New synthetic, colour-calibrated fuzz seeds for the `develop` and `demosaic`
     targets reach the developed mono mix. Before, no seed carried a colour matrix,
     so neither 60-second CI fuzz smoke reached it.
+- **Values from unlicensed sample files leave the repository** (PATCH-008, PROJ-006).
+  Tests, test helpers and tooling; no library behaviour or pixel output changes,
+  and `DEVELOP_VERSION` stays `"9"` and `MONO_MIX_VERSION` `"1"`.
+  - Every value derived from the Photography Blog Leica sample files (the `-PB`
+    corpus paths, which carry no licence) is gone from `src/` and `tests/`: the
+    manifest's checksums and digests, the test warp geometries, and the tier-B pins,
+    scratch lengths and benchmark figures. Tier-B tests read them from a local pin
+    file outside the repository, rebuilt by `just local-pins`, and skip without it.
+    The in-tree test geometries are now the CC0 Q2's and synthetic ones.
+  - `just pb-guard` fails on a `-PB` name beside a pin-shaped literal (the
+    `cost-data` CI job runs this check) and, where the local pin file is present,
+    on any literal equal to one of its values, including comma-grouped and exponent
+    spellings; `just pb-guard-red-proof` proves both.
+  - `just semver-check-offline` runs the semver check against the published
+    baseline already in the local cargo registry cache, with no download, and
+    refuses if it is missing.
+  - New synthetic fuzz seeds for the `develop` and `demosaic` targets reach the
+    developed mix's chromatic-aberration correction.
+  - `just cost-audit` names a quoted `session_count` as written instead of
+    reporting it as 0 sessions.
 
 ## [0.2.7] - 2026-11-25
 
