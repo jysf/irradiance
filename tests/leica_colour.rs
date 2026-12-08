@@ -48,6 +48,13 @@
 //! every sample against that composition.
 //! ⚠ The Q3 (`LEICA-Q3-PB`) and SL3 (`LEICA-SL3-PB`) have no stated licence:
 //! never committed, copied or redistributed, and no CI test may need them.
+//!
+//! `PATCH-008`: no value read from or derived from the M11, Q3 or SL3 is in
+//! this file. Their pins (the digests, the warp sets, the scratch lengths and
+//! the SL3's bad-column counts) are read from the local pin file
+//! (`tests/support/corpus.rs`, `LocalPins`), which `scripts/local-pins.py`
+//! recreates from the history that registered them; without it these tests
+//! run on the M10 and Q2 alone and skip the three by name.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
@@ -56,7 +63,7 @@ mod ca_reference;
 #[path = "support/corpus.rs"]
 mod corpus;
 
-use corpus::{CorpusRoot, Manifest};
+use corpus::{CorpusRoot, LocalPins, Manifest};
 use irradiance::color::{
     develop_color_f32_into, develop_color_f32_into_threaded, develop_color_into,
     develop_color_into_threaded, mono_mix_plane_into, mono_mix_plane_rows_into, mono_mix_row,
@@ -88,24 +95,32 @@ struct Pins {
     developed_mix: u64,
 }
 
-const PINS: [Pins; 2] = [
-    Pins {
+/// The M10's pins (CC0, committed), then the M11's from the local pin file
+/// when it is present (`PATCH-008`).
+fn pins() -> Vec<Pins> {
+    let mut out = vec![Pins {
         path: M10,
         developed: (5976, 3984),
         develop_color: 0x7031_d21e_a67b_dd45,
         srgb_linear: 0xad88_388f_947b_99db,
         mono_mix_plane: 0x3caa_9be8_99d6_ee98,
         developed_mix: 0xb01b_59c4_4e2b_c0d3,
-    },
-    Pins {
-        path: M11,
-        developed: (9528, 6328),
-        develop_color: 0xfb38_2cb0_38df_474b,
-        srgb_linear: 0xe521_4f13_a0a4_c09c,
-        mono_mix_plane: 0x380c_7521_2c77_8806,
-        developed_mix: 0xfcf9_8717_0824_5c05,
-    },
-];
+    }];
+    if let Some(local) = LocalPins::get() {
+        let t = local.section(M11, "colour");
+        let size = t.ints("developed");
+        assert_eq!(size.len(), 2, "{M11}: developed is [width, height]");
+        out.push(Pins {
+            path: M11,
+            developed: (size[0] as u32, size[1] as u32),
+            develop_color: t.hex("develop_color"),
+            srgb_linear: t.hex("srgb_linear"),
+            mono_mix_plane: t.hex("mono_mix_plane"),
+            developed_mix: t.hex("developed_mix"),
+        });
+    }
+    out
+}
 
 /// Rec. 709 luma, 2126/7152/722 per 10000, as SPEC-093's probe used.
 const LUMA: [Rational; 3] = [
@@ -140,10 +155,7 @@ fn fnv1a(samples: &[u16]) -> u64 {
 fn load(path: &str) -> Option<Vec<u8>> {
     let manifest = Manifest::load().expect("manifest parses");
     let root = CorpusRoot::resolve();
-    let entry = manifest
-        .get(path)
-        .unwrap_or_else(|| panic!("{path} is not a [[file]] manifest entry"));
-    let file = entry.require(&root)?;
+    let file = manifest.entry(path)?.require(&root)?;
     Some(std::fs::read(&file).unwrap_or_else(|e| panic!("{path}: read failed: {e}")))
 }
 
@@ -171,7 +183,8 @@ fn assert_pin(path: &str, entry: &str, got: u64, want: u64) {
 #[test]
 fn ac7_leica_files_reach_every_colour_entry() {
     let mut ran = 0;
-    for pins in &PINS {
+    let all = pins();
+    for pins in &all {
         let path = pins.path;
         let Some(bytes) = load(path) else {
             continue;
@@ -226,8 +239,8 @@ fn ac7_leica_files_reach_every_colour_entry() {
         ran += 1;
     }
     eprintln!(
-        "ac7_leica_files_reach_every_colour_entry: {ran}/{} file(s) present",
-        PINS.len()
+        "ac7_leica_files_reach_every_colour_entry: {ran}/{} file(s) present (of 2)",
+        all.len()
     );
 }
 
@@ -288,8 +301,10 @@ struct OpcodePins {
     no_bad_photosite: bool,
 }
 
-const OPCODE_PINS: [OpcodePins; 3] = [
-    OpcodePins {
+/// The Q2's pins (CC0, committed), then the Q3's and SL3's from the local
+/// pin file when it is present (`PATCH-008`).
+fn opcode_pins() -> Vec<OpcodePins> {
+    let mut out = vec![OpcodePins {
         path: Q2,
         bayer_phase: 2,
         sets: [
@@ -322,76 +337,28 @@ const OPCODE_PINS: [OpcodePins; 3] = [
         ],
         mono_develop: 0x1c1c_a269_399d_11ad,
         no_bad_photosite: true,
-    },
-    OpcodePins {
-        path: Q3,
-        bayer_phase: 0,
-        sets: [
-            [
-                0.9996347155524453,
-                -0.05455320828191769,
-                -0.08112921079548925,
-                0.04461464522856981,
-            ],
-            [
-                0.999265877659388,
-                -0.054056477178819784,
-                -0.08104570564304178,
-                0.0441974160013766,
-            ],
-            [
-                0.999240053568403,
-                -0.05345818671371268,
-                -0.08040421688304702,
-                0.04313300087098262,
-            ],
-        ],
-        srgb_linear: 0xc6f6_7381_a8b9_4593,
-        srgb_linear_f32: 0xaf64_a2b4_e74a_ef07,
-        mono_mix_plane: 0x9732_9ab8_1317_c5ec,
-        spec098: [
-            0x5525_7363_2a3f_a8df,
-            0x1776_ef7c_92e4_d4c2,
-            0xcbf4_3ca3_6ab2_0784,
-        ],
-        mono_develop: 0xae9a_8252_ccfe_f17b,
-        no_bad_photosite: true,
-    },
-    OpcodePins {
-        path: SL3,
-        bayer_phase: 0,
-        sets: [
-            [
-                0.9947909946452878,
-                0.02081664155561191,
-                -0.024833699323286502,
-                0.001712725185655068,
-            ],
-            [
-                0.9944783937976746,
-                0.021191865020737728,
-                -0.024949742830202244,
-                0.0016391091050309678,
-            ],
-            [
-                0.9945095289729575,
-                0.021647657199074587,
-                -0.02497465736219387,
-                0.0014086172248721613,
-            ],
-        ],
-        srgb_linear: 0xbb99_08b9_19ce_2b08,
-        srgb_linear_f32: 0x1112_c770_5d76_31e7,
-        mono_mix_plane: 0x00d4_7ed9_b11d_1be2,
-        spec098: [
-            0x0aa0_de90_63b2_509a,
-            0x0eb0_1bee_c9da_33f4,
-            0xe45e_c468_23e9_c4eb,
-        ],
-        mono_develop: 0x73fd_7636_37dd_dbc5,
-        no_bad_photosite: false,
-    },
-];
+    }];
+    if let Some(local) = LocalPins::get() {
+        for path in [Q3, SL3] {
+            let t = local.section(path, "opcode");
+            let spec098 = t.hexes("spec098");
+            out.push(OpcodePins {
+                path,
+                bayer_phase: t.int("bayer_phase") as u32,
+                sets: t.sets("sets"),
+                srgb_linear: t.hex("srgb_linear"),
+                srgb_linear_f32: t.hex("srgb_linear_f32"),
+                mono_mix_plane: t.hex("mono_mix_plane"),
+                spec098: spec098
+                    .try_into()
+                    .unwrap_or_else(|v| panic!("{path}: spec098 is three digests: {v:?}")),
+                mono_develop: t.hex("mono_develop"),
+                no_bad_photosite: t.bool("no_bad_photosite"),
+            });
+        }
+    }
+    out
+}
 
 /// FNV-1a 64 over `f32` samples, each as its bits in little-endian bytes.
 fn fnv1a_f32(samples: &[f32]) -> u64 {
@@ -485,7 +452,8 @@ fn assert_bands(
 #[test]
 fn ac7_the_opcode_files_are_ca_corrected() {
     let mut ran = 0;
-    for pins in &OPCODE_PINS {
+    let all = opcode_pins();
+    for pins in &all {
         let path = pins.path;
         let Some(bytes) = load(path) else {
             continue;
@@ -653,8 +621,8 @@ fn ac7_the_opcode_files_are_ca_corrected() {
         ran += 1;
     }
     eprintln!(
-        "ac7_the_opcode_files_are_ca_corrected: {ran}/{} file(s) present",
-        OPCODE_PINS.len()
+        "ac7_the_opcode_files_are_ca_corrected: {ran}/{} file(s) present (of 3)",
+        all.len()
     );
 }
 
@@ -669,8 +637,10 @@ struct DevelopedPins {
     mix: [u64; 5],
 }
 
-const DEVELOPED_PINS: [DevelopedPins; 3] = [
-    DevelopedPins {
+/// The Q2's (CC0, committed), then the Q3's and SL3's from the local pin
+/// file when it is present (`PATCH-008`), in `opcode_pins`'s order.
+fn developed_pins() -> Vec<DevelopedPins> {
+    let mut out = vec![DevelopedPins {
         path: Q2,
         colour: 0x15fd_e0a3_aad3_b45e,
         colour_f32: 0xbd4b_ee08_8e77_3f2c,
@@ -681,32 +651,23 @@ const DEVELOPED_PINS: [DevelopedPins; 3] = [
             0xa3cf_e647_9e1a_d080,
             0x0ade_8942_5f87_6db3,
         ],
-    },
-    DevelopedPins {
-        path: Q3,
-        colour: 0x3a82_2d18_12f1_9464,
-        colour_f32: 0x6af7_d2cd_38f9_5e42,
-        mix: [
-            0xe928_25ab_103f_946b,
-            0x6ca0_d150_26c5_bcd4,
-            0xcaa9_94ae_f757_9659,
-            0xc689_0e7b_9cd4_b4e4,
-            0xe2b1_12f9_36cc_588f,
-        ],
-    },
-    DevelopedPins {
-        path: SL3,
-        colour: 0x1d8d_6442_e403_cd46,
-        colour_f32: 0xd5f7_9bb4_f80c_b5d0,
-        mix: [
-            0xbf5f_e5e4_fe7a_7c6c,
-            0x0bca_0992_e2b9_f84b,
-            0xc900_805e_87b9_b166,
-            0xd384_f0f8_66b2_b422,
-            0x4cca_e484_4a48_c7ac,
-        ],
-    },
-];
+    }];
+    if let Some(local) = LocalPins::get() {
+        for path in [Q3, SL3] {
+            let t = local.section(path, "developed");
+            let mix = t.hexes("mix");
+            out.push(DevelopedPins {
+                path,
+                colour: t.hex("colour"),
+                colour_f32: t.hex("colour_f32"),
+                mix: mix
+                    .try_into()
+                    .unwrap_or_else(|v| panic!("{path}: mix is five digests: {v:?}")),
+            });
+        }
+    }
+    out
+}
 
 /// Output pixel `(ox, oy)`'s position in the crop, from the TIFF
 /// `Orientation` table: the test's own.
@@ -828,7 +789,9 @@ fn assert_composition(path: &str, sensor: &Sensor, src: &[u16], pins: &OpcodePin
 fn ac7_the_opcode_files_develop() {
     let mut ran = 0;
     let mut mismatches = Vec::new();
-    for (pins, developed) in OPCODE_PINS.iter().zip(&DEVELOPED_PINS) {
+    let (all, all_developed) = (opcode_pins(), developed_pins());
+    assert_eq!(all.len(), all_developed.len());
+    for (pins, developed) in all.iter().zip(&all_developed) {
         let path = pins.path;
         assert_eq!(path, developed.path);
         let Some(bytes) = load(path) else {
@@ -939,8 +902,8 @@ fn ac7_the_opcode_files_develop() {
         ran += 1;
     }
     eprintln!(
-        "ac7_the_opcode_files_develop: {ran}/{} file(s) present",
-        DEVELOPED_PINS.len()
+        "ac7_the_opcode_files_develop: {ran}/{} file(s) present (of 3)",
+        all_developed.len()
     );
     assert!(mismatches.is_empty(), "AC7 digests: {mismatches:#?}");
 }
@@ -952,6 +915,16 @@ fn ac7_the_opcode_files_develop() {
 /// developed crop ends at column 9523.
 #[test]
 fn ac8_the_sl3_bad_columns_are_fixed() {
+    // The counts are the local pin file's (`PATCH-008`); without it, skip.
+    let Some(local) = LocalPins::get() else {
+        eprintln!("SKIP {SL3} — local-only, and the local pin file is absent");
+        return;
+    };
+    let want = local.section(SL3, "bad_columns");
+    let columns = want.ints("columns");
+    let (col0, col1) = (columns[0] as usize, columns[1] as usize);
+    let changed_columns = want.ints("changed_columns");
+    let (changed0, changed1) = (changed_columns[0] as usize, changed_columns[1] as usize);
     let Some(bytes) = load(SL3) else {
         return;
     };
@@ -971,10 +944,14 @@ fn ac8_the_sl3_bad_columns_are_fixed() {
         .flat_map(|y| (0..width).map(move |x| (x, y)))
         .filter(|&(x, y)| src[y * width + x] == 0)
         .collect();
-    assert_eq!(bad.len(), 27_651, "{SL3}: photosites equal to 0");
+    assert_eq!(
+        bad.len() as u64,
+        want.int("photosites"),
+        "{SL3}: photosites equal to 0"
+    );
     assert!(
-        bad.iter().all(|&(x, _)| (9528..=9535).contains(&x)),
-        "{SL3}: every bad photosite is in columns 9528 to 9535"
+        bad.iter().all(|&(x, _)| (col0..=col1).contains(&x)),
+        "{SL3}: every bad photosite is in columns {col0} to {col1}"
     );
 
     // How many have at least one valid same-colour neighbour: green reads
@@ -1000,8 +977,8 @@ fn ac8_the_sl3_bad_columns_are_fixed() {
         })
         .count();
     assert_eq!(
-        (fixable, bad.len() - fixable),
-        (10_615, 17_036),
+        ((fixable as u64), (bad.len() - fixable) as u64),
+        (want.int("fixable"), want.int("unfixable")),
         "{SL3}: fixed and unfixable photosites"
     );
 
@@ -1029,18 +1006,22 @@ fn ac8_the_sl3_bad_columns_are_fixed() {
         .filter(|(_, (a, b))| a != b)
         .map(|(pixel, _)| pixel % width)
         .collect();
-    assert_eq!(changed.len(), 22_761, "{SL3}: plane pixels the fix changes");
+    assert_eq!(
+        changed.len() as u64,
+        want.int("changed"),
+        "{SL3}: plane pixels the fix changes"
+    );
     assert!(
-        changed.iter().all(|x| (9525..=9535).contains(x)),
-        "{SL3}: every changed pixel is in columns 9525 to 9535"
+        changed.iter().all(|x| (changed0..=changed1).contains(x)),
+        "{SL3}: every changed pixel is in columns {changed0} to {changed1}"
     );
 
     // The developed crop never reaches them.
     let origin = sensor.default_crop_origin.expect("a DefaultCropOrigin");
     let size = sensor.default_crop_size.expect("a DefaultCropSize");
     assert_eq!(
-        active.left + origin.x + size.width - 1,
-        9523,
+        u64::from(active.left + origin.x + size.width - 1),
+        want.int("crop_last_column"),
         "{SL3}: the developed crop's last column"
     );
 }
@@ -1055,12 +1036,15 @@ fn ac8_the_sl3_bad_columns_are_fixed() {
 /// warp nor a CA step: `T` both times. Only the sizes are read; no pixel.
 #[test]
 fn verify_the_developed_mix_scratch_literals_on_the_held_leicas() {
-    let held = [
-        (Q2, [47_600_576usize, 336_832usize]),
-        (Q3, [60_877_824, 381_440]),
-        (SL3, [60_877_824, 381_440]),
-        (M11, [114_432, 114_432]),
-    ];
+    // The Q2's literals are committed (CC0); the Q3's, SL3's and M11's are
+    // the local pin file's (`PATCH-008`), skipped when it is absent.
+    let mut held = vec![(Q2, [47_600_576usize, 336_832usize])];
+    if let Some(local) = LocalPins::get() {
+        for path in [Q3, SL3, M11] {
+            let t = local.section(path, "mix_scratch");
+            held.push((path, [t.int("warped") as usize, t.int("flat") as usize]));
+        }
+    }
     let mut ran = 0;
     for (path, [warped, flat]) in held {
         let Some(bytes) = load(path) else { continue };

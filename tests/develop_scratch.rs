@@ -24,7 +24,7 @@ mod md5;
 #[path = "support/opcode.rs"]
 mod opcode_support;
 
-use corpus::{CorpusRoot, Manifest};
+use corpus::{CorpusRoot, LocalPins, Manifest};
 use irradiance::develop::{
     apply_fix_bad_pixels_constant, develop_with_into, develop_with_scratch_into,
     output_dimensions_with, scratch_len, DevelopOptions, Framing,
@@ -284,21 +284,11 @@ fn scratch_len_on_held_files() {
     }
     // SPEC-120: the colour files' mono develop. (path, default options,
     // warp_alpha 0, the length before SPEC-120.)
-    let warped = [
+    // The Q3's and SL3's rows (FixBadPixelsConstant and a warp: P) are the
+    // local pin file's (`PATCH-008`), appended below when it is present.
+    let mut warped = vec![
         // FixBadPixelsConstant and a warp: P.
         ("LEICA-Q2/L1000750.DNG", 47_443_968, 47_443_968, 94_707_712),
-        (
-            "LEICA-Q3-PB/leica_q3_01.dng",
-            60_496_384,
-            60_496_384,
-            120_992_768,
-        ),
-        (
-            "LEICA-SL3-PB/leica_sl3_01.dng",
-            60_496_384,
-            60_496_384,
-            120_992_768,
-        ),
         // A warp alone: A.
         (
             "GOOGLE-PIXEL-7-PRO/PXL_20221204_063131635.dng",
@@ -313,6 +303,20 @@ fn scratch_len_on_held_files() {
             24_385_536,
         ),
     ];
+    if let Some(local) = LocalPins::get() {
+        for path in [
+            "LEICA-Q3-PB/leica_q3_01.dng",
+            "LEICA-SL3-PB/leica_sl3_01.dng",
+        ] {
+            let t = local.section(path, "mono_scratch");
+            warped.push((
+                path,
+                t.int("default_options") as usize,
+                t.int("warp_alpha_zero") as usize,
+                t.int("before_spec120") as usize,
+            ));
+        }
+    }
     for (path, at_one, at_zero, before) in warped {
         let Some((sensor, _, _)) = corpus_sensor(path) else {
             continue;
@@ -858,10 +862,7 @@ fn scratch_error_display_names_both_lengths() {
 fn corpus_sensor(path: &str) -> Option<(Sensor, ByteOrder, Vec<u8>)> {
     let manifest = Manifest::load().expect("tests/corpus/manifest.toml must parse");
     let root = CorpusRoot::resolve();
-    let entry = manifest
-        .get(path)
-        .unwrap_or_else(|| panic!("{path} must be in the manifest"));
-    let file_path = entry.require(&root)?;
+    let file_path = manifest.entry(path)?.require(&root)?;
     let bytes = std::fs::read(&file_path).unwrap_or_else(|e| panic!("{path}: read: {e}"));
     let container = Container::parse(&bytes).unwrap_or_else(|e| panic!("{path}: {e}"));
     let sensor = container.sensor().unwrap_or_else(|e| panic!("{path}: {e}"));

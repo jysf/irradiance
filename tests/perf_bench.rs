@@ -6,15 +6,16 @@ mod perf_bench;
 
 use perf_bench::*;
 
-/// The probe's macOS `/usr/bin/time -l` stderr for the Q3 colour develop
-/// (SPEC-107 design, 2026-11-28), with the child's own line ahead of it.
+/// A macOS `/usr/bin/time -l` stderr in the shape SPEC-107's design probe
+/// recorded (2026-11-28), with the child's own line ahead of it. The figures
+/// are synthetic (`PATCH-008`: the probe's were measured on a `-PB` file).
 const BSD_Q3_COLOUR: &str = "\
-        4.62 real         4.41 user         0.20 sys
-          1060208640  maximum resident set size
+        4.50 real         4.30 user         0.20 sys
+          1000000512  maximum resident set size
                    0  average shared memory size
                    0  average unshared data size
                    0  average unshared stack size
-              258864  page reclaims
+              250000  page reclaims
                    1  page faults
                    0  swaps
                    0  block input operations
@@ -23,44 +24,44 @@ const BSD_Q3_COLOUR: &str = "\
                    0  messages received
                    0  signals received
                    0  voluntary context switches
-                 460  involuntary context switches
-         58936842531  instructions retired
-         15468104373  cycles elapsed
-          1059800120  peak memory footprint
+                 400  involuntary context switches
+         50000000000  instructions retired
+         15000000000  cycles elapsed
+          999999488  peak memory footprint
 ";
 
-/// A GNU `time -v` block. 1035360 kB × 1024 = 1,060,208,640 B, and 1035360
+/// A GNU `time -v` block. 976563 kB × 1024 = 1,000,000,512 B, and 976563
 /// does not divide the bytes figure, so a missing × 1024 fails.
 const GNU_V: &str = "\
 \tCommand being timed: \"perf-bench --child x colour_u16 5 8\"
-\tUser time (seconds): 4.41
+\tUser time (seconds): 4.30
 \tSystem time (seconds): 0.20
 \tPercent of CPU this job got: 99%
-\tElapsed (wall clock) time (h:mm:ss or m:ss): 0:04.62
+\tElapsed (wall clock) time (h:mm:ss or m:ss): 0:04.50
 \tAverage resident set size (kbytes): 0
-\tMaximum resident set size (kbytes): 1035360
-\tMinor (reclaiming a frame) page faults: 258864
+\tMaximum resident set size (kbytes): 976563
+\tMinor (reclaiming a frame) page faults: 250000
 \tExit status: 0
 ";
 
 #[test]
 fn parses_bsd_time_l_peak_and_footprint() {
     let p = parse_time_output(BSD_Q3_COLOUR);
-    assert_eq!(p.rss, Some(1_060_208_640));
-    assert_eq!(p.footprint, Some(1_059_800_120));
+    assert_eq!(p.rss, Some(1_000_000_512));
+    assert_eq!(p.footprint, Some(999_999_488));
 }
 
 #[test]
 fn parses_gnu_time_v_kbytes_times_1024() {
     let p = parse_time_output(GNU_V);
-    assert_eq!(p.rss, Some(1_060_208_640));
+    assert_eq!(p.rss, Some(1_000_000_512));
     assert_eq!(p.footprint, None);
 }
 
 #[test]
 fn no_rss_line_is_none_not_zero() {
     let p = parse_time_output(
-        "        4.62 real         4.41 user         0.20 sys\nsome child noise\n",
+        "        4.50 real         4.30 user         0.20 sys\nsome child noise\n",
     );
     assert_eq!(p.rss, None);
     assert_eq!(p.footprint, None);
@@ -107,12 +108,12 @@ fn child_line_round_trips() {
         entry: "colour_u16".to_owned(),
         best_ns: 4_512_000_123,
         median_ns: 4_600_000_000,
-        digest: 0x3a82_2d18_12f1_9464,
-        dst_bytes: 362_978_304,
+        digest: 0x0123_4567_89ab_cdef,
+        dst_bytes: 300_000_000,
         scratch_bytes: 0,
     };
     let line = format_child_line(&c);
-    assert!(line.contains("digest=3a822d1812f19464"), "{line}");
+    assert!(line.contains("digest=0123456789abcdef"), "{line}");
     assert_eq!(parse_child_line(&line), Ok(c));
 
     let missing =
@@ -128,10 +129,10 @@ fn record(body: &str, entry: &str, footprint: Option<u64>, digest: u64) -> Recor
         applicable: true,
         best_ns: Some(4_512_000_123),
         median_ns: Some(4_600_000_000),
-        peak_rss_bytes: Some(1_060_208_640),
+        peak_rss_bytes: Some(1_000_000_512),
         peak_footprint_bytes: footprint,
-        load_peak_rss_bytes: Some(213_057_536),
-        dst_bytes: Some(362_978_304),
+        load_peak_rss_bytes: Some(200_000_000),
+        dst_bytes: Some(300_000_000),
         scratch_bytes: Some(0),
         digest: Some(digest),
     }
@@ -159,10 +160,10 @@ fn results(records: Vec<Record>) -> Results {
 #[test]
 fn results_toml_round_trips_and_omits_absent_fields() {
     let with = record(
-        "LEICA-Q3-PB/leica_q3_01.dng",
+        "SYNTHETIC-Q3/body.dng",
         "colour_u16",
-        Some(1_059_800_120),
-        0x3a82_2d18_12f1_9464,
+        Some(999_999_488),
+        0x0123_4567_89ab_cdef,
     );
     let without = record(
         "LEICA-Q2/L1000750.DNG",
@@ -233,7 +234,7 @@ fn baseline_mismatch_names_body_and_entry() {
 #[test]
 fn row_absent_from_baseline_is_new_not_a_mismatch() {
     let base = vec![record("LEICA-Q2/L1000750.DNG", "colour_u16", None, 1)];
-    let run = vec![record("LEICA-Q3-PB/leica_q3_01.dng", "colour_u16", None, 2)];
+    let run = vec![record("SYNTHETIC-Q3/body.dng", "colour_u16", None, 2)];
     assert_eq!(versus_baseline(&run[0], &base), Versus::New);
     assert!(baseline_mismatches(&run, &base).is_empty());
 }
@@ -315,7 +316,7 @@ fn usage_rejects_zero_and_junk() {
 
 #[test]
 fn threaded_or_scratch_partner_mismatch_is_named() {
-    let body = "LEICA-Q3-PB/leica_q3_01.dng";
+    let body = "SYNTHETIC-Q3/body.dng";
     let mut run = vec![
         record(body, "colour_u16", None, 10),
         record(body, "colour_u16_threaded", None, 10),
@@ -354,13 +355,13 @@ fn child_args_are_positional_and_exact() {
     assert_eq!(
         parse_args(&args(&[
             "--child",
-            "LEICA-Q3-PB/leica_q3_01.dng",
+            "SYNTHETIC-Q3/body.dng",
             "colour_u16_threaded",
             "5",
             "8"
         ])),
         Ok(Command::Child(ChildArgs {
-            body: "LEICA-Q3-PB/leica_q3_01.dng".to_owned(),
+            body: "SYNTHETIC-Q3/body.dng".to_owned(),
             entry: "colour_u16_threaded".to_owned(),
             runs: 5,
             threads: 8,
@@ -410,25 +411,20 @@ fn partners_compare_only_on_the_same_body() {
     let run = vec![
         record("LEICA-Q2/L1000750.DNG", "colour_u16", None, 10),
         record("LEICA-Q2/L1000750.DNG", "colour_u16_threaded", None, 10),
-        record("LEICA-Q3-PB/leica_q3_01.dng", "colour_u16", None, 20),
-        record(
-            "LEICA-Q3-PB/leica_q3_01.dng",
-            "colour_u16_threaded",
-            None,
-            20,
-        ),
+        record("SYNTHETIC-Q3/body.dng", "colour_u16", None, 20),
+        record("SYNTHETIC-Q3/body.dng", "colour_u16_threaded", None, 20),
     ];
     assert_eq!(partner_mismatches(&run), Vec::<Mismatch>::new());
 }
 
 #[test]
 fn delta_is_peak_minus_load_and_ratios_are_run_over_baseline() {
-    // The probe's Q3 colour row: 1,060,208,640 − 213,057,536.
-    let base = record("LEICA-Q3-PB/leica_q3_01.dng", "colour_u16", None, 1);
-    assert_eq!(base.delta_bytes(), Some(847_151_104));
+    // A synthetic colour row (PATCH-008): 1,000,000,512 − 200,000,000.
+    let base = record("SYNTHETIC-Q3/body.dng", "colour_u16", None, 1);
+    assert_eq!(base.delta_bytes(), Some(800_000_512));
     // The unpack row's delta can be negative; it stays signed.
     let mut unpack = base.clone();
-    unpack.peak_rss_bytes = Some(213_000_000);
+    unpack.peak_rss_bytes = Some(199_942_464);
     assert_eq!(unpack.delta_bytes(), Some(-57_536));
     unpack.load_peak_rss_bytes = None;
     assert_eq!(unpack.delta_bytes(), None);
@@ -480,17 +476,17 @@ available_parallelism = 14
 time_tool = "/usr/bin/time -l"
 
 [[result]]
-body = "LEICA-Q3-PB/leica_q3_01.dng"
+body = "SYNTHETIC-Q3/body.dng"
 entry = "colour_u16"
 applicable = true
 best_ns = 4512000123
 median_ns = 4600000000
-peak_rss_bytes = 1060208640
-peak_footprint_bytes = 1059800120
-load_peak_rss_bytes = 213057536
-dst_bytes = 362978304
+peak_rss_bytes = 1000000512
+peak_footprint_bytes = 999999488
+load_peak_rss_bytes = 200000000
+dst_bytes = 300000000
 scratch_bytes = 0
-digest = "3a822d1812f19464"
+digest = "0123456789abcdef"
 
 [[result]]
 body = "LEICA-Q2/L1000750.DNG"
@@ -498,9 +494,9 @@ entry = "colour_u16"
 applicable = true
 best_ns = 4512000123
 median_ns = 4600000000
-peak_rss_bytes = 1060208640
-load_peak_rss_bytes = 213057536
-dst_bytes = 362978304
+peak_rss_bytes = 1000000512
+load_peak_rss_bytes = 200000000
+dst_bytes = 300000000
 scratch_bytes = 0
 digest = "15fde0a3aad3b45e"
 
@@ -512,10 +508,10 @@ applicable = false
 
 fn todays_results() -> Results {
     let with = record(
-        "LEICA-Q3-PB/leica_q3_01.dng",
+        "SYNTHETIC-Q3/body.dng",
         "colour_u16",
-        Some(1_059_800_120),
-        0x3a82_2d18_12f1_9464,
+        Some(999_999_488),
+        0x0123_4567_89ab_cdef,
     );
     let without = record(
         "LEICA-Q2/L1000750.DNG",
@@ -548,20 +544,20 @@ fn a_default_sweep_writes_todays_toml() {
             entry: "colour_u16".to_owned(),
             best_ns: 4_512_000_123,
             median_ns: 4_600_000_000,
-            digest: 0x3a82_2d18_12f1_9464,
-            dst_bytes: 362_978_304,
+            digest: 0x0123_4567_89ab_cdef,
+            dst_bytes: 300_000_000,
             scratch_bytes: 0,
         },
         peak: OsPeak {
-            rss: Some(1_060_208_640),
-            footprint: Some(1_059_800_120),
+            rss: Some(1_000_000_512),
+            footprint: Some(999_999_488),
         },
     };
     assert_eq!(
         merge_children(
-            "LEICA-Q3-PB/leica_q3_01.dng",
+            "SYNTHETIC-Q3/body.dng",
             "colour_u16",
-            Some(213_057_536),
+            Some(200_000_000),
             &[c]
         ),
         Some(todays_results().records[0].clone())
@@ -863,8 +859,8 @@ fn rounds_fields_and_versus_tables_round_trip() {
             entry: "colour_u16".to_owned(),
             best_ns: best,
             median_ns: median,
-            digest: 0x3a82_2d18_12f1_9464,
-            dst_bytes: 362_978_304,
+            digest: 0x0123_4567_89ab_cdef,
+            dst_bytes: 300_000_000,
             scratch_bytes: 0,
         },
         peak: OsPeak {
@@ -873,9 +869,9 @@ fn rounds_fields_and_versus_tables_round_trip() {
         },
     };
     let merged = merge_children(
-        "LEICA-Q3-PB/leica_q3_01.dng",
+        "SYNTHETIC-Q3/body.dng",
         "colour_u16",
-        Some(213_057_536),
+        Some(200_000_000),
         &[
             child(4_100, 4_200, 1_060_000_000, Some(1_059_000_000)),
             child(4_000, 4_050, 1_050_000_000, None),
@@ -887,8 +883,8 @@ fn rounds_fields_and_versus_tables_round_trip() {
     assert_eq!(merged.median_ns, Some(4_050));
     assert_eq!(merged.peak_rss_bytes, Some(1_061_000_000));
     assert_eq!(merged.peak_footprint_bytes, Some(1_059_000_000));
-    assert_eq!(merged.load_peak_rss_bytes, Some(213_057_536));
-    assert_eq!(merged.digest, Some(0x3a82_2d18_12f1_9464));
+    assert_eq!(merged.load_peak_rss_bytes, Some(200_000_000));
+    assert_eq!(merged.digest, Some(0x0123_4567_89ab_cdef));
     assert_eq!(merge_children("B", "e", None, &[]), None);
 
     let mut r = todays_results();
@@ -900,7 +896,7 @@ fn rounds_fields_and_versus_tables_round_trip() {
             against: Some("../main-wt/target/release/examples/perf-bench".to_owned()),
             children: vec![
                 RowChildren {
-                    body: "LEICA-Q3-PB/leica_q3_01.dng".to_owned(),
+                    body: "SYNTHETIC-Q3/body.dng".to_owned(),
                     entry: "colour_u16".to_owned(),
                     child_best_ns: vec![4_100, 4_000, 5_000],
                     slow_children: vec![2],
@@ -914,7 +910,7 @@ fn rounds_fields_and_versus_tables_round_trip() {
             ],
             versus: vec![
                 versus_row(
-                    "LEICA-Q3-PB/leica_q3_01.dng",
+                    "SYNTHETIC-Q3/body.dng",
                     "colour_u16",
                     &[4_100, 4_000, 5_000],
                     &[4_000, 4_100, 4_050],
@@ -1356,7 +1352,7 @@ fn spec122_one_run_takes_several_body_entry_pairs() {
         filter(Some("Q3"), Some("colour_u16")),
         filter(Some("M11"), Some("mix_plane")),
     ];
-    let q3 = "LEICA-Q3-PB/leica_q3_01.dng";
+    let q3 = "SYNTHETIC-Q3/body.dng";
     let m11 = "LEICA-M11-PB/leica_m11_01.dng";
     let pixel = "GOOGLE-PIXEL-7-PRO/PXL_20221204_063131635.dng";
     assert!(selects(&pairs, q3, "colour_u16"));

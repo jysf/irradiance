@@ -1484,33 +1484,44 @@ write_cost_totals() {
 # session_count equals the number of session entries (PATCH-007, PATCH-006/V-6).
 # A missing or null total reads as 0, the convention write_cost_totals keeps.
 cost_totals_mismatch() {
-    local file="$1" st su sn tt tu tn
+    local file="$1" st su sn
     st=$(sum_cost_tokens_for_spec "$file")
     su=$(sum_cost_usd_for_spec "$file")
     sn=$(count_cost_sessions "$file")
-    read -r tt tu tn < <(awk '
+    # One awk pass reads the three totals and compares them. A total that is
+    # missing, null or not a bare number counts as 0 in the comparison, as
+    # before; the message shows such a total as written (PATCH-008, signal
+    # cost-audit-misreports-a-quoted-session-count: a quoted "4" was reported
+    # as "0 sessions").
+    awk -v st="$st" -v su="$su" -v sn="$sn" '
         /^---$/ { fm = !fm; next }
         !fm { next }
         /^cost:/ { in_cost = 1; next }
         in_cost && /^[a-zA-Z_]/ { in_cost = 0 }
         in_cost && /^  totals:/ { in_tot = 1; next }
         in_cost && in_tot && /^  [a-zA-Z_]/ { in_tot = 0 }
-        in_tot && /^    tokens_total:/  { tok = $2 }
-        in_tot && /^    estimated_usd:/ { usd = $2 }
-        in_tot && /^    session_count:/ { cnt = $2 }
-        END {
-            if (tok !~ /^[0-9]+$/) tok = 0
-            if (usd !~ /^[0-9]+(\.[0-9]+)?$/) usd = 0
-            if (cnt !~ /^[0-9]+$/) cnt = 0
-            print tok, usd, cnt
+        in_tot && /^    tokens_total:/  { tok = $2; has_tok = 1 }
+        in_tot && /^    estimated_usd:/ { usd = $2; has_usd = 1 }
+        in_tot && /^    session_count:/ { cnt = $2; has_cnt = 1 }
+        function shown(raw, has) { return (has && raw != "") ? raw : "0" }
+        function note(raw, has, ok, key) {
+            if (ok) return ""
+            if (!has) return "; no " key ", read as 0"
+            if (raw == "") return "; " key " is empty, read as 0"
+            return "; " key " " raw " is not a bare number, read as 0"
         }
-    ' "$file")
-    awk -v st="$st" -v su="$su" -v sn="$sn" -v tt="$tt" -v tu="$tu" -v tn="$tn" 'BEGIN {
-        # Cents as integers, so 38.04 and 38.040 agree and 38.03 does not.
-        sc = sprintf("%.0f", su * 100); tc = sprintf("%.0f", tu * 100)
-        if (st != tt || sc != tc || sn + 0 != tn + 0)
-            printf "totals read %s tokens, %s USD and %s sessions, the sessions sum to %s, %s and number %s\n", tt, tu, tn, st, su, sn
-    }'
+        END {
+            tok_ok = (tok ~ /^[0-9]+$/); usd_ok = (usd ~ /^[0-9]+(\.[0-9]+)?$/); cnt_ok = (cnt ~ /^[0-9]+$/)
+            tt = tok_ok ? tok : 0; tu = usd_ok ? usd : 0; tn = cnt_ok ? cnt : 0
+            # Cents as integers, so 38.04 and 38.040 agree and 38.03 does not.
+            sc = sprintf("%.0f", su * 100); tc = sprintf("%.0f", tu * 100)
+            if (st != tt || sc != tc || sn + 0 != tn + 0)
+                printf "totals read %s tokens, %s USD and %s sessions, the sessions sum to %s, %s and number %s%s%s%s\n", \
+                    shown(tok, has_tok), shown(usd, has_usd), shown(cnt, has_cnt), st, su, sn, \
+                    note(tok, has_tok, tok_ok, "tokens_total"), note(usd, has_usd, usd_ok, "estimated_usd"), \
+                    note(cnt, has_cnt, cnt_ok, "session_count")
+        }
+    ' "$file"
 }
 
 # --- Cost-capture audit helpers (AGENTS.md §4; docs/cost-tracking.md) ----

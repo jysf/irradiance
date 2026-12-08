@@ -175,8 +175,9 @@ const SKIPPED_COMPRESSED: [(&str, &str); 1] = [(
 fn compressed_files_are_skipped_by_name() {
     let manifest = Manifest::load().expect("tests/corpus/manifest.toml must parse");
 
+    // PATCH-008: the -PB entries count only when the local pin file is merged.
     assert_eq!(
-        DECODABLE.len() + DECODABLE_COMPRESSED.len() + SKIPPED_COMPRESSED.len(),
+        DECODABLE.len() + manifest.expected_count(&DECODABLE_COMPRESSED) + SKIPPED_COMPRESSED.len(),
         manifest.files.len(),
         "DECODABLE ({}) + DECODABLE_COMPRESSED ({}) + SKIPPED_COMPRESSED ({}) must account \
          for every [[file]] in the manifest ({}) -- an entry that falls through every list is \
@@ -203,7 +204,7 @@ fn compressed_files_are_skipped_by_name() {
     }
     for path in DECODABLE_COMPRESSED {
         assert!(
-            manifest.get(path).is_some(),
+            manifest.holds(path),
             "{path} is in DECODABLE_COMPRESSED but not in the manifest"
         );
         assert!(
@@ -251,7 +252,9 @@ fn compressed_files_are_skipped_by_name() {
     // SPEC-044: the Compression-7 entries are compressed (so not `DECODABLE`)
     // yet DO decode -- both halves asserted against the real bytes.
     for path in DECODABLE_COMPRESSED {
-        let entry = manifest.get(path).expect("in manifest");
+        let Some(entry) = manifest.entry(path) else {
+            continue; // a -PB file, and the local pin file is absent
+        };
         let Some(p) = entry.require(&root) else {
             continue;
         };
@@ -693,9 +696,9 @@ fn plane_md5_matches_the_pinned_raw_checksum() {
     // SPEC-044: the two Compression-7 files ride the same loop -- same digest
     // shape, same manifest-sourced `raw_checksum`, same mismatch locator.
     for path in DECODABLE.iter().chain(DECODABLE_COMPRESSED.iter()) {
-        let entry = manifest
-            .get(path)
-            .unwrap_or_else(|| panic!("{path} must be in the manifest"));
+        let Some(entry) = manifest.entry(path) else {
+            continue; // a -PB file, and the local pin file is absent
+        };
         let Some(file_path) = entry.require(&root) else {
             continue; // SKIP already announced by CorpusFile::require
         };
@@ -1214,9 +1217,7 @@ fn present_compression7_files() -> Vec<(&'static str, PathBuf, String)> {
     DECODABLE_COMPRESSED
         .iter()
         .filter_map(|path| {
-            let entry = manifest
-                .get(path)
-                .unwrap_or_else(|| panic!("{path} must be in the manifest"));
+            let entry = manifest.entry(path)?;
             entry
                 .require(&root)
                 .map(|p| (*path, p, entry.oracle.raw_checksum.clone()))

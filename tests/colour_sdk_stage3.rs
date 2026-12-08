@@ -174,9 +174,9 @@ fn ac8_red_and_blue_register_to_dng_validate_stage_3() {
     let mut ran = 0;
     let mut report = String::new();
     for (tag, path) in FILES {
-        let entry = manifest
-            .get(path)
-            .unwrap_or_else(|| panic!("{path} is not a [[file]] manifest entry"));
+        let Some(entry) = manifest.entry(path) else {
+            continue; // a -PB file, and the local pin file is absent
+        };
         let Some(file) = entry.require(&root) else {
             continue;
         };
@@ -386,9 +386,9 @@ fn ac9_the_developed_outputs_register_to_dng_validate_stage_3() {
     let mut ran = 0;
     let mut report = String::new();
     for (tag, path) in FILES {
-        let entry = manifest
-            .get(path)
-            .unwrap_or_else(|| panic!("{path} is not a [[file]] manifest entry"));
+        let Some(entry) = manifest.entry(path) else {
+            continue; // a -PB file, and the local pin file is absent
+        };
         let Some(file) = entry.require(&root) else {
             continue;
         };

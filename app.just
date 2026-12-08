@@ -266,14 +266,68 @@ gate-audit-red-proof:
 name-length-check:
     ./scripts/name-length-check.sh
 
+# PATCH-008: no value read from or derived from a Photography Blog (-PB) corpus
+# file in the committed code and data (src/, tests/, examples/, fuzz/, scripts/,
+# the manifests). Check 1, always and in CI: a -PB path with a pin-shaped literal
+# on its line or the 6 after. Check 2, where the local pin file is present (set
+# IRRADIANCE_CORPUS_DIR): no value of that file anywhere in scope. Prose in docs/,
+# projects/, the CHANGELOG and the README is out of scope. CI runs it in cost-data.
+# Fails on a -PB-derived value in the committed tree.
+pb-guard:
+    python3 scripts/pb-guard.py
+
+# PATCH-008: pb-guard's red-proof, on a temp copy with a synthetic pin file.
+pb-guard-red-proof:
+    ./scripts/pb-guard-red-proof.sh
+
+# PATCH-008: write the local pin file (the -PB files' manifest entries and
+# tier-B pins) into $IRRADIANCE_CORPUS_DIR, recreated from the public git
+# history that registered them. Never commit its output. `--force` replaces an
+# existing file; `--out FILE` writes elsewhere; see the script's header.
+# Recreates the local -PB pin file outside the repository.
+local-pins *args:
+    python3 scripts/local-pins.py {{args}}
+
 # SPEC-074 / DEC-067: the release semver check, against the crates.io baseline
 # (the latest published irradiance), NOT a git baseline. `--baseline-rev` clones
 # the whole repo, `projects/` included, and every tag cut before SPEC-074
 # (v0.2.2 included) still holds names long enough to crash that clone ("File
 # name too long"). The published crate packages no `projects/`. Not a CI gate:
 # docs/rust-ecosystem-and-semver-decisions.md §2.4 keeps that open.
+# This bare form resolves its baseline from crates.io, so it DOWNLOADS; a cycle
+# under the no-download rule uses `semver-check-offline` below instead.
 semver-check:
     cargo semver-checks
+
+# PATCH-008 (signal semver-check-recipe-does-not-name-the-offline-baseline): the
+# same check with no download. The baseline is the published crate as cargo
+# already holds it, unpacked in the local registry cache:
+#   $CARGO_HOME/registry/src/index.crates.io-*/irradiance-<baseline>/
+# and it runs as
+#   CARGO_NET_OFFLINE=true cargo semver-checks --baseline-root <that directory>
+# twice: default features, then --all-features. `baseline` is the LAST PUBLISHED
+# version (0.2.7 until 0.3.0 is out; raise it after each publish). It refuses,
+# naming the path it looked for, when that version is not in the cache (fetching
+# it is the maintainer's call, never this recipe's).
+# The release semver check offline, against the cached published baseline.
+semver-check-offline baseline="0.2.7":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cargo_home="${CARGO_HOME:-$HOME/.cargo}"
+    root=""
+    for d in "$cargo_home"/registry/src/index.crates.io-*/irradiance-{{baseline}}; do
+        if [ -f "$d/Cargo.toml" ]; then root="$d"; fi
+    done
+    if [ -z "$root" ]; then
+        echo "semver-check-offline: irradiance {{baseline}} is not in the local registry cache" >&2
+        echo "  (looked for $cargo_home/registry/src/index.crates.io-*/irradiance-{{baseline}}/Cargo.toml)" >&2
+        exit 1
+    fi
+    echo "semver-check-offline: baseline $root"
+    echo "── default features"
+    CARGO_NET_OFFLINE=true cargo semver-checks --baseline-root "$root"
+    echo "── --all-features"
+    CARGO_NET_OFFLINE=true cargo semver-checks --baseline-root "$root" --all-features
 
 # Close the #[allow] escape hatch on the LIBRARY (SPEC-006).
 #

@@ -2187,12 +2187,12 @@ mod tests {
         }
         assert_eq!(table_node(&g, 0.25), 1.0, "at the rim");
         assert_eq!(table_node(&g, 0.3), 1.0, "beyond the rim, held");
-        // A real green (Q3's): h(s_j) reproduces σ_j to the last bits.
+        // A real green (the CC0 Q2's): h(s_j) reproduces σ_j to the last bits.
         let g = [
-            0.999_265_877_659_388,
-            -0.054_056_477_178_819_784,
-            -0.081_045_705_643_041_78,
-            0.044_197_416_001_376_6,
+            0.999_251_106,
+            -0.047_206_985_980_232_964,
+            -0.098_559_910_071_302_5,
+            0.055_324_309_073_773_385,
         ];
         let rim = radial_scale(&g, 1.0);
         for j in [1usize, 100, 2048, 3000] {
@@ -2935,8 +2935,10 @@ mod tests {
     const AC1_RED: [f64; 4] = [1.08, -0.04, -0.05, 0.01];
     const AC1_BLUE: [f64; 4] = [0.94, -0.06, -0.04, 0.0];
 
-    /// The Leica Q2's, Q3's and SL3's sets (red, green, blue;
-    /// `tests/leica_colour.rs` `OPCODE_PINS`) and `ActiveArea`s.
+    /// The Leica Q2's sets (red, green, blue; `tests/leica_colour.rs`'s Q2
+    /// row; the Q2 is CC0) and `ActiveArea`, and a synthetic 60 MP geometry
+    /// whose sets bend the other way (`kr1 > 0`, `kr2 < 0`), chosen by hand
+    /// (`PATCH-008`: no set or size read from a file without a licence).
     fn leica_geometries() -> Vec<Geometry> {
         let q2 = [
             [
@@ -2958,50 +2960,29 @@ mod tests {
                 0.055257758618096245,
             ],
         ];
-        let q3 = [
+        let synthetic = [
             [
-                0.9996347155524453,
-                -0.05455320828191769,
-                -0.08112921079548925,
-                0.04461464522856981,
+                0.996173208455913,
+                0.0194126638702155,
+                -0.0231189045623779,
+                0.00160347221886541,
             ],
             [
-                0.999265877659388,
-                -0.054056477178819784,
-                -0.08104570564304178,
-                0.0441974160013766,
+                0.995528061734119,
+                0.0198473021165582,
+                -0.0235068719204331,
+                0.00147719538094263,
             ],
             [
-                0.999240053568403,
-                -0.05345818671371268,
-                -0.08040421688304702,
-                0.04313300087098262,
-            ],
-        ];
-        let sl3 = [
-            [
-                0.9947909946452878,
-                0.02081664155561191,
-                -0.024833699323286502,
-                0.001712725185655068,
-            ],
-            [
-                0.9944783937976746,
-                0.021191865020737728,
-                -0.024949742830202244,
-                0.0016391091050309678,
-            ],
-            [
-                0.9945095289729575,
-                0.021647657199074587,
-                -0.02497465736219387,
-                0.0014086172248721613,
+                0.995702446918331,
+                0.0203119856047728,
+                -0.0236894205172046,
+                0.00128466790311812,
             ],
         ];
         [
             ("Q2", q2, 8392, 5632),
-            ("Q3", q3, 9536, 6344),
-            ("SL3", sl3, 9536, 6344),
+            ("synthetic 60 MP", synthetic, 9600, 6400),
         ]
         .into_iter()
         .map(|(name, [r, g, b], w, h)| {
@@ -3264,10 +3245,10 @@ mod tests {
     fn verify_ca_fast_path_hostile_magnitudes() {
         let sets = |red: [f64; 4]| [Some(AC1_GREEN), Some(red), Some(AC1_BLUE)];
         let near_max = u32::MAX - 8;
-        let q3 = leica_geometries()
+        let q2 = leica_geometries()
             .into_iter()
-            .find(|g| g.name == "Q3")
-            .expect("Q3");
+            .find(|g| g.name == "Q2")
+            .expect("Q2");
         let mut geometries = vec![
             Geometry::new(
                 "overflowing ratio",
@@ -3313,17 +3294,17 @@ mod tests {
                 sets(AC1_RED),
             ),
             Geometry::new(
-                "Q3 off-centre",
-                q3.area,
+                "Q2 off-centre",
+                q2.area,
                 (0.13, 0.87),
-                [q3.green.into(), q3.red, q3.blue],
+                [q2.green.into(), q2.red, q2.blue],
             ),
         ];
         geometries.push(Geometry::new(
-            "Q3 corner centre",
-            q3.area,
+            "Q2 corner centre",
+            q2.area,
             (1.0, 0.0),
-            [q3.green.into(), q3.red, q3.blue],
+            [q2.green.into(), q2.red, q2.blue],
         ));
         let mut nan_k = 0usize;
         let s = geometries[0].shift();

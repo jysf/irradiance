@@ -942,7 +942,46 @@ fn develop_seeds() -> Vec<(&'static str, Vec<u8>)> {
         seed.push(byte);
         seeds.push((name, seed));
     }
+    // PATCH-008 (signal no-fuzz-seed-reaches-the-mix-ca-arm): the same CFA with
+    // a three-plane WarpRectilinear whose red and blue sets differ from
+    // green's, so the developed mix takes its chromatic-aberration arm
+    // (`mix_strips_shifted`). Option bytes: the standard crop at warp_alpha 1
+    // and at 0.5 (bits 2-3 = 10), both with mono_mix (bit 6).
+    let ca = colour_ca_seed();
+    for (name, byte) in [
+        ("mono-mix-colour-ca-default", 0b100_0000u8),
+        ("mono-mix-colour-ca-alpha-half", 0b100_1000u8),
+    ] {
+        let mut seed = ca.clone();
+        seed.push(byte);
+        seeds.push((name, seed));
+    }
     seeds
+}
+
+/// PATCH-008 (signal `no-fuzz-seed-reaches-the-mix-ca-arm`): `colour_mix_seed`
+/// with a mandatory `OpcodeList3` `WarpRectilinear` of `N = 3`, one set per
+/// plane (red, green, blue), whose red and blue differ from green, so the
+/// developed mix runs its CA step (`DEC-088`, `mix_strips_shifted`). The sets
+/// are `tests/plane_warp.rs`'s synthetic `AC1_*` sets, as `src/warp.rs`'s
+/// tests use them; `cx = cy = 0.5`, `kt = 0`. No corpus file (`DEC-003`).
+fn colour_ca_seed() -> Vec<u8> {
+    let sets: [[f64; 4]; 3] = [
+        [1.08, -0.04, -0.05, 0.01],
+        [1.0, -0.05, -0.05, 0.0],
+        [0.94, -0.06, -0.04, 0.0],
+    ];
+    let mut params = 3u32.to_be_bytes().to_vec();
+    for kr in sets {
+        for v in kr.into_iter().chain([0.0, 0.0]) {
+            params.extend_from_slice(&v.to_be_bytes());
+        }
+    }
+    for v in [0.5f64, 0.5] {
+        params.extend_from_slice(&v.to_be_bytes());
+    }
+    let warp = opcode::opcode_list(&[opcode::raw_opcode(1, 0x0104_0000, 0, &params)]);
+    colour_seed(Some(warp))
 }
 
 /// PATCH-007 (PATCH-006/V-3): an 8×6 RGGB 16-bit CFA with an `ActiveArea`
@@ -953,6 +992,12 @@ fn develop_seeds() -> Vec<(&'static str, Vec<u8>)> {
 /// `developed_mix_strips`: a panic planted there survived about 1.7M and 1.9M
 /// runs. Built with `tests/support/dng_writer.rs`; no corpus file (`DEC-003`).
 fn colour_mix_seed() -> Vec<u8> {
+    colour_seed(None)
+}
+
+/// [`colour_mix_seed`]'s CFA and calibration, with `list3` as its
+/// `OpcodeList3` (`None` for the plain seed, whose bytes are unchanged).
+fn colour_seed(list3: Option<Vec<u8>>) -> Vec<u8> {
     use dng_writer::{
         write_dng, DngDescription, DngMeta, IfdLayout, Organisation, Payload, PlaneKind,
     };
@@ -1006,7 +1051,7 @@ fn colour_mix_seed() -> Vec<u8> {
             as_shot_neutral: Some(vec![(9, 20), (1, 1), (31, 50)]),
             ..DngMeta::default()
         },
-        opcode_lists: [None, None, None],
+        opcode_lists: [None, None, list3],
         extra_tags: Vec::new(),
         fault: None,
     })
@@ -1281,6 +1326,15 @@ fn demosaic_seeds() -> Vec<(&'static str, Vec<u8>)> {
         // byte 0 (the standard crop, oriented, warp_alpha 1).
         ("colour-cfa-calibrated", {
             let mut seed = colour_mix_seed();
+            seed.extend_from_slice(&[0; 13]);
+            seed.push(6);
+            seed
+        }),
+        // PATCH-008 (signal no-fuzz-seed-reaches-the-mix-ca-arm): the same
+        // tail on the CA seed, so the mono-mix develops take
+        // `mix_strips_shifted`.
+        ("colour-cfa-calibrated-ca", {
+            let mut seed = colour_ca_seed();
             seed.extend_from_slice(&[0; 13]);
             seed.push(6);
             seed
