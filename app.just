@@ -317,7 +317,10 @@ semver-check release_type="minor":
 # version the release is checked against (raise it after each publish, once that
 # version is in the cache). It refuses, naming the path it looked for, when that
 # version is not in the cache (fetching it is the maintainer's call, never this
-# recipe's).
+# recipe's), and never falls back to an older cached version: an older baseline
+# would check less than the release breaks. The default is 0.3.0 (published
+# 2026-12-08; PATCH-011), moved from 0.2.7, which the recipe still accepts as an
+# explicit first argument, `just semver-check-offline 0.2.7`.
 #
 # PATCH-009 (signal semver-check-release-type-on-a-0x-minor-bump): the release type
 # is passed, never inferred. cargo-semver-checks reads a 0.x minor bump (0.2.7 to
@@ -337,7 +340,7 @@ semver-check release_type="minor":
 # checkout's lock to copy in; with a lock, `cargo fetch --offline` must find every
 # locked package in the cache first, or the recipe says which step failed.
 # The release semver check offline, against the cached published baseline.
-semver-check-offline baseline="0.2.7" release_type="minor":
+semver-check-offline baseline="0.3.0" release_type="minor":
     #!/usr/bin/env bash
     set -euo pipefail
     bash scripts/semver-checks-guarded.sh validate semver-check-offline "{{release_type}}"
@@ -376,6 +379,16 @@ semver-check-offline baseline="0.2.7" release_type="minor":
     echo "semver-check-offline: baseline $root, release type {{release_type}}"
     CARGO_NET_OFFLINE=true bash scripts/semver-checks-guarded.sh run semver-check-offline \
         "{{release_type}}" --baseline-root "$root"
+
+# PATCH-011's red-proof for the "default features" half of the semver guard: on a
+# throwaway crate whose `write` feature is not a default feature, an API moved
+# behind `write` must fail the guard's `--default-features` run (and not the
+# `--all-features` one), the honest crate must pass, and the guard without the
+# flag must let the move through. Offline; needs cargo-semver-checks installed,
+# so it is a local gate, not a CI job (the semver check itself is not one).
+# See scripts/semver-guard-red-proof.sh.
+semver-guard-red-proof:
+    ./scripts/semver-guard-red-proof.sh
 
 # Close the #[allow] escape hatch on the LIBRARY (SPEC-006).
 #
