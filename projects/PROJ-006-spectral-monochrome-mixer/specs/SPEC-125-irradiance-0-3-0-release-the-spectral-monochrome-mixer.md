@@ -528,8 +528,11 @@ the writer) after reading "Breaking / action required".
   - a lossless-JPEG restart interval that is not a whole number of rows:
     `LjpegRestartIntervalNotWholeRows` (`Corrupt`), at header parse, including a
     zero-width frame with a restart interval, which returned an empty `Ok`;
-  - on the colour develop, a malformed first `FixBadPixelsConstant`, optional or not:
-    `MalformedOpcodeParams { id: 4, .. }`;
+  - on the colour develop, a malformed optional `FixBadPixelsConstant`, `GainMap` or
+    `WarpRectilinear` anywhere in `OpcodeList1`, which 0.2.7 skipped unparsed:
+    `MalformedOpcodeParams` with that opcode's `id` (4, 9 or 1); a malformed mandatory
+    first `FixBadPixelsConstant` is now `MalformedOpcodeParams` too, where it was
+    `UnsupportedRequiredOpcode`;
   - the writer: a malformed opcode list (`InvalidWriteInput(MalformedOpcodeList)`) and a
     mandatory opcode declaring a version newer than 1.7.1.0 (`UnsupportedOpcodeVersion`),
     at every framing, `FullSensor` included.
@@ -636,7 +639,18 @@ the writer) after reading "Breaking / action required".
       CHANGELOG's SPEC-098 and SPEC-100 entries said did not happen to any file that
       developed before);
     - a **malformed** optional first one is now `MalformedOpcodeParams { id: 4, .. }`
-      where 0.2.7 developed the file (a new refusal).
+      where 0.2.7 developed the file (a new refusal). *Widened at the cold verify
+      (HANDOFF-256):* `parse_fix_bad_pixels_constant` walks the whole list and parses
+      the parameters of every `FixBadPixelsConstant`, `GainMap` and `WarpRectilinear`,
+      so a malformed optional one of any of the three, at any position, is now
+      `MalformedOpcodeParams` with its own `id` (4, 9 or 1). The verify proved it on the
+      Nikon D300S with an injected `OpcodeList1`: 0.2.7 developed every optional case
+      (a valid constant; a malformed `FixBadPixelsConstant`, `GainMap` or
+      `WarpRectilinear`; a malformed second `FixBadPixelsConstant`) to the unmodified
+      output and refused a malformed mandatory `FixBadPixelsConstant` as
+      `UnsupportedRequiredOpcode`; 0.3.0 applied the valid constant and returned
+      `MalformedOpcodeParams` for every malformed case. The CHANGELOG correction and
+      the notes now say so.
     No held file has either (SPEC-098's corpus scan: `OpcodeList1` only on three Leica
     colour files and the Q2 Monochrom, each mandatory), and `just test` is green. Fixed in
     the CHANGELOG (a release correction on SPEC-098's entry and a qualifier on SPEC-100's)
