@@ -15,13 +15,15 @@
 task:
   id: SPEC-125
   type: release                    # epic | story | task | bug | chore | release
-  cycle: build                     # frame | design | build | verify | ship
+  cycle: ship  # frame | design | build | verify | ship
   blocked: false
   priority: high                   # critical | high | medium | low
   complexity: M                    # XS | S | M | L | XL | XXL — the EXPECTED size, set at design
                                    #   (XL/XXL almost certainly means it's a stage, not a spec)
-  complexity_actual: null          # stamped at ship: what it ACTUALLY took, same scale.
+  complexity_actual: M             # stamped at ship: what it ACTUALLY took, same scale.
                                    #   Expected-vs-actual drift is what `just calibration` reads.
+  verify_verdict: approved
+  verify_rounds: [approved]
 
 project:
   id: PROJ-006
@@ -54,15 +56,45 @@ cost:
       agent: claude-opus-5-5
       interface: other
       basis: transcript
-      tokens_total: 8020082
-      estimated_usd: 6.73
-      duration_minutes: 7
+      tokens_total: 11444146
+      estimated_usd: 8.78
+      duration_minutes: 22
       recorded_at: 2026-12-08
-      notes: "FLOOR, measured before the design commit, PR and CI wait. Design in a side session started by the PROJ-006 orchestrator: probes on f7fbe9e (the cached 0.2.7, the offline semver check, the package list against 0.2.7's, pb-guard with and without the local pin file, the PROJ-007 grep, Error's size on both versions, the release-notes seed), this spec, HANDOFF-255 and the build prompt. Transcript ca3aba93-7275-4e2f-b333-396fff11d9fa.jsonl (the session whose scratchpad is s/417454443967), 47 unique message.ids with the largest output_tokens each, all claude-opus-5-5, no subagents: input 94 + cache-creation 172,619 (all 1-hour) + cache-read 7,803,148 + output 44,221, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Duration is the transcript span so far. Re-sum at the ship; counted here, so the STAGE-044 orchestration cost must not count this transcript again."
+      notes: "RE-MEASURED WHOLE at the ship (2026-12-08) from the finished transcript ca3aba93-7275-4e2f-b333-396fff11d9fa.jsonl: 62 unique message.ids with the largest output_tokens each, all claude-opus-5-5, no subagents: input 128 + cache-creation 187,215 (all 1-hour) + cache-read 11,204,646 + output 52,157, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x; duration the full transcript span. Replaces the design's own floor of 8,020,082 / 6.73 USD. The design's note follows. FLOOR, measured before the design commit, PR and CI wait. Design in a side session started by the PROJ-006 orchestrator: probes on f7fbe9e (the cached 0.2.7, the offline semver check, the package list against 0.2.7's, pb-guard with and without the local pin file, the PROJ-007 grep, Error's size on both versions, the release-notes seed), this spec, HANDOFF-255 and the build prompt. Transcript ca3aba93-7275-4e2f-b333-396fff11d9fa.jsonl (the session whose scratchpad is s/417454443967), 47 unique message.ids with the largest output_tokens each, all claude-opus-5-5, no subagents: input 94 + cache-creation 172,619 (all 1-hour) + cache-read 7,803,148 + output 44,221, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Duration is the transcript span so far. Counted here, so the STAGE-044 orchestration cost must not count this transcript again."
+    - cycle: build
+      handoff: HANDOFF-255
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 22808656
+      estimated_usd: 15.35
+      duration_minutes: 31
+      recorded_at: 2026-12-08
+      notes: "RE-MEASURED WHOLE at the ship (2026-12-08) from the finished transcript 0a30dfe9-596e-4f7f-a5df-159fced95850.jsonl, the PR and CI wait included: 108 unique message.ids with the largest output_tokens each, all claude-opus-5-5, no subagents: input 222 + cache-creation 223,455 (all 1-hour) + cache-read 22,510,499 + output 74,480, same pricing; duration the full transcript span. Replaces the handback's floor of 19,752,673 / 13.45 USD. The handback's note follows. FLOOR, measured before the handback commit, the push, the PR and the CI wait. Transcript 0a30dfe9-596e-4f7f-a5df-159fced95850.jsonl (this session's tool-results directory carries that id; scratchpad s/782560313489), 97 unique message.ids with the largest output_tokens each, all claude-opus-5-5, no subagents: input 198 + cache-creation 211,229 (all 1-hour) + cache-read 19,477,454 + output 63,792, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Duration is the transcript span to the measurement."
+    - cycle: verify
+      handoff: HANDOFF-256
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 19130292
+      estimated_usd: 13.13
+      duration_minutes: 25
+      recorded_at: 2026-12-08
+      notes: "RE-MEASURED WHOLE at the ship (2026-12-08) from the finished transcript 9091e484-75c8-47ff-9ec5-dc61620e8cc2.jsonl, the PR and CI wait included: 94 unique message.ids with the largest output_tokens each, all claude-opus-5-5, no subagents: input 192 + cache-creation 209,320 (all 1-hour) + cache-read 18,856,489 + output 64,291, same pricing; duration the full transcript span. Replaces the handback's floor of 16,487,873 / 11.54 USD. The handback's note follows. FLOOR, measured before the handback commit, the push, the PR and the CI wait. Transcript 9091e484-75c8-47ff-9ec5-dc61620e8cc2.jsonl (this session's tool-results directory carries that id; scratchpad s/782970953291), 84 unique message.ids with the largest output_tokens each, all claude-opus-5-5, no subagents: input 170 + cache-creation 199,399 (all 1-hour) + cache-read 16,231,153 + output 57,151, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Duration is the transcript span to the measurement. Approved at 27f8347; V-1 (the colour refusal covers any malformed recognised opcode in OpcodeList1) fixed in wording; V-2 to V-7 low or nit."
+    - cycle: ship
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 7557945
+      estimated_usd: 5.81
+      duration_minutes: 16
+      recorded_at: 2026-12-08
+      notes: "FLOOR, measured before the ship commit, the push, the PR and the CI wait. Ship in a side session started by the PROJ-006 orchestrator, anchored on its scratchpad s/169656387981: transcript d875af98-69cd-40dd-9d17-f24e98c19443.jsonl, 47 unique message.ids with the largest output_tokens each, all claude-opus-5-5, no subagents: input 98 + cache-creation 140,787 (all 1-hour) + cache-read 7,388,915 + output 28,145, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Covers the read-only cut checks (the tag, ls-remote, one crates.io metadata GET), handback-sync, the re-measure of the design, build and verify transcripts, the signals, the archive and just test. Duration is the transcript span to the measurement."
   totals:
-    tokens_total: 8020082
-    estimated_usd: 6.73
-    session_count: 1
+    tokens_total: 60941039
+    estimated_usd: 43.07
+    session_count: 4
+shipped_at: 2026-12-08
 ---
 
 # SPEC-125: irradiance 0.3.0 release: the spectral monochrome mixer
@@ -805,7 +837,7 @@ only `CHANGELOG.md`, `README.md` and project records; `src/` is byte-identical t
 - `[cut]`: verified by the maintainer at Phase 2.
 - `N/A`: does not apply.
 
-- [ ] **1. Version / tag integrity & build provenance** — `[now]` done, `[cut]` open.
+- [x] **1. Version / tag integrity & build provenance** — `[now]` done, `[cut]` done.
   - `[now]` ✔:
     - `Cargo.toml` says `version = "0.3.0"`; `git diff v0.2.7 27f8347 -- Cargo.toml` is
       that one line. `cargo package --offline` ran in a clean detached worktree of
@@ -823,8 +855,26 @@ only `CHANGELOG.md`, `README.md` and project records; `src/` is byte-identical t
     v0.3.0` prints `tag`; `ls-remote` shows `refs/tags/v0.3.0` and its `^{}` line; the
     published `.crate`'s `.cargo_vcs_info.json` sha1 equals `git rev-parse
     v0.3.0^{commit}` (the merge commit, not `27f8347`, if the PR is squash-merged).
+  - `[cut]` ✔ (2026-12-08, the ship session, read-only, after the maintainer's cut):
+    `git cat-file -t v0.3.0` prints `tag`: annotated, tag object `cb46928`, message
+    "irradiance 0.3.0", tagged 18:54:05 −08:00 (02:54:05Z on 2026-12-09), on `7ccb684`.
+    `git ls-remote --tags origin 'v0.3.0*'` shows `refs/tags/v0.3.0` (`cb46928`) and its
+    `^{}` line (`7ccb684`). `Cargo.toml` at the tag says `version = "0.3.0"`.
+  - **Why `7ccb684` and not the prep merge `99e08b7`.** The runbook said to tag the prep
+    merge. The cold verify's PR 497 landed on `main` after the prep, as `7ccb684`, the only
+    commit in `99e08b7..7ccb684`; it carries V-1's CHANGELOG correction (the colour
+    refusal's real width). `git diff 99e08b7 7ccb684` touches `CHANGELOG.md` (8 lines) and
+    three SPEC-125 records only; `src/`, `Cargo.toml` and `README.md` are identical. The
+    maintainer tagged `7ccb684`, by SHA, so the tag's CHANGELOG says what the code does.
+    No other PR merged in between, so the 0.2.7 hazard (a parallel PR riding the tip) did
+    not arise.
+  - The maintainer published from a fresh detached worktree of `7ccb684`, so the packaged
+    `Cargo.lock` was resolved fresh (V-3's yanked serde pins were not carried in). Not
+    checked by this ship: the published `.crate`'s `.cargo_vcs_info.json` sha1 (the ship
+    was not to download the `.crate`), and the `cargo publish --dry-run` output, which was
+    the maintainer's.
 - [x] **2. Artifact trust on a clean host** — `N/A`: a source crate, no signed binary.
-- [ ] **3. Distribution-channel trust** — `[now]` done, `[cut]` open.
+- [ ] **3. Distribution-channel trust** — `[now]` done, `[cut]` registry half done; the clean-host build and docs.rs left to the maintainer.
   - `[now]` ✔:
     - In the unpacked package: `cargo build`, `cargo build --features write`, `cargo
       build --no-default-features`, `RUSTDOCFLAGS='-D warnings' cargo doc --no-deps
@@ -839,8 +889,14 @@ only `CHANGELOG.md`, `README.md` and project records; `src/` is byte-identical t
   - `[cut]`: crates.io lists 0.3.0; a clean-host crate on `irradiance = "=0.3.0"`
     resolves and builds, with and without `write`; docs.rs is green and documents
     `color::FilterPreset` and `irradiance::dng::write`.
+  - `[cut]` partly ✔ (one read-only GET of crates.io's crate metadata, 2026-12-08):
+    `max_version` 0.3.0; 0.3.0 created 2026-12-09T02:54:27Z (22 s after the tag), not
+    yanked, checksum `291031a21caac679…`, 555,515 bytes, `rust_version` 1.90, features
+    `fuzzing`, `irr`, `test-fixtures`, `write`. 0.2.7 stays live and not yanked. Not run
+    by this ship (no downloads): the clean-host `=0.3.0` build with and without `write`,
+    and the docs.rs check.
 - [x] **4. Data isolation** — `N/A`: a library with no I/O and no data store.
-- [ ] **5. Runtime smoke on a clean host** — `[now]` done, `[cut]` open.
+- [ ] **5. Runtime smoke on a clean host** — `[now]` done, `[cut]` open (needs a registry download, left to the maintainer).
   - `[now]` ✔:
     - `just test` on `27f8347` with `IRRADIANCE_CORPUS_DIR` and
       `IRRADIANCE_DNG_VALIDATE` set: "corpus: 17/17 present", exiftool and dnglab present,
@@ -857,7 +913,11 @@ only `CHANGELOG.md`, `README.md` and project records; `src/` is byte-identical t
       record.
   - `[cut]`: the same consumer re-pointed at crates.io `=0.3.0` reproduces the package's
     digests (internal record); `DEVELOP_VERSION == "9"`, `MONO_MIX_VERSION == "1"`.
-- [ ] **6. Rollback / uninstall** — `[cut]`, documented, not exercised:
+  - Not run by this ship: it needs the published crate downloaded. The published `src/` is
+    the verified `27f8347`'s (`src/` is identical from `27f8347` through `7ccb684`), so
+    the `[now]` consumer results stand for the code; this half confirms only the registry
+    copy.
+- [x] **6. Rollback / uninstall** — `[cut]`, documented, not exercised (0.3.0 is live and not yanked):
   `cargo yank --version 0.3.0` (callers on `"0.3"` then have nothing to resolve until a
   0.3.1; callers on `"0.2"` are unaffected), `cargo yank --undo --version 0.3.0`; git
   rollback is reverting the prep PR.
@@ -951,12 +1011,41 @@ only `CHANGELOG.md`, `README.md` and project records; `src/` is byte-identical t
 
 ## Cut Record
 
-*One line, appended after Phase 2 by whoever runs the cut.* The user-facing
-outcome now live, plus the upgrade/clean-install check that confirms the
-publish landed — the one line a review or work-log would quote. E.g.
-*"v0.4.0→v0.5.0 `brew upgrade` clean; MCP-install now first-class; prod DB
-opened, 189 entries intact."* If the release is pure infra with no user-facing
-change, say so — a real, greppable outcome, not a blank.
+v0.2.7 → **v0.3.0 published 2026-12-09T02:54:27Z** (crates.io, by the maintainer; not
+yanked; checksum `291031a21caac679…`). Tag `v0.3.0` is **annotated** (`cb46928`;
+`ls-remote` shows the `^{}` line) on `7ccb684`, `main`'s tip and the verify's merge, not
+the prep merge `99e08b7`: the two differ only in the CHANGELOG's V-1 correction and
+records, and `src/`, `Cargo.toml` and `README.md` are identical, so the tag carries the
+corrected CHANGELOG. Published from a fresh detached worktree (fresh `Cargo.lock`). Checked
+by the ship, read-only: the tag object and its remote lines, and crates.io's metadata; the
+clean-host `=0.3.0` build, docs.rs and the registry-copy consumer run are the maintainer's.
+**onyx can now pin `irradiance = "=0.3.0"` and develop a colour Leica DNG to mono through
+the mixer, the developed mix and the five frozen filter presets.**
+
+## Follow-ups (after the tag, not done in 0.3.0)
+
+Recorded in `guidance/signals.yaml` (all `open`, owned by the PROJ-006 close); none is
+fixed here.
+
+- **V-2** `semver-check-release-type-on-a-0x-minor-bump`: `just semver-check-offline` runs
+  0 checks on a 0.x minor bump (the tool assumes major) and still exits 0; the recipe
+  should take the release type.
+- **V-3** `packaged-lock-pins-yanked-serde`: the local `Cargo.lock` pins `serde`,
+  `serde_core` and `serde_derive` 1.0.229, now yanked (dev-dependencies only). The
+  maintainer's fresh-worktree publish avoided carrying it into 0.3.0.
+- **V-4** `ignored-cargo-lock-breaks-a-fresh-offline-semver-check`: `Cargo.lock` is
+  gitignored, so a fresh offline tree resolves an uncached `serde_derive` and the offline
+  semver check fails; worth a line in the recipe's comment.
+- **V-5** `readme-examples-compiled-nowhere`: no CI job compiles the README's eight `rust`
+  blocks (carried from 0.2.7's verify).
+- **V-6** `develop-version-9-doc-omits-colour-bad-pixel-change`: `DEVELOP_VERSION`'s `"9"`
+  rustdoc does not mention the colour develop's optional `FixBadPixelsConstant`.
+- **V-7** `no-alloc-test-for-the-developed-mix-scratch-develop`: no test pins
+  `develop_with_scratch_into`'s zero allocations with `mono_mix` set.
+- **Lenient optional opcodes** `colour-develop-could-skip-a-malformed-optional-opcode`
+  (product): the colour develop refuses a malformed optional `FixBadPixelsConstant`,
+  `GainMap` or `WarpRectilinear` it does not apply; skipping it would be additive. The
+  maintainer accepted the strict behaviour for 0.3.0.
 
 ---
 
@@ -965,20 +1054,28 @@ change, say so — a real, greppable outcome, not a blank.
 *Appended during **ship**. Four questions, short answers.*
 
 1. **What would I do differently next release?**
-   — <answer>
+   — Merge the cold verify's wording fixes into the prep branch before the prep merges,
+   so one commit carries both and the runbook's "tag the prep merge" is right as
+   written. Here the prep merged first and the verify landed after it; the maintainer
+   rightly tagged the later commit, which worked only because nothing else merged
+   between. And fix the offline semver recipe (V-2) before the next minor: its summary
+   read green with 0 checks, and only the build's second look caught it.
 
 2. **Does any template, constraint, or decision need updating?** (e.g. a new
    pre-flight category to add to this template)
-   — <answer — if yes but not done this session, record it in
-   `/guidance/signals.yaml`. See `docs/signals.md`.>
+   — Recorded, not changed: seven new `open` signals (the follow-ups above), and a note
+   on `parallel-pr-changelog-entries-land-under-the-promoted-version`: Phase 2 should
+   name the commit that carries the verify's fixes, which can be later than the prep
+   merge. No DEC changes.
 
 3. **Is there a follow-up spec I should write now before I forget?**
-   — <answer>
+   — No spec now. V-2, V-4, V-5, V-6 and V-7 fit one hygiene patch after the tag; V-3 is
+   a lock refresh; the lenient optional opcode is a small additive spec if a real file
+   needs it. The stage's "Later" (negative weights, then a film-red preset) is its own
+   stage.
 
 4. **Where was the worst defect caught?** — one word from a fixed vocabulary so
    the defect-escape distribution is greppable across specs:
    `design` | `build` | `verify` | `ship` | `escaped` (reached prod/runtime) |
    `none` (clean first try).
-   — <one word>
-   *(A release-phase `escaped` defect means a pre-flight category above was
-   missing or skipped — grow the checklist.)*
+   — verify

@@ -42,7 +42,7 @@ handback:
   pr: 497
   completed_at: 2026-12-08         # YYYY-MM-DD
   notes: "FLOOR, measured before the handback commit, the push, the PR and the CI wait. Transcript 9091e484-75c8-47ff-9ec5-dc61620e8cc2.jsonl (this session's tool-results directory carries that id; scratchpad s/782970953291), 84 unique message.ids with the largest output_tokens each, all claude-opus-5-5, no subagents: input 170 + cache-creation 199,399 (all 1-hour) + cache-read 16,231,153 + output 57,151, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Duration is the transcript span to the measurement. Approved at 27f8347; V-1 (the colour refusal covers any malformed recognised opcode in OpcodeList1) fixed in wording; V-2 to V-7 low or nit."
-  synced_at: null
+  synced_at: 2026-12-08
 ---
 
 # HANDOFF-256: Verify irradiance 0.3.0 release, the spectral monochrome mixer (SPEC-125)
