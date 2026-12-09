@@ -18,7 +18,7 @@ handoff:
   from_role: architect
   to_role: verifier             # implementer | verifier
   created_at: 2026-12-08
-  status: pending                  # pending | accepted | completed | rejected
+  status: completed                # pending | accepted | completed | rejected
 
 task:
   spec_id: PATCH-009
@@ -46,18 +46,18 @@ repo:
 # write why in `notes` — then set `cost.metering_source: none` in
 # .repo-context.yaml so the gate stops asking. Do not invent a number.
 handback:
-  status: null                     # completed | blocked | rejected
-  agent: null                      # the model that ACTUALLY ran (message.model) —
+  status: completed                # completed | blocked | rejected
+  agent: claude-opus-5-5           # the model that ACTUALLY ran (message.model) —
                                    #   to_agent above is a prediction from tier_map
-  verdict: null                    # verify handoffs: approved | punch-list | rejected
-  basis: null                      # transcript | agent-result | slash-cost | api-usage | estimate
-  tokens_total: null               # REAL combined count — what cost-audit reads
-  estimated_usd: null              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
-  duration_minutes: null
-  branch: null
+  verdict: punch-list              # verify handoffs: approved | punch-list | rejected
+  basis: transcript                # transcript | agent-result | slash-cost | api-usage | estimate
+  tokens_total: 7378763            # REAL combined count — what cost-audit reads
+  estimated_usd: 5.51              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
+  duration_minutes: 21
+  branch: claude/hungry-kepler-e058d7
   pr: null
-  completed_at: null               # YYYY-MM-DD
-  notes: null                      # if unusual; double-quote it — an unquoted " #" starts a YAML comment
+  completed_at: 2026-12-08         # YYYY-MM-DD
+  notes: "FLOOR, measured before the handback commit, the push, the PR and the CI wait, from transcript 9b8d4798-3127-494f-aff7-e30a77f03ce2.jsonl (the session whose scratchpad is s/889071963300): 52 unique message.ids with the largest output_tokens each, all claude-opus-5-5, no subagents: input 112 (0.0006 USD) + cache-creation 126,926 all 1-hour (1.27) + cache-read 7,226,745 (3.61) + output 24,980 (0.62), at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Approve with fixes at 9dc1fa8: V-2 to V-7 reproduce red and green; punch items P-1 to P-3 low, P-4 to P-6 nit."
   synced_at: null                  # stamped by `just handback-sync` — do not edit
 ---
 
@@ -174,38 +174,164 @@ this — it transcribes it. The reflection questions are part of completion.*
 
 ### Execution notes
 
-- **Branch / PR:** [link]
-- **Completed at:** YYYY-MM-DD
-- **All acceptance criteria met?** yes/no (if no, explain)
-- **For `verify`:** the verdict — ✅ APPROVED (at commit SHA) / ⚠ PUNCH LIST / ❌ REJECTED
+- **Branch / PR:** `claude/hungry-kepler-e058d7`, PR (PRNUM), based on `patch-009-post-0-3-0-signals` (PR 501 open).
+- **Completed at:** 2026-12-08
+- **All acceptance criteria met?** Yes for every fix's red and green, with three low gaps
+  (P-1 to P-3) where a check still lets a narrower case through.
+- **For `verify`:** ⚠ PUNCH LIST (approve with fixes), at `9dc1fa8`. None of the items blocks the
+  ship; P-1 and P-3 are small test or recipe changes the patch can take before it ships.
+
+**Gates on `9dc1fa8`, all exit 0:** `just validate`, `cost-audit`, `gate-audit`, `pb-guard`
+(with the corpus: 390 tracked files, check 1 0 findings, check 2 84 pin values 0 findings),
+`lint-ci`, `fmt-check`, `doc-check` (2 feature surfaces, 0 rustdoc warnings) and
+`semver-check-offline` (with the main checkout's lock copied in: 202 checks, 202 pass, 58 skip,
+on both feature surfaces).
+
+**`just test`, bare,** with `IRRADIANCE_CORPUS_DIR` at the Tier-B directory and the local pin file
+present: rc 0; 1,257 passed, 0 failed, 1 ignored (the patch's count).
+
+**The library.** `git diff origin/main...9dc1fa8 -- src/` is 8 added lines in `src/lib.rs`, every
+one a `///` line. No `Cargo.toml`, `CHANGELOG.md` or `README.md` change. `DEVELOP_VERSION` is "9"
+and `MONO_MIX_VERSION` "1". The semver check above finds no public API change.
+
+**V-2 (semver release type).** Scratch copies of origin/main and the branch, each with the main
+checkout's lock, run under `sandbox-exec` with outbound IP denied:
+- origin/main's recipe: `v0.2.7 -> v0.3.0 (major change)`, `0 checks: 0 pass, 260 skip`, both
+  surfaces, rc 0. This is the red.
+- The branch's recipe: `(assume minor change)`, 202 of 202 on both surfaces, rc 0. With `patch`:
+  229 of 229 pass, 31 skip, on both. `patch` is a superset of `minor`.
+- Refused with rc 1: `major`, `Minor`, and `minor;x`.
+- A stub `cargo` replaying the tool's real plain 0-checks output: refused, rc 1. A stub where only
+  the `--all-features` run is vacuous: refused, rc 1, because each run is checked on its own.
+- The guard misses two cases (P-1). A stub replaying the same run's real coloured output
+  (`--color=always`) gets rc 0. The real tool colours through the pipe when
+  `CARGO_TERM_COLOR=always` is set: the line reads `Checked` then a reset code, then `[`, so the
+  pattern needs a space where the escape sits. A stub with no `Checked` line at all also gets rc 0.
+  The explicit `--release-type` remains the main guard, so this is a second line of defence that
+  is weaker than its comment says.
+- The fetching `just semver-check` still lets the tool infer the release type (P-2).
+
+**V-4 (no lock, uncached lock).**
+- This worktree had no `Cargo.lock`. The recipe gave rc 1 with the "no Cargo.lock here" line and a
+  `cp` line naming the main checkout's lock, and wrote no lock.
+- A scratch lock naming serde_derive 1.0.230, which is not in the cache, under the network-denied
+  sandbox: rc 1, "names a package that is not in the local cache", cargo's error indented below
+  it. The lock was byte-identical before and after (sha1 unchanged), and nothing reached the
+  network.
+- A second scratch lock with serde 1.0.230, serde_core 1.0.230 and serde_derive 1.0.230: refused
+  the same way, lock unchanged.
+- `cargo fetch --offline` on the main lock left it byte-identical (sha1 checked before and after).
+
+**V-3 (runbook).** The line is in the release-spec template's Phase 2, which every release cycle
+copies, and in AGENTS.md's "Publishing is the maintainer's", which release builds read. Its claims
+hold:
+- `Cargo.lock` is gitignored (`.gitignore` line 46).
+- A fresh worktree has none (this one had none).
+- `git worktree add --detach <dir> <sha>` is the right command.
+
+The case for a runbook line over a committed lock is sound: the yanked packages reach the build
+only through `toml`, a dev-dependency.
+
+**V-5 (README examples).** All 8 README `rust` blocks match their copies. Scratch copies only:
+- Control: green.
+- (a) The end-to-end block edited in the README only: "1 of 8 … not copied verbatim", naming
+  the block's first line.
+- (b) The copy edited to match: `E0425 develop_intoo`.
+- (d) A new rust block added to the README: "1 of 9", naming its first line.
+- (e) A double space inside one line of the colour block: red. Only the ends of a line are
+  trimmed.
+- (f) The `write` block's `write_into` renamed in both: fails to compile with all features, and
+  with default features too, since the test build turns the feature on.
+- (g) `pub fn scratch_len` renamed in `src/develop.rs`: the library builds, the README test
+  binary does not.
+- (c) Removed: deleting the previews block from the README leaves its copy compiled and the test
+  green (P-3). Drift in that direction is not caught.
+
+The parameter types (`Vec<u16>`, `Vec<u8>`, `&Container`, `Sensor`) match what the README's first
+example defines, or coerce to it the same way. None of them hides a README error.
+
+**V-6 (rustdoc).** Checked against the CHANGELOG's SPEC-098 entry and its SPEC-125 release
+correction (V-1 of HANDOFF-256), and against `resolve_colour_bad_pixels` in `src/color.rs`:
+- An optional first `FixBadPixelsConstant` in `OpcodeList1` is now applied, where 0.2.7 skipped
+  it.
+- Output changes where an `ActiveArea` photosite equals `Constant`.
+- A malformed optional `FixBadPixelsConstant`, `GainMap` or `WarpRectilinear`, at any position in
+  `OpcodeList1`, is now `MalformedOpcodeParams`.
+- Mono output does not change.
+- No held file is one.
+
+All accurate. The rustdoc link builds (`doc-check`). The doc leaves out one case, a malformed
+mandatory first instance, whose refusal changed from `UnsupportedRequiredOpcode` to
+`MalformedOpcodeParams`. That is a change of error variant, not of output, so `DEVELOP_VERSION`'s
+doc need not carry it (P-5, no change asked).
+
+**V-7 (allocation count).**
+- Both files are CC0-1.0 in the committed manifest. With the corpus, the test passes in 406 s
+  (debug profile), so it runs.
+- With `IRRADIANCE_CORPUS_DIR` at an empty directory, it passes in 0.01 s: a clean skip.
+- Red, scratch copy only: `std::hint::black_box(Box::new(0u8))` planted in
+  `resolve_colour_bad_pixels` fails the new test at `LEICA-Q2/L1000750.DNG StandardCrop alpha 0:
+  allocated`, and the binary's other 14 tests pass. So no earlier test caught it, as the patch
+  says.
+- Counting is thread-local, and `develop_with_scratch_into` runs on the calling thread, so the
+  count is the call's own.
+- The binary is in `just test`'s debug re-run (`app.just` line 60).
+
+**Signals.** The six signals' PATCH-009 notes match what the branch does, and leave the status for
+the ship to change. That disposition is right for a patch at verify.
+
+### Punch list
+
+- **P-1 (low), V-2.** The 0-checks guard matches one exact plain-text line, so coloured output, a
+  reworded summary or a missing summary all pass. Fix: strip ANSI codes from the tee'd output
+  before matching, and require a positive count (`[1-9][0-9]* checks`) on each run rather than
+  refusing a zero. Then a missing or reworded line fails too. Add a stub-based red to the recipe's
+  record.
+- **P-2 (low), V-2.** `just semver-check`, the fetching form, still runs `cargo semver-checks` with
+  the release type inferred, so it gives the same 0-checks pass on a 0.x minor bump. Fix: pass
+  `--release-type minor` there too, or a line in its comment pointing to the offline recipe's
+  reasoning.
+- **P-3 (low), V-5.** A block removed from the README leaves its copy compiled and the test green.
+  Fix: pin the expected block count, for example a `const README_BLOCKS: usize = 8` asserted equal
+  to `count`, with a message to delete the copy. Or mark each copy and require every marked copy to
+  match a README block.
+- **P-4 (nit), V-5.** The parser sees only backtick fences starting with ```` ```rust ````. A
+  `~~~rust` fence is skipped, and a ```` ```rust,ignore ```` block is still required to compile.
+  An empty block matches trivially. Pasting a block into a `/* */` comment would satisfy the match
+  without compiling it. None of these occurs in the README today; document them in the module doc
+  or leave them.
+- **P-5 (nit), V-6.** The doc leaves out the malformed mandatory case's variant change (see above).
+  No change asked.
+- **P-6 (nit), V-3, pre-existing.** The release-spec template never names `semver-check-offline`
+  or its release type, and the AGENTS.md command block has no `semver-check-offline` line (since
+  PATCH-008). A release cycle learns the release-type argument only from `app.just`'s comment.
 
 ### Cost self-report
 
-Mirror what you put in the `handback:` front-matter, and say where the number
-came from. **This is the number that lands in the spec** — the orchestrator
-transcribes it via `just handback-sync`, it does not estimate it.
-
-- **Tokens (total):** <real number, or null + why>
-- **Estimated USD:** <number, or null>
-- **Duration (minutes):** <estimate>
-- **Source of the number:** `/cost` | API `usage` | harness report | none available
+- **Tokens (total):** 7,378,763 (a FLOOR, measured before the handback commit, the push, the PR
+  and the CI wait)
+- **Estimated USD:** 5.51 (input 0.0006 + cache-creation 1.27 + cache-read 3.61 + output 0.62)
+- **Duration (minutes):** 21 (the transcript's span to the measurement)
+- **Source of the number:** harness transcript `9b8d4798-3127-494f-aff7-e30a77f03ce2.jsonl`, the
+  one session whose scratchpad is `s/889071963300`. Each `message.id` counted once, with its
+  largest `output_tokens`; all claude-opus-5-5; no subagents.
 
 ### Drift and new artifacts
 
-- **New decisions emitted:**
-  - `DEC-NNN` — <title> (if any)
-- **Deviations from spec:**
-  - [list]
+- **New decisions emitted:** none.
+- **Deviations from spec:** none found. The patch's red and green evidence reproduced as written.
 - **Follow-up work identified:**
-  - [any new specs that should be added to the stage's backlog]
+  - P-1 to P-3 above, for the patch to take before ship or as a follow-up hygiene patch.
 
 ### Reflection (3 questions, short answers)
 
 1. **What was unclear in the spec or handoff that slowed you down?**
-   — <answer>
+   — Nothing material. The handoff's "is the 0-checks grep robust to colour codes" question pointed
+   straight at P-1.
 
 2. **Was there a constraint or decision that should have been listed but wasn't?**
-   — <answer>
+   — No.
 
 3. **If you did this task again, what would you do differently?**
-   — <answer>
+   — Touch restored files after an rsync reset in a scratch copy. `rsync -a` keeps the older
+   mtimes, so cargo kept a stale mutated build and my first V-7 controls had to be rerun.
