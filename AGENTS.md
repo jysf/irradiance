@@ -1581,7 +1581,9 @@ template provenance (0.6.38), not the app's version (see `docs/versioning.md`).
 
 **Publishing is the maintainer's.** A release spec's build stops prep-complete; the
 maintainer merges the Phase-1 PR, confirms the manifest shows the new version, tags,
-and runs `cargo publish` (the release-spec template's Phase 2).
+and runs `cargo publish` (the release-spec template's Phase 2). Publish from a fresh worktree of
+the tagged SHA (or `cargo update` first): `Cargo.lock` is gitignored, so an old
+checkout's lock can pin yanked versions into the package (PATCH-009).
 
 ---
 

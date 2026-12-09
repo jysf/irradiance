@@ -304,15 +304,42 @@ semver-check:
 # already holds it, unpacked in the local registry cache:
 #   $CARGO_HOME/registry/src/index.crates.io-*/irradiance-<baseline>/
 # and it runs as
-#   CARGO_NET_OFFLINE=true cargo semver-checks --baseline-root <that directory>
+#   CARGO_NET_OFFLINE=true cargo semver-checks --baseline-root <that directory> \
+#     --release-type <release_type>
 # twice: default features, then --all-features. `baseline` is the LAST PUBLISHED
-# version (0.2.7 until 0.3.0 is out; raise it after each publish). It refuses,
-# naming the path it looked for, when that version is not in the cache (fetching
-# it is the maintainer's call, never this recipe's).
+# version the release is checked against (raise it after each publish, once that
+# version is in the cache). It refuses, naming the path it looked for, when that
+# version is not in the cache (fetching it is the maintainer's call, never this
+# recipe's).
+#
+# PATCH-009 (signal semver-check-release-type-on-a-0x-minor-bump): the release type
+# is passed, never inferred. cargo-semver-checks reads a 0.x minor bump (0.2.7 to
+# 0.3.0) as a major change, runs 0 checks, and still prints "no semver update
+# required" and exits 0. `release_type` defaults to `minor`: check that the release
+# breaks nothing, which is this crate's policy for a 0.x minor bump. `patch` also
+# runs the minor-level lints. `major` is refused, since it checks nothing. As a
+# second guard, a run whose summary reports 0 checks fails.
+#
+# PATCH-009 (signal ignored-cargo-lock-breaks-a-fresh-offline-semver-check):
+# Cargo.lock is gitignored, so a fresh worktree has none, and an offline resolve
+# may pick a version that is in the registry index but not downloaded (serde_derive
+# 1.0.230 at 0.3.0), then fail with an HTTP request error. The recipe refuses up
+# front when there is no Cargo.lock, before cargo writes one, and names the main
+# checkout's lock to copy in; with a lock, `cargo fetch --offline` must find every
+# locked package in the cache first, or the recipe says which step failed.
 # The release semver check offline, against the cached published baseline.
-semver-check-offline baseline="0.2.7":
+semver-check-offline baseline="0.2.7" release_type="minor":
     #!/usr/bin/env bash
     set -euo pipefail
+    case "{{release_type}}" in
+        minor|patch) ;;
+        major)
+            echo "semver-check-offline: release_type major runs 0 checks (every change is allowed); use minor or patch" >&2
+            exit 1 ;;
+        *)
+            echo "semver-check-offline: release_type must be minor or patch, not '{{release_type}}'" >&2
+            exit 1 ;;
+    esac
     cargo_home="${CARGO_HOME:-$HOME/.cargo}"
     root=""
     for d in "$cargo_home"/registry/src/index.crates.io-*/irradiance-{{baseline}}; do
@@ -323,11 +350,43 @@ semver-check-offline baseline="0.2.7":
         echo "  (looked for $cargo_home/registry/src/index.crates.io-*/irradiance-{{baseline}}/Cargo.toml)" >&2
         exit 1
     fi
-    echo "semver-check-offline: baseline $root"
+    if [ ! -f Cargo.lock ]; then
+        echo "semver-check-offline: no Cargo.lock here (it is gitignored, so a fresh worktree has none)." >&2
+        echo "  An offline resolve can pick a package version that is not downloaded and fail." >&2
+        main_lock=""
+        common="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+        if [ -n "$common" ] && [ -f "$(dirname "$common")/Cargo.lock" ]; then
+            main_lock="$(dirname "$common")/Cargo.lock"
+        fi
+        if [ -n "$main_lock" ]; then
+            echo "  Copy the main checkout's lock in, then rerun:  cp '$main_lock' ." >&2
+        else
+            echo "  Copy a Cargo.lock from a checkout that builds offline, then rerun." >&2
+        fi
+        exit 1
+    fi
+    if ! CARGO_NET_OFFLINE=true cargo fetch --offline >/dev/null 2>&1; then
+        echo "semver-check-offline: Cargo.lock names a package that is not in the local cache;" >&2
+        echo "  cargo fetch --offline says:" >&2
+        CARGO_NET_OFFLINE=true cargo fetch --offline 2>&1 | sed 's/^/    /' >&2 || true
+        echo "  Use a Cargo.lock whose packages are all downloaded (the main checkout's)." >&2
+        exit 1
+    fi
+    out="$(mktemp)"
+    trap 'rm -f "$out"' EXIT
+    check() {
+        CARGO_NET_OFFLINE=true cargo semver-checks --baseline-root "$root" \
+            --release-type "{{release_type}}" "$@" 2>&1 | tee "$out"
+        if grep -Eq 'Checked \[[^]]*\] +0 checks' "$out"; then
+            echo "semver-check-offline: the run above reported 0 checks; that is not a pass" >&2
+            exit 1
+        fi
+    }
+    echo "semver-check-offline: baseline $root, release type {{release_type}}"
     echo "── default features"
-    CARGO_NET_OFFLINE=true cargo semver-checks --baseline-root "$root"
+    check
     echo "── --all-features"
-    CARGO_NET_OFFLINE=true cargo semver-checks --baseline-root "$root" --all-features
+    check --all-features
 
 # Close the #[allow] escape hatch on the LIBRARY (SPEC-006).
 #

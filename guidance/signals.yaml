@@ -3138,6 +3138,12 @@ signals:
       Recorded at the SPEC-125 ship; not fixed in 0.3.0. Cheap fix: the recipe takes a
       release type (default minor for a 0.x minor bump) and passes it through, or refuses when
       the summary reports 0 checks. A hygiene patch after the tag.
+      ══ PATCH-009, 2026-12-08: fixed in the patch pass, pending its verify (HANDOFF-257). ══
+      semver-check-offline takes release_type (default minor), passes --release-type, refuses
+      major or any other value, and fails a run whose summary reports 0 checks. Red:
+      origin/main's recipe on the 0.3.0 tree ran 0 checks and exited 0; the branch's runs 202
+      of 202 on both feature surfaces; a stub cargo reporting 0 checks is refused. Status left
+      for the ship to change.
   - id: packaged-lock-pins-yanked-serde
     type: process-debt
     summary: "The local Cargo.lock pins serde, serde_core and serde_derive 1.0.229, which the registry now marks yanked; cargo package and cargo publish warn. They are dev-dependency packages only (via toml), so no library consumer resolves them."
@@ -3152,6 +3158,11 @@ signals:
       Recorded at the SPEC-125 ship; not fixed. The lock matters only to cargo install with
       the irr feature. A lock refresh (cargo update on the serde packages) in the next hygiene
       patch, run where the registry can be reached.
+      ══ PATCH-009, 2026-12-08: fixed in the patch pass, pending its verify (HANDOFF-257). ══
+      No committed lock (the yanked packages are dev-dependencies; a committed lock would be
+      its own decision). A release-runbook line instead, in the release-spec template's Phase
+      2 and AGENTS.md: publish from a fresh worktree of the tagged SHA, or cargo update first,
+      and cargo package must print no yanked warning. Status left for the ship to change.
   - id: ignored-cargo-lock-breaks-a-fresh-offline-semver-check
     type: process-debt
     summary: "Cargo.lock is gitignored, so a fresh worktree resolves dependencies anew; offline, it picks a serde_derive that is not in the local cache and just semver-check-offline fails with an HTTP request error."
@@ -3166,6 +3177,12 @@ signals:
       Recorded at the SPEC-125 ship; not fixed. Not a release defect. Cheap fix: a line in
       the semver-check-offline recipe's comment (copy the main checkout's Cargo.lock into a fresh
       worktree), or have the recipe say so when the offline resolve fails.
+      ══ PATCH-009, 2026-12-08: fixed in the patch pass, pending its verify (HANDOFF-257). ══
+      semver-check-offline refuses up front when there is no Cargo.lock, writes none, and
+      names the main checkout's lock to copy in; with a lock, cargo fetch --offline must
+      succeed first or the recipe says which package is missing. Red: origin/main's recipe on
+      a lock-less tree exits 101 with an HTTP request error and leaves a lock behind. Status
+      left for the ship to change.
   - id: readme-examples-compiled-nowhere
     type: process-debt
     summary: "No CI job compiles the README's rust examples: nothing includes README.md into the crate, so cargo test --doc never builds them, and an API change can leave them stale unseen."
@@ -3180,6 +3197,12 @@ signals:
       Recorded at the SPEC-125 ship; not fixed. Fix: a doc-include doctest module (cfg(doctest))
       or an example target that carries the README blocks, so just test and CI compile them. A
       src or tests change, after the tag.
+      ══ PATCH-009, 2026-12-08: fixed in the patch pass, pending its verify (HANDOFF-257). ══
+      tests/readme_examples.rs copies the eight README rust blocks verbatim into compiled,
+      never-called functions, and a test requires each README block to appear there line for
+      line. No new dependency, no README, src or rendered-doc change. Red: an edited README
+      block fails the match; the copy edited to match, or an API renamed in src, fails to
+      compile. Status left for the ship to change.
   - id: develop-version-9-doc-omits-colour-bad-pixel-change
     type: process-debt
     summary: "DEVELOP_VERSION's rustdoc for 9 names SPEC-115 to 117 but not the colour develop's optional FixBadPixelsConstant, which also changes pixels between 0.2.7 and 0.3.0."
@@ -3193,6 +3216,11 @@ signals:
     notes: |
       Recorded at the SPEC-125 ship; not fixed. A doc-only line in src/lib.rs (or wherever
       DEVELOP_VERSION is documented), in the next hygiene patch.
+      ══ PATCH-009, 2026-12-08: fixed in the patch pass, pending its verify (HANDOFF-257). ══
+      One paragraph under DEVELOP_VERSION's 9 in src/lib.rs names SPEC-098's colour change: an
+      optional first FixBadPixelsConstant now applied, a malformed optional
+      FixBadPixelsConstant, GainMap or WarpRectilinear in OpcodeList1 now refused. Doc only;
+      the constant stays 9. Status left for the ship to change.
   - id: no-alloc-test-for-the-developed-mix-scratch-develop
     type: process-debt
     summary: "No test pins develop_with_scratch_into's zero allocations with mono_mix set; tests/develop_scratch_alloc.rs covers only the mono develop."
@@ -3207,6 +3235,12 @@ signals:
       Recorded at the SPEC-125 ship; not fixed. Fix: a case in tests/develop_scratch_alloc.rs
       with mono_mix set on a CC0 colour file, red-proved by a planted allocation, run in the
       debug re-run of the alloc binaries.
+      ══ PATCH-009, 2026-12-08: fixed in the patch pass, pending its verify (HANDOFF-257). ══
+      tests/develop_scratch_alloc.rs gains a tier-B count of the developed mix on the CC0 M10
+      and Q2 (both framings, warp alpha 0 and 1): 0 allocations. Tier-A mix counts already
+      existed (SPEC-093 AC10, SPEC-100 AC5); the gap was a file with a FixBadPixelsConstant.
+      Red: an allocation planted where the colour path resolves it fails this test and no
+      other in the binary. Status left for the ship to change.
   - id: colour-develop-could-skip-a-malformed-optional-opcode
     type: product
     summary: "Since 0.3.0 the colour develop refuses (MalformedOpcodeParams) a malformed optional FixBadPixelsConstant, GainMap or WarpRectilinear anywhere in OpcodeList1, even one it does not apply; skipping a malformed optional opcode would be additive, since it only admits calls that refuse today."

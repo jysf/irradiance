@@ -214,6 +214,14 @@ use core::fmt;
 /// too: a lossless-JPEG category-16 code in a DNG before 1.1 is read with the
 /// 16 extra bits Adobe's encoder wrote then, so such a plane, silently wrong or
 /// refused before, decodes as Adobe's SDK decodes it; no held file is one.
+/// SPEC-098 (`DEC-086`) changes colour output under it too, without a bump of
+/// its own: the colour develop now applies an optional first
+/// `FixBadPixelsConstant` in `OpcodeList1`, which 0.2.7 skipped, so such a
+/// file's colour output changes wherever a photosite inside the `ActiveArea`
+/// equals `Constant`; and a malformed optional `FixBadPixelsConstant`,
+/// `GainMap` or `WarpRectilinear` anywhere in `OpcodeList1`, which developed
+/// before, is now refused ([`Error::MalformedOpcodeParams`]). Mono output does
+/// not change; no held file is one.
 ///
 /// **The developed mix** (`SPEC-093`, `DEC-084` item 8,
 /// [`develop::DevelopOptions::mono_mix`]) is fixed by the pair
