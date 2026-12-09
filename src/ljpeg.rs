@@ -499,6 +499,8 @@ pub(crate) fn parse_headers(data: &[u8]) -> Result<(Frame, Vec<HuffTable>, usize
 
     let mut precision: Option<u8> = None;
     let mut components: u8 = 1;
+    // The frame's component identifiers `Ci`, in frame order (`PATCH-010`).
+    let mut frame_ids: [u8; 2] = [0; 2];
     let mut lines: u16 = 0;
     let mut samples_per_line: u16 = 0;
     let mut restart_interval: u16 = 0;
@@ -509,8 +511,9 @@ pub(crate) fn parse_headers(data: &[u8]) -> Result<(Frame, Vec<HuffTable>, usize
         let marker = next_marker(data, &mut pos)?;
         match marker {
             MARKER_SOF3 => {
-                let (p, y, x, nf) = parse_frame_header(data, &mut pos)?;
+                let (p, y, x, nf, ids) = parse_frame_header(data, &mut pos)?;
                 precision = Some(p);
+                frame_ids = ids;
                 lines = y;
                 samples_per_line = x;
                 components = nf;
@@ -518,7 +521,7 @@ pub(crate) fn parse_headers(data: &[u8]) -> Result<(Frame, Vec<HuffTable>, usize
             MARKER_DHT => parse_dht(data, &mut pos, &mut dc_tables)?,
             MARKER_DRI => restart_interval = parse_dri(data, &mut pos)?,
             MARKER_SOS => {
-                let (predictor, point_transform, tds) = parse_scan_header(data, &mut pos)?;
+                let (predictor, point_transform, scan) = parse_scan_header(data, &mut pos)?;
                 let precision = precision.ok_or(Error::LjpegMissingMarker {
                     marker: MARKER_SOF3,
                 })?;
@@ -547,17 +550,39 @@ pub(crate) fn parse_headers(data: &[u8]) -> Result<(Frame, Vec<HuffTable>, usize
                     });
                 }
                 // The scan's component count `Ns` must equal the frame's `Nf`.
-                if tds.len() != usize::from(components) {
+                if scan.len() != usize::from(components) {
                     return Err(Error::LjpegUnsupportedComponentCount {
-                        nf: u8::try_from(tds.len()).unwrap_or(u8::MAX),
+                        nf: u8::try_from(scan.len()).unwrap_or(u8::MAX),
                     });
+                }
+                // T.81 B.2.3: each selector `Csj` names a frame component
+                // `Ci`, and none repeats. With `Ns == Nf` that makes the scan
+                // a permutation of the frame's components. The interleave
+                // writes the scan's first component to the even columns, so a
+                // permutation other than the frame's own order is refused
+                // rather than silently swapped (`PATCH-010`).
+                let declared = frame_ids.get(..usize::from(components)).unwrap_or(&[]);
+                for (j, &(cs, _)) in scan.iter().enumerate() {
+                    let repeats = scan
+                        .get(..j)
+                        .is_some_and(|earlier| earlier.iter().any(|&(c, _)| c == cs));
+                    if repeats || !declared.contains(&cs) {
+                        return Err(Error::LjpegInvalidScanComponent { selector: cs });
+                    }
+                }
+                // Every selector is a distinct declared component: a
+                // permutation. Only the frame's own order is supported.
+                for (&(cs, _), id) in scan.iter().zip(declared) {
+                    if cs != *id {
+                        return Err(Error::LjpegUnsupportedScanComponentOrder { selector: cs });
+                    }
                 }
                 // Resolve each component's DC table by its own `Td`. A table is
                 // cloned, not removed, so two components may share one
                 // destination (both held Compression-7 files reference `Td=0`
                 // for both components — `SPEC-046` / `DEC-037`).
-                let mut component_tables: Vec<HuffTable> = Vec::with_capacity(tds.len());
-                for td in tds {
+                let mut component_tables: Vec<HuffTable> = Vec::with_capacity(scan.len());
+                for (_, td) in scan {
                     let table = find_table(&dc_tables, td)
                         .ok_or(Error::LjpegMissingMarker { marker: MARKER_DHT })?;
                     component_tables.push(table.clone());
@@ -601,8 +626,10 @@ fn find_table(tables: &[(u8, HuffTable)], th: u8) -> Option<&HuffTable> {
 /// (Bayer/CFA 3+) is rejected with [`Error::LjpegUnsupportedComponentCount`],
 /// and a component whose sampling byte is not `H=V=1` with
 /// [`Error::LjpegUnsupportedSampling`] (`DEC-047`).
-/// Returns `(precision, lines, samples_per_line, nf)`.
-fn parse_frame_header(data: &[u8], pos: &mut usize) -> Result<(u8, u16, u16, u8), Error> {
+/// Returns `(precision, lines, samples_per_line, nf, ids)`, `ids` the
+/// component identifiers `Ci` in frame order (the second is `0` for `Nf = 1`),
+/// which the scan's selectors are checked against (`PATCH-010`).
+fn parse_frame_header(data: &[u8], pos: &mut usize) -> Result<(u8, u16, u16, u8, [u8; 2]), Error> {
     let lf = read_u16_be(data, pos)?;
     let precision = read_u8(data, pos)?;
     let y = read_u16_be(data, pos)?;
@@ -628,7 +655,8 @@ fn parse_frame_header(data: &[u8], pos: &mut usize) -> Result<(u8, u16, u16, u8)
         return Err(Error::LjpegUnsupportedPrecision { precision });
     }
 
-    // Each component's spec: Ci, Hi/Vi, Tqi. The front-end stores none of them:
+    // Each component's spec: Ci, Hi/Vi, Tqi. The front-end keeps `Ci` only
+    // (the scan's selectors are checked against it); `Tqi` is dropped:
     // for lossless there is no quantisation, and both held two-component files
     // are `H=V=1` (the §12 probe / `DEC-037`), so the interleave is one comp0
     // then one comp1 sample per grid position — no subsampling to track.
@@ -636,8 +664,9 @@ fn parse_frame_header(data: &[u8], pos: &mut usize) -> Result<(u8, u16, u16, u8)
     // (`DEC-047`): decoding it as `H=V=1` would return a silently garbled
     // plane. This runs for every SOF-3 stream — the single- and two-component
     // paths and the fuzz hook alike.
-    for _ in 0..nf {
-        let _ci = read_u8(data, pos)?;
+    let mut ids = [0u8; 2];
+    for slot in ids.iter_mut().take(usize::from(nf)) {
+        *slot = read_u8(data, pos)?;
         let hv = read_u8(data, pos)?;
         if hv != SAMPLING_H1_V1 {
             return Err(Error::LjpegUnsupportedSampling { factor: hv });
@@ -645,7 +674,7 @@ fn parse_frame_header(data: &[u8], pos: &mut usize) -> Result<(u8, u16, u16, u8)
         let _tq = read_u8(data, pos)?;
     }
 
-    Ok((precision, y, x, nf))
+    Ok((precision, y, x, nf, ids))
 }
 
 /// Parse a DHT segment (ITU-T T.81 B.2.4.2): one or more `Tc/Th | BITS[16] |
@@ -764,8 +793,12 @@ fn parse_dri(data: &[u8], pos: &mut usize) -> Result<u16, Error> {
 /// each component's own DC table destination `Td`. `Ss`/`Al` stay scan-level
 /// (one predictor and one point transform shared by the interleaved
 /// components, as both held files use — `SPEC-046`). Returns `(predictor,
-/// point_transform, td_per_component)`, the `Td` list in component order.
-fn parse_scan_header(data: &[u8], pos: &mut usize) -> Result<(u8, u8, Vec<u8>), Error> {
+/// point_transform, (Cs, Td) per component)`, in scan order.
+/// One scan component: its selector `Csj` and DC table destination `Tdj`.
+type ScanComponent = (u8, u8);
+
+/// The scan's components are in scan order.
+fn parse_scan_header(data: &[u8], pos: &mut usize) -> Result<(u8, u8, Vec<ScanComponent>), Error> {
     let ls = read_u16_be(data, pos)?;
     let ns = read_u8(data, pos)?;
     if ns != 1 && ns != 2 {
@@ -784,12 +817,12 @@ fn parse_scan_header(data: &[u8], pos: &mut usize) -> Result<(u8, u8, Vec<u8>), 
     // own DC table (high nibble of the Td/Ta byte); collect them in component
     // order so `parse_headers` resolves one table per component rather than
     // hard-coding a single shared table.
-    let mut tds: Vec<u8> = Vec::with_capacity(usize::from(ns));
+    let mut tds: Vec<ScanComponent> = Vec::with_capacity(usize::from(ns));
     for _ in 0..ns {
-        let _cs = read_u8(data, pos)?; // scan component selector
+        let cs = read_u8(data, pos)?; // scan component selector
         let td_ta = read_u8(data, pos)?;
         let td = td_ta.checked_div(16).unwrap_or(0); // DC table destination (high nibble)
-        tds.push(td);
+        tds.push((cs, td));
     }
     let ss = read_u8(data, pos)?; // predictor
     let _se = read_u8(data, pos)?; // 0 in lossless
@@ -5519,5 +5552,109 @@ mod tests {
                 "outcome class {class} never reached: {counts:?}"
             );
         }
+    }
+    // ── PATCH-010 finding 3: scan component selectors name frame components ─
+
+    /// Rewrite the component identifiers of a stream built by this module's
+    /// encoders: `frame_ids` into the SOF3's `Ci` bytes and `scan_ids` into
+    /// the SOS's `Cs` bytes. Walks the header's segments by length, so no byte
+    /// of a table can be mistaken for a marker.
+    fn with_component_ids(stream: &[u8], frame_ids: &[u8], scan_ids: &[u8]) -> Vec<u8> {
+        let mut out = stream.to_vec();
+        let mut pos = 2; // past SOI
+        loop {
+            assert_eq!(out[pos], 0xFF);
+            let marker = out[pos + 1];
+            let len = usize::from(u16::from_be_bytes([out[pos + 2], out[pos + 3]]));
+            match marker {
+                MARKER_SOF3 => {
+                    for (i, id) in frame_ids.iter().enumerate() {
+                        out[pos + 2 + 8 + 3 * i] = *id; // Lf P Y X Nf (8 bytes), then Ci
+                    }
+                }
+                MARKER_SOS => {
+                    for (i, id) in scan_ids.iter().enumerate() {
+                        out[pos + 2 + 3 + 2 * i] = *id; // Ls Ns, then Cs
+                    }
+                    return out;
+                }
+                _ => {}
+            }
+            pos += 2 + len;
+        }
+    }
+
+    /// A 2·3 × 2 plane whose even columns (component 0) and odd columns
+    /// (component 1) are far apart, so a swapped interleave is visible.
+    fn distinct_two_component_plane() -> (Vec<u16>, Vec<u8>) {
+        let samples: Vec<u16> = vec![
+            100, 3000, 101, 3001, 102, 3002, //
+            103, 3003, 104, 3004, 105, 3005,
+        ];
+        let stream = encode_lj92_two_component(&samples, 3, 2, 12, 1, 0, 0);
+        (samples, stream)
+    }
+
+    #[test]
+    fn valid_two_component_frame_with_other_ids_decodes_in_frame_order() {
+        let (samples, stream) = distinct_two_component_plane();
+        // The encoder's own ids (0, 1), and ids that are neither 0 nor 1.
+        for ids in [[0u8, 1], [1, 2], [7, 200]] {
+            let stream = with_component_ids(&stream, &ids, &ids);
+            let mut out = vec![0u16; samples.len()];
+            decode_into(&stream, &mut out).unwrap_or_else(|e| panic!("ids {ids:?}: {e}"));
+            assert_eq!(out, samples, "ids {ids:?}: component 0 is the even columns");
+        }
+    }
+
+    #[test]
+    fn scan_selector_naming_no_frame_component_is_refused() {
+        let (samples, stream) = distinct_two_component_plane();
+        let stream = with_component_ids(&stream, &[1, 2], &[1, 9]);
+        let mut out = vec![0u16; samples.len()];
+        assert!(matches!(
+            decode_into(&stream, &mut out),
+            Err(Error::LjpegInvalidScanComponent { selector: 9 })
+        ));
+        // Single component: frame id 0, scan names 5.
+        let mut single = Vec::from([0xFF, MARKER_SOI]);
+        single.extend(sof3_segment(8, 1, 2));
+        single.extend(dht_segment(
+            0,
+            &[0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            &[0],
+        ));
+        let mut sos = sos_segment(1, 0, 0);
+        sos[5] = 5; // Cs
+        single.extend(sos);
+        assert!(matches!(
+            parse_headers(&single),
+            Err(Error::LjpegInvalidScanComponent { selector: 5 })
+        ));
+    }
+
+    #[test]
+    fn scan_selector_repeated_is_refused() {
+        let (samples, stream) = distinct_two_component_plane();
+        let stream = with_component_ids(&stream, &[1, 2], &[2, 2]);
+        let mut out = vec![0u16; samples.len()];
+        assert!(matches!(
+            decode_into(&stream, &mut out),
+            Err(Error::LjpegInvalidScanComponent { selector: 2 })
+        ));
+    }
+
+    #[test]
+    fn scan_listing_components_out_of_frame_order_is_refused_not_swapped() {
+        // The reconstruction writes the scan's first component to the even
+        // columns, so a scan ordered [2, 1] over a frame [1, 2] would decode
+        // with its columns swapped against the frame's order. Refused.
+        let (samples, stream) = distinct_two_component_plane();
+        let stream = with_component_ids(&stream, &[1, 2], &[2, 1]);
+        let mut out = vec![0u16; samples.len()];
+        assert!(matches!(
+            decode_into(&stream, &mut out),
+            Err(Error::LjpegUnsupportedScanComponentOrder { selector: 2 })
+        ));
     }
 }
