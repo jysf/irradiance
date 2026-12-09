@@ -21,7 +21,8 @@ refreshed 2026-11-24 (DNG 1.7 / JPEG XL, new entrants, second-oracle options); s
 near-term and sequencing reconciled to 0.2.6 and the PROJ-001..006 state, and an
 adoption-push candidate drafted, 2026-11-24; status re-reconciled to 0.2.7, the PROJ-005
 close and SPEC-091, and a DNG-writer Later section added, 2026-11-25; PROJ-008 (tone
-mapping) and the `BaselineExposure` idea added, 2026-11-29._
+mapping) and the `BaselineExposure` idea added, 2026-11-29; PROJ-006 status, near-term
+and sequencing reconciled to `0.3.0`, 2026-12-09._
 
 ## The through-line
 
@@ -66,18 +67,22 @@ source of truth.
 - **`PROJ-005 — Public DNG writer for the onyx Darkroom`** — **shipped** (2026-11-25,
   PR 350). The writer (`irradiance::dng::write`, feature `write`) is in `0.2.7`; its
   follow-ups are under [Later — the DNG writer](#later--the-dng-writer-after-proj-005).
-- **`PROJ-006 — Spectral monochrome mixer`** — **STAGE-031 active.** SPEC-091 (the
-  white-balanced linear RGB plane, DEC-079) shipped (PR 351); SPEC-092 and SPEC-093 are
-  at frame.
+- **`PROJ-006 — Spectral monochrome mixer`** — **released in `0.3.0` (2026-12-08).** The
+  white-balanced linear RGB plane, the mono mixer at sensor geometry, the developed mix,
+  five frozen filter presets, the Leica colour opcodes on the colour entries, the
+  threaded develop and the smaller develop scratch all shipped (STAGE-031 to STAGE-043).
+  The project stays open for its code review and any fixes; then it closes.
+- **`PROJ-007 — Colour CFA DNG writer`** — **active, in design.** Extends the `write`
+  feature to a colour filter array plane. Nothing is released.
 - **`PROJ-008 — Scene-linear f32 tone mapping`** — **proposed** (framed 2026-11-28).
   STAGE-039 is framed and SPEC-101 is designed (DEC-089); nothing is built. See
   [PROJ-008](#proj-008--scene-linear-f32-tone-mapping--proposed-2026-11-28).
 - **Wasm.** A `wasm32` build gate with a red-proof shipped (SPEC-096, STAGE-033).
 
-## Near-term: the mixer, and a decision on the chart
+## Near-term: the PROJ-006 review, and a decision on the chart
 
-- **Design SPEC-092** (PROJ-006 / STAGE-031): the mixer at sensor geometry, then
-  SPEC-093 (the developed mix).
+- **PROJ-006 code review, then fixes, then close.** `0.3.0` is out; the project closes
+  after its review findings are addressed.
 - **Decide STAGE-008**: capture a ColorChecker or cancel the stage and close PROJ-002.
   The options are in the 2026-11-24 landscape-refresh PR; nothing is decided yet.
 - **Audit leftovers.** Ranks 8, 9 and 11 of the 2026-11-21 parsed-but-unvalidated audit
@@ -108,16 +113,16 @@ shipped; `DEC-038` corrected the ColorMatrix-only white-balance path. The ColorC
 colour-geometry spec (crop/orient + `ActiveArea`-relative mosaic phase, from the external
 0.2.0 review §3B) is a likely addition. A parallel session owns the live colour thread.
 
-## Sequencing — `0.2.7` is live with the writer; mixer next, adoption after
+## Sequencing — `0.3.0` is live with the mixer; review next, adoption after
 
 The earlier order (close PROJ-003, review, cut `0.2.0`, then PROJ-004/006/adoption) is
 done through PROJ-005: `0.2.0` was cut on 2026-11-11, PROJ-004 shipped on 2026-11-20,
 and PROJ-005 shipped the public writer in `0.2.7` on 2026-11-25.
 
-**Current order (2026-11-25; nothing here is a new decision):**
+**Current order (2026-12-09; nothing here is a new decision):**
 
-1. **PROJ-006: STAGE-031** (SPEC-091 shipped; SPEC-092 → 093 next). onyx has it on its
-   later horizon, after its Darkroom v1.
+1. **PROJ-006 close.** The mixer shipped in `0.3.0` on 2026-12-08; what remains is the
+   code review, its fixes, and closing the project.
 2. **PROJ-002: STAGE-008.** The maintainer chooses: capture a chart, or cancel the stage
    and close the project.
 3. **Then, order TBD:** the **adoption push** (unminted; see
