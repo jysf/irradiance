@@ -123,6 +123,12 @@ gated by a human/coordinator. Structure it so the reversible work lands first:
   reason, any open PR that adds CHANGELOG entries must rebase them into the fresh
   `[Unreleased]` after the prep merges; otherwise git merges them cleanly under the
   released version's heading.
+  Publish from a fresh worktree of that SHA (`git worktree add --detach <dir> <sha>`).
+  irradiance's `Cargo.lock` is gitignored, so a long-lived checkout's lock can pin
+  versions since yanked (serde 1.0.229 at the 0.3.0 verify), and `cargo package`
+  packs that lock; a fresh worktree has none, so the publish resolves one anew.
+  From an existing checkout, run `cargo update` first instead. Either way, `cargo
+  package` must print no `yanked` warning before `cargo publish`.
 
 ## Release Pre-Flight
 
