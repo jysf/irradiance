@@ -38,8 +38,8 @@ handback:
   tokens_total: 16487873          # REAL combined count — what cost-audit reads
   estimated_usd: 11.54           # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
   duration_minutes: 13
-  branch: claude/peaceful-bun-1c41ac
-  pr: null
+  branch: claude/spec-125-verify
+  pr: 497
   completed_at: 2026-12-08         # YYYY-MM-DD
   notes: "FLOOR, measured before the handback commit, the push, the PR and the CI wait. Transcript 9091e484-75c8-47ff-9ec5-dc61620e8cc2.jsonl (this session's tool-results directory carries that id; scratchpad s/782970953291), 84 unique message.ids with the largest output_tokens each, all claude-opus-5-5, no subagents: input 170 + cache-creation 199,399 (all 1-hour) + cache-read 16,231,153 + output 57,151, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Duration is the transcript span to the measurement. Approved at 27f8347; V-1 (the colour refusal covers any malformed recognised opcode in OpcodeList1) fixed in wording; V-2 to V-7 low or nit."
   synced_at: null
@@ -117,7 +117,7 @@ this — it transcribes it. The reflection questions are part of completion.*
 
 ### Execution notes
 
-- **Branch / PR:** `claude/peaceful-bun-1c41ac`, cut from `release/0.3.0-prep` at
+- **Branch / PR:** `claude/spec-125-verify` (https://github.com/jysf/irradiance/pull/497), cut from `release/0.3.0-prep` at
   `44bc509` (established with `/usr/bin/git`); the verify PR targets
   `release/0.3.0-prep`. Not merged, tagged or published.
 - **Completed at:** 2026-12-08
