@@ -8,6 +8,31 @@ the patch lane files fixes here (`[Unreleased] → Fixed`), and a release spec
 
 ## [Unreleased]
 
+### Fixed
+
+- **Post-0.3.0 tooling and test signals** (PATCH-009, PROJ-006). Tooling, tests and
+  documentation; no library behaviour, public API or pixel output changes, and
+  `DEVELOP_VERSION` stays `"9"` and `MONO_MIX_VERSION` `"1"`.
+  - `just semver-check-offline` and `just semver-check` take a `release_type`
+    (default `minor`, or `patch`; `major` and anything else are refused) and pass it
+    to cargo-semver-checks. Before, the tool read 0.2.7 to 0.3.0 as a major change,
+    ran 0 checks and exited 0. A shared guard script fails any feature set's run that
+    does not report a positive number of checks, coloured output included.
+  - `just semver-check-offline` refuses up front when there is no `Cargo.lock` (it is
+    gitignored, so a fresh worktree has none) and names the main checkout's lock to
+    copy in; with a lock, every locked package must already be in the local cache. It
+    never resolves, writes a lock or downloads.
+  - The release runbook (the release-spec template and AGENTS.md) says to publish
+    from a fresh worktree of the tagged commit, or run `cargo update` first, so the
+    packaged lock pins no yanked package.
+  - `tests/readme_examples.rs` compiles each of the README's Rust examples and fails
+    when a README block and its copy differ, or when the README's block count changes.
+  - `DEVELOP_VERSION`'s rustdoc for `"9"` names SPEC-098's colour change: an optional
+    first `FixBadPixelsConstant` is now applied, and a malformed optional
+    `FixBadPixelsConstant`, `GainMap` or `WarpRectilinear` in `OpcodeList1` is refused.
+  - `tests/develop_scratch_alloc.rs` counts the developed mono mix's allocations on
+    the CC0 Leica M10 and Q2 colour files (tier B): zero.
+
 ## [0.3.0] - 2026-12-08
 
 irradiance can now develop a colour Bayer DNG to monochrome (PROJ-006, STAGE-031 to
