@@ -53,7 +53,7 @@ handback:
   estimated_usd: 5.08
   duration_minutes: 90
   branch: claude/dazzling-borg-1af40f
-  pr: null
+  pr: 512
   completed_at: 2026-12-09
   notes: "FLOOR, measured before the handback commit, the push and the PR, from transcript 45d91a40-ce23-4cb5-b8d9-b00fcf50e79f.jsonl: 47 unique message.ids with the largest output_tokens each, all claude-sonnet-5-5, no subagents: input 96 + cache-creation 127,221 + cache-read 6,797,023 + output 16,403. The USD figure uses the Opus-class rates in docs/cost-tracking.md (5 and 25 per million, 1-hour writes 2x, reads 0.1x) because that file lists no Sonnet rate, so treat it as an upper estimate. Punch list at 2d5c41a: P-1 blocking (doc-check red), P-2 to P-4 low."
   synced_at: null
