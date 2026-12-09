@@ -134,7 +134,7 @@ Specs are minted at design, as STAGE-042's and STAGE-043's were. `just frame-sta
 not run. Order: 1, then 2. The release spec builds on `main` after PATCH-008 merges, so its
 package check sees the cleaned tree.
 
-- [x] PATCH-008 [S] — pre-release hygiene (shipped on 2026-12-08; patch PR 490, verify PR 491, fix-up PR 493, ship PR pending) (Open Questions 1 (c) and 5 (a)). No output bit changes; nothing is downloaded and no -PB file's pixels are read beyond what the moved tier-B tests already read locally.
+- [x] PATCH-008 [S] — pre-release hygiene (shipped on 2026-12-08; patch PR 490, verify PR 491, fix-up PR 493, ship PR 494) (Open Questions 1 (c) and 5 (a)). No output bit changes; nothing is downloaded and no -PB file's pixels are read beyond what the moved tier-B tests already read locally.
   - Every -PB-derived value moves out of `src/` and `tests/` into a local pin file outside the repository, which tier-B tests read when it is present and skip without otherwise:
     - the Q3 and SL3 `WarpRectilinear` sets and active areas in `src/warp.rs`'s `leica_geometries()` test helper, replaced in the tree with the CC0 Q2's and a synthetic set;
     - `tests/leica_colour.rs`: the M11 row of `PINS`, the Q3 and SL3 rows of `OPCODE_PINS` and `DEVELOPED_PINS`;
@@ -145,7 +145,7 @@ package check sees the cleaned tree.
   - The local pin file's shape and location are fixed at its design. A guard that fails on a -PB name beside a literal value in a committed file is a design candidate.
 
   Estimate 20M to 30M, from PATCH-006 and PATCH-007, raised for the audit and the pin-file reader.
-- [ ] SPEC-125 [M] — irradiance 0.3.0 release: the spectral monochrome mixer and the five filter presets (Open Questions 3 and 4 answered). Two-phase, minted with `just new-release-spec`; designed 2026-12-08 (design PR pending), build handoff HANDOFF-255, three Open Questions for the maintainer in the spec.
+- [x] SPEC-125 [M] — irradiance 0.3.0 release: the spectral monochrome mixer and the five filter presets (shipped on 2026-12-08; design PR 495, build PR 496, verify PR 497, ship PR pending; 60.9M / $43.07 over four sessions, the ship a floor, est. 40M; `v0.3.0` annotated on `7ccb684`, published 2026-12-09T02:54:27Z). Two-phase, minted with `just new-release-spec`; designed 2026-12-08, build handoff HANDOFF-255, verify HANDOFF-256, three Open Questions for the maintainer answered in the spec.
   - The version is 0.3.0.
   - The offline semver check, with default features and with `--all-features`, against the cached 0.2.7; the gate is additions only. The seal batch is left out.
   - The release notes name every changed input and every shrunk `scratch_len` since 0.2.7, with `DEVELOP_VERSION` 9.
@@ -157,7 +157,7 @@ package check sees the cleaned tree.
 
   Sized M, not S: the notes span five stages and the most new surface since 0.2.0. Estimate 30M to 40M for the spec, from SPEC-095's 21.5M and SPEC-090's notes work.
 
-**Count:** 1 shipped / 1 active / 0 pending
+**Count:** 2 shipped / 0 active / 0 pending
 
 *At the frame (2026-12-08): proposed, with no spec written. crates.io's newest irradiance
 is 0.2.7, and the remote has tags up to `v0.2.7` (annotated, on `a360b4f`), with no
@@ -178,6 +178,17 @@ offline semver check passes 202 of 202 with default and all features, the packag
 `scratch_len` shrink touches a length 0.2.7 returned (SPEC-111's and SPEC-112's change the
 developed mix's, new since 0.2.7); its Open Question 1 asks how the notes say it. Next: the
 build (HANDOFF-255), then a cold verify.*
+
+*At SPEC-125's ship (2026-12-08): the backlog is done, 2 shipped, and the stage is ready to
+close. The maintainer tagged `v0.3.0` (annotated, tag object `cb46928`) on `7ccb684`,
+`main`'s tip after the verify's PR 497, not the prep merge `99e08b7`: `src/`, `Cargo.toml`
+and `README.md` are identical between them, and the later commit carries the verify's
+CHANGELOG correction. crates.io shows 0.3.0 published at 2026-12-09T02:54:27Z, not yanked.
+SPEC-125 is archived with its cost re-measured whole; the verify's V-2 to V-7 and the
+lenient-optional-opcode idea are open project-close signals. Left for the close: the
+stage reflection and orchestration cost, `status`/`shipped_at`, AGENTS.md's live-release
+line (still 0.2.7), and the maintainer's clean-host `=0.3.0` build and docs.rs check
+(Pre-Flight items 3 and 5).*
 
 **Estimate.** About 65M to 90M and $47 to $65 for the stage with its orchestration: the
 release with its orchestration as STAGE-032 (44.6M / $30.69), scaled for the larger notes,

@@ -58,7 +58,7 @@ handback:
   pr: 496
   completed_at: 2026-12-08         # YYYY-MM-DD
   notes: "FLOOR, measured before the handback commit, the push, the PR and the CI wait. Transcript 0a30dfe9-596e-4f7f-a5df-159fced95850.jsonl (this session's tool-results directory carries that id; scratchpad s/782560313489), 97 unique message.ids with the largest output_tokens each, all claude-opus-5-5, no subagents: input 198 + cache-creation 211,229 (all 1-hour) + cache-read 19,477,454 + output 63,792, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Duration is the transcript span to the measurement."
-  synced_at: null                  # stamped by `just handback-sync` — do not edit
+  synced_at: 2026-12-08
 ---
 
 # HANDOFF-255: irradiance 0.3.0 release: the spectral monochrome mixer
