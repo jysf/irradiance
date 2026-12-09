@@ -214,14 +214,22 @@ fn missing_blocks(readme: &str, source: &str) -> (usize, Vec<String>) {
     (blocks.len(), missing)
 }
 
+/// How many `rust` blocks README.md has. Pinned so a block deleted from the
+/// README fails the test instead of leaving its copy compiled here (PATCH-009
+/// verify, punch item P-3). Change it together with the README, and add or
+/// delete the copy in `mod blocks` to match.
+const README_RUST_BLOCKS: usize = 8;
+
 #[test]
 fn every_readme_rust_block_is_compiled_here() {
     let readme = include_str!("../README.md");
     let source = include_str!("readme_examples.rs");
     let (count, missing) = missing_blocks(readme, source);
-    assert!(
-        count > 0,
-        "README.md has no rust block; the parser is broken"
+    assert_eq!(
+        count, README_RUST_BLOCKS,
+        "README.md has {count} rust blocks, README_RUST_BLOCKS says {README_RUST_BLOCKS}: \
+         a block was added or deleted. Update README_RUST_BLOCKS alongside the README, and add \
+         or delete its copy in tests/readme_examples.rs"
     );
     assert!(
         missing.is_empty(),

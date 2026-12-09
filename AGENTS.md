@@ -658,8 +658,19 @@ cargo run --release --all-features --example perf-bench
 #              crates.io baseline, the latest published version. Not
 #              `--baseline-rev`: a git baseline clones the whole repo, and tags
 #              cut before SPEC-074 hold names that crash that clone. Needs
-#              cargo-semver-checks installed. Not a CI gate.
+#              cargo-semver-checks installed. Not a CI gate. Downloads the
+#              baseline. `just semver-check release_type="minor"` runs it with
+#              the release type passed and the guard below.
 cargo semver-checks
+
+# semver-check-offline — the same check with no download (PATCH-008,
+#              PATCH-009): the baseline is the cached published crate, the
+#              release type is passed (`minor` default, `patch`; `major`
+#              refused, it checks nothing), both feature sets run, and each
+#              must report a positive number of checks. Needs a Cargo.lock
+#              whose packages are cached (the main checkout's). Raise
+#              `baseline` after each publish. The form a release cycle runs.
+just semver-check-offline baseline="0.2.7" release_type="minor"
 ```
 
 Oracle commands (run as **tools**, never linked) live in

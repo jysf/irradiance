@@ -43,10 +43,19 @@ cost:
       duration_minutes: 75
       recorded_at: 2026-12-08
       notes: "Patch cycle in a side session started by the PROJ-006 orchestrator: semver-check-offline takes the release type and refuses 0 checks, a missing lock or an uncached locked package (V-2, V-4), a publish-from-a-fresh-worktree runbook line (V-3), tests/readme_examples.rs (V-5), the DEVELOP_VERSION 9 rustdoc paragraph (V-6), the developed-mix allocation count on the CC0 Leica colour files (V-7), each red-proved in scratch copies; just test with the corpus and pin file. A FLOOR measured before the commit, push and CI wait from transcript d1935f70-d6b5-45da-a594-61786676a2ac.jsonl (62 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 126 (0.0006 USD) + cache-creation 169,258 all 1-hour (1.69) + cache-read 10,278,419 (5.14) + output 48,087 (1.20), at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x."
+    - cycle: patch
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 5834421
+      estimated_usd: 4.55
+      duration_minutes: 25
+      recorded_at: 2026-12-08
+      notes: "Fix-up of the verify's punch list (HANDOFF-257, PR 502) in a side session started by the PROJ-006 orchestrator, on a new branch from main e79d777: P-1 and P-2 the shared semver guard script (colour stripped, a positive count per feature set, the downloading recipe given the release type), red-proved through the real recipes with a stub cargo; P-3 the pinned README block count, red-proved with a block deleted in a scratch copy; P-6 the release-spec template and AGENTS.md lines; just test with the corpus (1,257 passed, 0 failed, 1 ignored). A FLOOR measured before the commit, push and CI wait from transcript 7d897ee6-50e7-4822-906b-f1b5f55238b7.jsonl (the session whose scratchpad is s/364982588688; 42 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 84 (0.0004 USD) + cache-creation 116,134 all 1-hour (1.16) + cache-read 5,696,776 (2.85) + output 21,427 (0.54), at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x."
   totals:
-    tokens_total: 10495890
-    estimated_usd: 8.03
-    session_count: 1
+    tokens_total: 16330311
+    estimated_usd: 12.58
+    session_count: 2
 ---
 
 # PATCH-009: post-0.3.0 tooling and test signals
@@ -210,6 +219,18 @@ Run in a SEPARATE session/agent from the patch pass (HANDOFF-257).
   fail on vacuity from the day it is written; pb-guard already refuses an empty scan, and
   semver-check-offline now refuses 0 checks.
 - **Defect-catch-stage:** `verify` (the SPEC-125 cold verify found all six).
+
+## Verify punch list — fix-up (HANDOFF-257, PR 502)
+
+The verify returned ⚠ PUNCH LIST (approve with fixes at `9dc1fa8`): P-1 to P-3 low, P-4 to P-6 nit. The maintainer asked for P-1, P-2, P-3 and P-6 before the ship. Fixed in a side session on a new branch cut from main at `e79d777` (both PR 501 and PR 502 merged), branch `patch-009-punch-list`. No change to `src/`, `Cargo.toml`, `README.md` or `CHANGELOG.md`; no output or API change. P-4 (parser edge cases) and P-5 (no change asked) are left as they are.
+
+- **P-1 (the 0-checks guard).** The guard moved to `scripts/semver-checks-guarded.sh`, which both semver recipes call. Each feature set's run is read with ANSI colour codes stripped and must print a `Checked [...] N checks` line with N above 0, and no such line may report 0. So a coloured zero, a missing or reworded summary line, and a vacuous run on only one feature set all fail. Red-proof: a stub `cargo` first on `PATH` (it never runs the real tool, so nothing touches the network) replays six outputs through the real recipe:
+  - `just semver-check-offline` on origin/main: the coloured 0-checks line exits 0 and the missing summary exits 0 (the bypasses the verify found).
+  - On the branch, the same two exit 1, and so do the plain 0-checks line on the default set and a good default run followed by a 0-checks `--all-features` run (the message names the `--all-features` run).
+  - Controls on the branch: a plain 202-checks run and a coloured 202-checks run exit 0, and both feature sets were run (the stub's log shows two calls, the second with `--all-features`).
+- **P-2 (`just semver-check`, the downloading form).** It now takes `release_type="minor"` and runs the same script: the same default, the same refusal of `major` and of anything but `minor` or `patch`, both feature sets, the same guard. It was not run for real, since it downloads its baseline. Proof is the code above plus the stub run through the real recipe: the stub's log shows `semver-checks --release-type minor`, then the same with `--all-features`. `patch` passes through as `--release-type patch`, `major` and `bogus` exit 1 before cargo runs, and the four bad outputs exit 1 here too.
+- **P-3 (a deleted README block).** `tests/readme_examples.rs` pins `README_RUST_BLOCKS = 8` and asserts the README's count equals it. The message says to change it with the README and to add or delete the copy. Red-proof in a scratch copy with the second README block (the Bayer develop) deleted, built offline with the main checkout's lock: the fixed test fails ("README.md has 7 rust blocks, README_RUST_BLOCKS says 8"); origin/main's test passes the same copy. The worktree is green.
+- **P-6 (the runbook).** The release-spec template's Phase 1 now names `just semver-check-offline baseline="<last published>" release_type="minor"`, why the release type is passed, `patch` for a patch release, the refusal of `major`, the positive-count guard, and the missing-lock refusal. The AGENTS.md command block gains a `semver-check-offline` line, and the `semver-check` line names its `release_type`.
 
 ## Ship
 
