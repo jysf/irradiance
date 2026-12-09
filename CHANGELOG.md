@@ -302,8 +302,12 @@ does not receive it with `cargo update`. No new dependency; the MSRV stays 1.90.
   forms accepted in 0.2.7, which skipped every optional opcode in `OpcodeList1`
   unparsed. An **optional** first `FixBadPixelsConstant` on a colour file is
   now applied, so that file's colour output changes wherever a photosite inside
-  the `ActiveArea` equals `Constant`, and a **malformed** optional one, which
-  developed before, is now `MalformedOpcodeParams { id: 4, .. }`. No held file
+  the `ActiveArea` equals `Constant`. The lookup parses the parameters of every
+  `FixBadPixelsConstant`, `GainMap` and `WarpRectilinear` in `OpcodeList1`, so a
+  **malformed optional** one of any of the three, at any position, which
+  developed before, is now `MalformedOpcodeParams` with that opcode's `id` (4, 9
+  or 1); a malformed mandatory first `FixBadPixelsConstant` is now
+  `MalformedOpcodeParams` where it was `UnsupportedRequiredOpcode`. No held file
   carries one: SPEC-098's scan of the held corpus found `OpcodeList1` only on
   three Leica colour files and the Q2 Monochrom, each a mandatory instance. `opcode::check_required_processing` with
   `DevelopPath::Colour` now accepts a mandatory first `FixBadPixelsConstant` in
