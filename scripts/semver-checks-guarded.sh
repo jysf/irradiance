@@ -11,12 +11,17 @@
 # allowed), and it is also what the tool infers for a 0.x minor bump.
 #
 # `run` validates, then runs `cargo semver-checks --release-type <release_type>`
-# with the extra arguments twice, default features and then --all-features, and
-# fails unless EACH run printed a summary line reporting a positive number of
+# with the extra arguments twice, `--default-features` and then `--all-features`,
+# and fails unless EACH run printed a summary line reporting a positive number of
 # checks ("Checked [ 0.011s] 202 checks: ..."). The output is read with ANSI
 # colour codes stripped (CARGO_TERM_COLOR=always colours it), and the guard asks
 # for a positive count rather than refusing a zero, so a missing or reworded
-# summary line fails too. The verify found the plain-text "0 checks" match let
+# summary line fails too. The first run passes `--default-features` explicitly:
+# without it the tool's own heuristic enables every feature but `unstable`,
+# `nightly`, `bench`, `no_std` and the underscore ones, so this crate's opt-in
+# `write` feature was ON in the run labelled "default features", and an API
+# moved behind `write` went unseen by it (PATCH-011; scripts/
+# semver-guard-red-proof.sh proves it). The verify found the plain-text "0 checks" match let
 # a coloured zero and a missing line through.
 #
 # Environment (for example CARGO_NET_OFFLINE) passes through to cargo.
@@ -72,5 +77,5 @@ check() {
     fi
 }
 
-check "default features" "$@"
+check "default features" --default-features "$@"
 check "--all-features" "$@" --all-features

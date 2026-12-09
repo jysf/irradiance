@@ -666,11 +666,20 @@ cargo semver-checks
 # semver-check-offline — the same check with no download (PATCH-008,
 #              PATCH-009): the baseline is the cached published crate, the
 #              release type is passed (`minor` default, `patch`; `major`
-#              refused, it checks nothing), both feature sets run, and each
-#              must report a positive number of checks. Needs a Cargo.lock
+#              refused, it checks nothing), both feature sets run
+#              (`--default-features`, then `--all-features`; PATCH-011), and
+#              each must report a positive number of checks. Needs a Cargo.lock
 #              whose packages are cached (the main checkout's). Raise
-#              `baseline` after each publish. The form a release cycle runs.
-just semver-check-offline baseline="0.2.7" release_type="minor"
+#              `baseline` after each publish; it is the first argument, as
+#              above, and the default is 0.3.0. The form a release cycle
+#              runs. It refuses, never substitutes an older version, when the
+#              baseline is not in the cache.
+just semver-check-offline 0.3.0 minor   # baseline, then release type
+
+# semver-guard-red-proof — PATCH-011: the guard's default-features run catches an
+#              API moved behind the opt-in `write` feature (and, without
+#              `--default-features`, would not). Local; needs cargo-semver-checks.
+just semver-guard-red-proof
 ```
 
 Oracle commands (run as **tools**, never linked) live in
