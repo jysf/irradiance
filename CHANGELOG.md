@@ -8,6 +8,24 @@ the patch lane files fixes here (`[Unreleased] → Fixed`), and a release spec
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-08
+
+irradiance can now develop a colour Bayer DNG to monochrome (PROJ-006, STAGE-031 to
+STAGE-043, DEC-079, DEC-083 to DEC-103): the mono mixer at sensor geometry, the developed
+mix (a `mono_mix` option on the mono develop), five frozen `color::FilterPreset` weight
+sets, a threaded develop, and the white-balanced linear-sRGB plane. The colour entries now
+apply the Leica colour opcodes (a mandatory `FixBadPixelsConstant` and `WarpRectilinear`,
+with lateral chromatic-aberration correction), so the Leica Q2, Q3, SL3, M10 and M11
+colour files develop where 0.2.7 refused them. A **minor** release over 0.2.7, because
+results change for some inputs, not because the API breaks: the public API is additions
+only (`cargo semver-checks` against 0.2.7 requires no update, with and without all
+features), but decoded pixels change for three rare lossless-JPEG and packed inputs
+(`DEVELOP_VERSION` goes from `"8"` to `"9"`), a colour file with an optional
+`FixBadPixelsConstant` now has it applied, some inputs that read or wrote before are now
+refused, and the mono develop's `scratch_len` with a lens warp shrinks, so a caller that
+stored an old length gets `DevelopScratchWrongLength`. A caller on `irradiance = "0.2"`
+does not receive it with `cargo update`. No new dependency; the MSRV stays 1.90.
+
 ### Added
 
 - **Filter presets** (SPEC-123, STAGE-043, PROJ-006, DEC-103): `color::FilterPreset`,
@@ -160,7 +178,9 @@ the patch lane files fixes here (`[Unreleased] → Fixed`), and a release spec
   by `4·aw` samples (four per `ActiveArea` column) when the chromatic-aberration
   step runs (on the Leica Q2 at `warp_alpha` 0, 303,264 become 336,832). Size
   the scratch with `scratch_len` rather than keep an old value:
-  `develop_with_scratch_into` checks the length exactly.
+  `develop_with_scratch_into` checks the length exactly. *Release note
+  (SPEC-125):* the developed mix is new in 0.3.0, so no released version
+  returned these lengths; only a caller built on unreleased `main` held one.
 
 - **No colour entry holds a full-size green plane any more** (SPEC-111,
   STAGE-041, PROJ-006, DEC-094). The unwarped colour develop
@@ -172,7 +192,9 @@ the patch lane files fixes here (`[Unreleased] → Fixed`), and a release spec
   `scratch_len` with `mono_mix` now returns a smaller number on a file without an
   applied warp (on the Leica M11, 5,025,472 samples become 114,432), and the same
   or smaller with one. Size the scratch with `scratch_len` rather than keep an
-  old value: `develop_with_scratch_into` checks the length exactly.
+  old value: `develop_with_scratch_into` checks the length exactly. *Release
+  note (SPEC-125):* as for SPEC-112, these are lengths of the developed mix,
+  which is new in 0.3.0; no released version returned them.
 
 - **The sensor-geometry planes take 0.76× to 0.80× the time on the Leica Q2,
   Q3 and SL3** (SPEC-110, STAGE-041, PROJ-006, DEC-087). The CA step that
@@ -226,7 +248,9 @@ the patch lane files fixes here (`[Unreleased] → Fixed`), and a release spec
     `scratch_len` adds the ring when red and blue are resampled (on the held
     files it stays twice the `ActiveArea`) and now reads `CFAPlaneColor` and
     green's fold for a three-set warp.
-  - No file that developed before changes output. Neither `DEVELOP_VERSION`
+  - No file that developed before changes output (but see SPEC-098's release
+    correction: a colour file with an optional `FixBadPixelsConstant`, of which
+    none is held, changes from SPEC-098 on). Neither `DEVELOP_VERSION`
     nor `MONO_MIX_VERSION` moves: the colour develop only stops refusing, and
     the developed mix is unreleased. A monochrome file with a mandatory warp
     (the Leica Q2 Monochrom) is still refused by the colour entries, now at the
@@ -273,7 +297,18 @@ the patch lane files fixes here (`[Unreleased] → Fixed`), and a release spec
   still refuse a mandatory one. A file with no CFA that carries one (the Leica
   Q2 Monochrom) is still refused by these entries, now at the CFA check
   (`NotAColorFilterArray`) where it was `UnsupportedRequiredOpcode { list: 1,
-  id: 4 }`.
+  id: 4 }`. *Release correction (SPEC-125):* "whatever its flags" reaches
+  inputs that `develop_color_into`, `develop_color_f32_into` and their threaded
+  forms accepted in 0.2.7, which skipped every optional opcode in `OpcodeList1`
+  unparsed. An **optional** first `FixBadPixelsConstant` on a colour file is
+  now applied, so that file's colour output changes wherever a photosite inside
+  the `ActiveArea` equals `Constant`, and a **malformed** optional one, which
+  developed before, is now `MalformedOpcodeParams { id: 4, .. }`. No held file
+  carries one: SPEC-098's scan of the held corpus found `OpcodeList1` only on
+  three Leica colour files and the Q2 Monochrom, each a mandatory instance. `opcode::check_required_processing` with
+  `DevelopPath::Colour` now accepts a mandatory first `FixBadPixelsConstant` in
+  `OpcodeList1` and, from SPEC-100, a mandatory first `WarpRectilinear` in
+  `OpcodeList3`, both of which it refused.
 - **The sensor-geometry planes pass a mandatory `WarpRectilinear` through**
   (SPEC-098, DEC-086). `srgb_linear_plane_*` and `mono_mix_plane_*` accept the
   first `WarpRectilinear` in `OpcodeList3`, whatever its `N`, and leave it to the

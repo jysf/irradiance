@@ -18,7 +18,7 @@ handoff:
   from_role: architect
   to_role: implementer             # implementer | verifier
   created_at: 2026-12-08
-  status: pending                  # pending | accepted | completed | rejected
+  status: completed                # pending | accepted | completed | rejected
 
 task:
   spec_id: SPEC-125
@@ -46,18 +46,18 @@ repo:
 # write why in `notes` — then set `cost.metering_source: none` in
 # .repo-context.yaml so the gate stops asking. Do not invent a number.
 handback:
-  status: null                     # completed | blocked | rejected
-  agent: null                      # the model that ACTUALLY ran (message.model) —
+  status: completed                # completed | blocked | rejected
+  agent: claude-opus-5-5                      # the model that ACTUALLY ran (message.model) —
                                    #   to_agent above is a prediction from tier_map
   verdict: null                    # verify handoffs: approved | punch-list | rejected
-  basis: null                      # transcript | agent-result | slash-cost | api-usage | estimate
-  tokens_total: null               # REAL combined count — what cost-audit reads
-  estimated_usd: null              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
-  duration_minutes: null
-  branch: null
-  pr: null
-  completed_at: null               # YYYY-MM-DD
-  notes: null                      # if unusual; double-quote it — an unquoted " #" starts a YAML comment
+  basis: transcript                # transcript | agent-result | slash-cost | api-usage | estimate
+  tokens_total: 19752673           # REAL combined count — what cost-audit reads
+  estimated_usd: 13.45             # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
+  duration_minutes: 18
+  branch: release/0.3.0-prep
+  pr: 496
+  completed_at: 2026-12-08         # YYYY-MM-DD
+  notes: "FLOOR, measured before the handback commit, the push, the PR and the CI wait. Transcript 0a30dfe9-596e-4f7f-a5df-159fced95850.jsonl (this session's tool-results directory carries that id; scratchpad s/782560313489), 97 unique message.ids with the largest output_tokens each, all claude-opus-5-5, no subagents: input 198 + cache-creation 211,229 (all 1-hour) + cache-read 19,477,454 + output 63,792, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Duration is the transcript span to the measurement."
   synced_at: null                  # stamped by `just handback-sync` — do not edit
 ---
 
@@ -174,37 +174,99 @@ this — it transcribes it. The reflection questions are part of completion.*
 
 ### Execution notes
 
-- **Branch / PR:** [link]
-- **Completed at:** YYYY-MM-DD
-- **All acceptance criteria met?** yes/no (if no, explain)
+- **Branch / PR:** `release/0.3.0-prep`, https://github.com/jysf/irradiance/pull/496
+- **Completed at:** 2026-12-08
+- **All acceptance criteria met?** yes. Steps 1 to 11 done on candidate `27f8347` (the version
+  bump; later commits change only the CHANGELOG, README and records). Every step-11 gate
+  green. Two items need the maintainer's eye before the tag (findings 1 and 2 below); neither
+  blocks Phase 1, and neither touched `src/`.
+- **The maintainer's answers to the Open Questions (2026-12-08), all the recommended options,
+  recorded in SPEC-125:** (1) the notes name only SPEC-120's `scratch_len` shrink as a break;
+  SPEC-111's and SPEC-112's developed-mix lengths are new surface; (2) the -PB prose figures
+  in `[Unreleased]` are kept in `[0.3.0]`, and the notes quote none; (3) `cargo publish
+  --dry-run` is Phase 2's; the build ran `cargo package --offline`.
+- **Step results:**
+  1. Cut point: 34 commits since `v0.2.7` touch `src`/`Cargo.toml`, the design's 33 PROJ-006
+     commits plus the bump; the PROJ-007 grep is empty; `src/dng/` is `mod.rs` and `write.rs`.
+  2. Reconciliation: 7 new `Error` variants (the design's), `ErrorKind` unchanged, `Error` 40
+     bytes on 0.2.7 and 0.3.0 with and without `write`; only SPEC-120's two `scratch_len` arms
+     change against 0.2.7; two corrections (findings 1 and 3).
+  3. `Cargo.toml`: the version line only.
+  4. Semver: `just semver-check-offline` exit 0 but vacuous (0 checks); `--release-type
+     minor` 202 of 202 pass both ways (finding 2).
+  5. CHANGELOG promoted to `[0.3.0] - 2026-12-08` with a lead paragraph and a fresh
+     `[Unreleased]`; SPEC-098, 100, 111, 112 entries corrected or annotated.
+  6. Package: 22 files, sha1 the candidate; write, no-default, docs and wasm32 lanes green;
+     CC0 M10 and Q2 consumer digests recorded, threaded 1 = 4 = single, reproducible; K-3 III
+     equal to 0.2.7; no-`write` consumer fails to compile.
+  7. Package list equal to 0.2.7's 22 paths; pb-guard 0 findings on the tree (389 files, 84
+     values) and on the unpacked package (16 files, 84 values); `leica_geometries()` holds Q2
+     and synthetic only.
+  8. Release Notes written from the CHANGELOG in 0.2.7's shape; no -PB value quoted.
+  9. README: the mixer, developed mix, presets, threaded develop, the colour path's opcodes,
+     `"0.3"`, PROJ-006; `cargo test --doc --all-features` 7 passed; `just doc-check` 0
+     warnings.
+  10. `just test` on `27f8347`: 1,253 passed, 0 failed, 1 ignored; corpus 17/17, local pins
+      and dng_validate present.
+  11. All gates green; the Pre-Flight filled `[now]` / `[cut]` / `N/A`.
 
 ### Cost self-report
 
-Mirror what you put in the `handback:` front-matter, and say where the number
-came from. **This is the number that lands in the spec** — the orchestrator
-transcribes it via `just handback-sync`, it does not estimate it.
-
-- **Tokens (total):** <real number, or null + why>
-- **Estimated USD:** <number, or null>
-- **Duration (minutes):** <estimate>
-- **Source of the number:** `/cost` | API `usage` | harness report | none available
+- **Tokens (total):** 19,752,673 (a floor: before the handback commit, the PR and the CI wait)
+- **Estimated USD:** 13.45
+- **Duration (minutes):** 18 (transcript span to the measurement)
+- **Source of the number:** harness report: the session transcript, per
+  `docs/cost-tracking.md` "Measuring a cycle" (97 message.ids, no subagents)
 
 ### Drift and new artifacts
 
-- **New decisions emitted:**
-  - `DEC-NNN` — <title> (if any)
+- **New decisions emitted:** none.
 - **Deviations from spec:**
-  - [list]
-- **Follow-up work identified:**
-  - [any new specs that should be added to the stage's backlog]
+  - Step 4: the recipe's summary is not the evidence the spec meant (finding 2), so the
+    build also ran the same offline command with `--release-type minor`; the recipe is
+    unchanged.
+  - The wasm32 lanes in the unpacked package ran with the rustup toolchain
+    (`~/.cargo/bin/cargo`), as `just wasm-check` does; the first `PATH` cargo here is
+    Homebrew's, which has no wasm32 std.
+- **Findings:**
+  1. **A changed input the design and the CHANGELOG missed (corrected in the CHANGELOG
+     and the notes, not in `src/`).** 0.2.7's colour develop skipped every optional
+     `OpcodeList1` opcode unparsed; since SPEC-098 every colour entry applies the first
+     `FixBadPixelsConstant` whatever its flags. So `develop_color_into`,
+     `develop_color_f32_into` and their threaded forms change output on a colour file with
+     an optional first `FixBadPixelsConstant`, and refuse a malformed optional one that
+     0.2.7 developed. No held file has one. Also `check_required_processing` with
+     `DevelopPath::Colour` now accepts the two mandatory Leica opcodes. Across 0.2.7 to
+     0.3.0 the `DEVELOP_VERSION` move from `"8"` to `"9"` covers the pixel change, but
+     the `"9"` paragraph of `DEVELOP_VERSION`'s rustdoc does not name it, though the
+     `"6"` precedent bumped for the analogous case (optional `GainMap`s applied). A
+     follow-up: one rustdoc sentence in `src/lib.rs` after the tag (doc only; no output
+     change).
+  2. **`just semver-check-offline` is vacuous after a 0.x minor bump.** cargo-semver-checks
+     0.51.0 reads 0.2.7 to 0.3.0 as a major change and runs 0 checks (260 skipped), yet
+     prints "no semver update required" and exits 0. The design's gate ("the summary, not
+     the header") would pass anything. Follow-up: the recipe should pass
+     `--release-type minor` (or take it as a parameter) so a future 0.x minor release runs
+     the 202 checks; a red-proof could show a removed item fails it.
+  3. **The design's additions list omitted `DevelopPath::MonoMix`** (SPEC-093); the notes
+     name it. No other difference in the public-item diff.
+- **Follow-up work identified:** findings 1 (the `DEVELOP_VERSION` rustdoc sentence) and 2
+  (the semver recipe), both small and for after `v0.3.0` is tagged so the release tree is
+  untouched.
 
 ### Reflection (3 questions, short answers)
 
 1. **What was unclear in the spec or handoff that slowed you down?**
-   — <answer>
+   — Little. The "every input whose result changes" list framed the Leica opcode work as
+   affecting only refused files and new entries, which hid that "whatever its flags" also
+   reaches an optional opcode an existing entry used to skip. Reading 0.2.7's `applied()`
+   table against the new one found it.
 
 2. **Was there a constraint or decision that should have been listed but wasn't?**
-   — <answer>
+   — That the semver tool skips everything on a 0.x minor bump. The design's probe P2 ran
+   before the bump, where the tool assumes minor, so it could not see this.
 
 3. **If you did this task again, what would you do differently?**
-   — <answer>
+   — Diff the required-processing `applied()` table and every opcode resolver call site
+   between the two versions first, before reading CHANGELOG entries; and check the semver
+   tool's "Checked" line, not only its summary.
