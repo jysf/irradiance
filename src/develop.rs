@@ -1706,7 +1706,7 @@ fn normalize_active_area_in_place_rows(
 /// `DefaultCrop` extraction + `Orientation` from a compacted
 /// `ActiveArea`-sized buffer (stride `active_width`) into `dst`,
 /// `out_width * out_height` samples. The warp path's last stage until
-/// `SPEC-120` fused it into [`warp_framed_into`] (`DEC-101` item 1); kept as
+/// `SPEC-120` fused it into `warp_framed_into` (`DEC-101` item 1); kept as
 /// the framed warp's test oracle (the warp, then this gather). Assumes
 /// `active_src`/`dst` are already length-checked by the caller.
 #[cfg(test)]
@@ -2514,7 +2514,7 @@ fn develop_core(
 /// `None` without a warp (`PATCH-010`). Its refusals
 /// ([`Error::NonFiniteWarpCoefficients`],
 /// [`Error::UnsupportedWarpTangentialTerms`]) used to surface from
-/// [`warp_framed_into`], after the normalization or strip workers had written
+/// `warp_framed_into`, after the normalization or strip workers had written
 /// the scratch; planned here they come before the first pass, and the passes
 /// reuse the plan.
 fn prepare_radial(plan: &Plan<'_>) -> Result<Option<crate::warp::RadialPlan>, Error> {
@@ -2617,7 +2617,7 @@ fn copy_and_fix_bad_pixels(
 /// | no | yes | A | | `[0, A)` |
 /// | yes | yes | P | `[0, P)` | in place, its `ActiveArea` |
 ///
-/// With a warp, [`warp_framed_into`] evaluates it at each framed pixel
+/// With a warp, `warp_framed_into` evaluates it at each framed pixel
 /// straight into `dst` (`DEC-101` item 1): from `[0, A)` at stride `aw`, or,
 /// with the fix, from the plane copy at stride `W`, its `ActiveArea`
 /// normalized where it lies (items 2 and 3). Every scratch sample the passes
@@ -2743,7 +2743,7 @@ fn strips_and_ring(
 ///
 /// Without a non-identity warp the band mixes the framed rows straight into
 /// `dst`. With one it mixes the `ActiveArea` into `A1`, and then
-/// [`warp_framed_into`] evaluates the warp at each framed pixel from `A1`,
+/// `warp_framed_into` evaluates the warp at each framed pixel from `A1`,
 /// straight into its oriented slot of `dst` (`DEC-095` item 2).
 #[allow(clippy::too_many_arguments)]
 fn run_mix_passes(
@@ -2885,7 +2885,7 @@ fn warp_framed_into(
     )
 }
 
-/// [`warp_framed_into`] with the plan already made: the develop plans it in
+/// `warp_framed_into` with the plan already made: the develop plans it in
 /// [`prepare_radial`], before the first pass, and hands it down (`PATCH-010`).
 /// `None` is "no warp": nothing to evaluate, `dst` untouched; the passes only
 /// reach this with the plan of the warp they hold.
@@ -2899,6 +2899,10 @@ fn warp_framed_planned(
     threads: usize,
 ) -> Result<(), Error> {
     let Some(plan) = plan else {
+        // Every caller holds a warp, so `prepare_radial` returned `Some`. A
+        // caller that breaks that would skip the warp silently in release;
+        // make it loud in debug and test builds.
+        debug_assert!(false, "warp_framed_planned called without a radial plan");
         return Ok(());
     };
     match plan {
@@ -2984,7 +2988,7 @@ fn framed_bands<R: Copy>(
     })
 }
 
-/// [`warp_framed_into`]'s walk over crop columns `xs` and rows `ys`: for each
+/// `warp_framed_into`'s walk over crop columns `xs` and rows `ys`: for each
 /// crop row, `row_of` its `ActiveArea` row once, then `value(row, active_x)`
 /// for each crop pixel, written to its oriented slot of `dst` by an affine
 /// index walk; `dst`'s first sample is output index `first`. Rows carry no

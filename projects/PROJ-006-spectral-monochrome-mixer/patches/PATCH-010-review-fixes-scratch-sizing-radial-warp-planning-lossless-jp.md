@@ -55,6 +55,9 @@ file, so this is a patch, not a spec.
 2. **Radial warp refusal came too late.** Under the mono `StandardCrop`, a
    mandatory warp with tangential terms was refused by `warp_framed_into`,
    after the normalization workers had written the scratch.
+   The refusal now comes after the scratch-length error and before any pass,
+   so under a mandatory tangential warp it is reported ahead of anything the
+   normalization or bad-pixel pass could report (the verify's P-2).
 3. **Scan selectors.** The SOF parser dropped the component identifiers and
    the SOS parser dropped the selectors, so an unknown, repeated or reordered
    selector decoded silently (a reordered one with its columns swapped).

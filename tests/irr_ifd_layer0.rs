@@ -7,6 +7,10 @@
 //! strip-layout validation, and says "not applicable" for compressed and tiled
 //! planes, which that arithmetic does not describe.
 //!
+//! Only the padded-plane and wrong-strip tests prove the arithmetic: the
+//! byte-aligned, compressed and tiled tests also fail from the new wording
+//! alone, so they guard the output text and the not-applicable branches.
+//!
 //! Tier A: every file is built here, none from the corpus.
 
 #[path = "support/dng_writer.rs"]
