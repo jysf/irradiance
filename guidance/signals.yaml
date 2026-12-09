@@ -3129,7 +3129,7 @@ signals:
     summary: "just semver-check-offline runs 0 checks on a 0.x minor bump, because cargo-semver-checks reads 0.2 to 0.3 as a major change, and still prints no semver update required and exits 0; the recipe should take the release type."
     evidence: "N=2 in one release, SPEC-125 build (finding 2, HANDOFF-255) and verify (V-2, HANDOFF-256), 2026-12-08. After the 0.3.0 bump the recipe read major change, 0 checks, 260 skip, on both feature surfaces; the same offline command with release-type minor ran 202 of 202 pass both ways."
     bar: null
-    status: open
+    status: done
     disposition_at: project-close
     first_flagged: 2026-12-08
     last_touched: 2026-12-08
@@ -3144,12 +3144,18 @@ signals:
       origin/main's recipe on the 0.3.0 tree ran 0 checks and exited 0; the branch's runs 202
       of 202 on both feature surfaces; a stub cargo reporting 0 checks is refused. Status left
       for the ship to change.
+      ══ PATCH-009 SHIP, 2026-12-08: DONE, confirmed by its verify (HANDOFF-257). ══ The
+      verify ran the branch's recipe at 202 of 202 on both feature surfaces against origin/main's
+      0 checks, and refused major; its P-1 and P-2 (the guard missed coloured or missing summary
+      lines, and the downloading semver-check still inferred the type) were fixed in PR 504: the
+      shared guard script strips colour, needs a positive count per feature set, and both
+      recipes pass the release type.
   - id: packaged-lock-pins-yanked-serde
     type: process-debt
     summary: "The local Cargo.lock pins serde, serde_core and serde_derive 1.0.229, which the registry now marks yanked; cargo package and cargo publish warn. They are dev-dependency packages only (via toml), so no library consumer resolves them."
     evidence: "N=1, SPEC-125 verify (V-3, HANDOFF-256, 2026-12-08): three yanked warnings from cargo package on the clean 27f8347 tree. The maintainer published 0.3.0 from a fresh detached worktree, so its packaged lock was resolved fresh."
     bar: null
-    status: open
+    status: done
     disposition_at: project-close
     first_flagged: 2026-12-08
     last_touched: 2026-12-08
@@ -3163,12 +3169,15 @@ signals:
       its own decision). A release-runbook line instead, in the release-spec template's Phase
       2 and AGENTS.md: publish from a fresh worktree of the tagged SHA, or cargo update first,
       and cargo package must print no yanked warning. Status left for the ship to change.
+      ══ PATCH-009 SHIP, 2026-12-08: DONE, confirmed by its verify (HANDOFF-257). ══ The
+      verify found the runbook line in the release-spec template's Phase 2 and AGENTS.md and its
+      claims true (the lock is gitignored, a fresh worktree has none); no lock is committed.
   - id: ignored-cargo-lock-breaks-a-fresh-offline-semver-check
     type: process-debt
     summary: "Cargo.lock is gitignored, so a fresh worktree resolves dependencies anew; offline, it picks a serde_derive that is not in the local cache and just semver-check-offline fails with an HTTP request error."
     evidence: "N=1, SPEC-125 verify (V-4, HANDOFF-256, 2026-12-08). A clean detached worktree of 27f8347 resolved serde_derive 1.0.230, not cached; copying the main checkout's Cargo.lock in made the check run."
     bar: null
-    status: open
+    status: done
     disposition_at: project-close
     first_flagged: 2026-12-08
     last_touched: 2026-12-08
@@ -3183,12 +3192,16 @@ signals:
       succeed first or the recipe says which package is missing. Red: origin/main's recipe on
       a lock-less tree exits 101 with an HTTP request error and leaves a lock behind. Status
       left for the ship to change.
+      ══ PATCH-009 SHIP, 2026-12-08: DONE, confirmed by its verify (HANDOFF-257). ══ The
+      verify got the no-lock refusal with the cp line in its own lock-less worktree, and the
+      uncached-package refusal under a network-denied sandbox with the lock byte-identical
+      before and after.
   - id: readme-examples-compiled-nowhere
     type: process-debt
     summary: "No CI job compiles the README's rust examples: nothing includes README.md into the crate, so cargo test --doc never builds them, and an API change can leave them stale unseen."
     evidence: "N=2, carried from 0.2.7's verify and found again at the SPEC-125 verify (V-5, HANDOFF-256, 2026-12-08). The verify compiled and ran all eight blocks by hand in its own consumer; all held."
     bar: null
-    status: open
+    status: done
     disposition_at: project-close
     first_flagged: 2026-12-08
     last_touched: 2026-12-08
@@ -3203,12 +3216,17 @@ signals:
       line. No new dependency, no README, src or rendered-doc change. Red: an edited README
       block fails the match; the copy edited to match, or an API renamed in src, fails to
       compile. Status left for the ship to change.
+      ══ PATCH-009 SHIP, 2026-12-08: DONE, confirmed by its verify (HANDOFF-257). ══ The
+      verify reproduced the reds (README-only edit, copy edited to match, API renamed in src,
+      a new block); its P-3 (a deleted README block went unseen) was fixed in PR 504 by the
+      pinned block count. Its P-4 parser edge cases (tilde fences, rust,ignore, empty blocks,
+      a copy inside a comment) are closed as not occurring in the README.
   - id: develop-version-9-doc-omits-colour-bad-pixel-change
     type: process-debt
     summary: "DEVELOP_VERSION's rustdoc for 9 names SPEC-115 to 117 but not the colour develop's optional FixBadPixelsConstant, which also changes pixels between 0.2.7 and 0.3.0."
     evidence: "N=1, SPEC-125 build (finding 1, HANDOFF-255) and verify (V-6, HANDOFF-256), 2026-12-08. The CHANGELOG and release notes were corrected; the rustdoc was left for after the tag."
     bar: null
-    status: open
+    status: done
     disposition_at: project-close
     first_flagged: 2026-12-08
     last_touched: 2026-12-08
@@ -3221,12 +3239,16 @@ signals:
       optional first FixBadPixelsConstant now applied, a malformed optional
       FixBadPixelsConstant, GainMap or WarpRectilinear in OpcodeList1 now refused. Doc only;
       the constant stays 9. Status left for the ship to change.
+      ══ PATCH-009 SHIP, 2026-12-08: DONE, confirmed by its verify (HANDOFF-257). ══ The
+      verify checked the paragraph against the CHANGELOG and resolve_colour_bad_pixels and found
+      it accurate; its P-5 (the malformed mandatory case's error variant, not an output change)
+      needs no change.
   - id: no-alloc-test-for-the-developed-mix-scratch-develop
     type: process-debt
     summary: "No test pins develop_with_scratch_into's zero allocations with mono_mix set; tests/develop_scratch_alloc.rs covers only the mono develop."
     evidence: "N=1, SPEC-125 verify (V-7, HANDOFF-256, 2026-12-08). The verify's own counting allocator found 0 allocations on the CC0 M10 and Q2, so there is no defect, only no pin."
     bar: null
-    status: open
+    status: done
     disposition_at: project-close
     first_flagged: 2026-12-08
     last_touched: 2026-12-08
@@ -3241,6 +3263,9 @@ signals:
       existed (SPEC-093 AC10, SPEC-100 AC5); the gap was a file with a FixBadPixelsConstant.
       Red: an allocation planted where the colour path resolves it fails this test and no
       other in the binary. Status left for the ship to change.
+      ══ PATCH-009 SHIP, 2026-12-08: DONE, confirmed by its verify (HANDOFF-257). ══ The
+      verify ran the test with the corpus (406 s, debug) and without it (a clean skip), and its
+      own planted allocation in resolve_colour_bad_pixels failed only the new test.
   - id: colour-develop-could-skip-a-malformed-optional-opcode
     type: product
     summary: "Since 0.3.0 the colour develop refuses (MalformedOpcodeParams) a malformed optional FixBadPixelsConstant, GainMap or WarpRectilinear anywhere in OpcodeList1, even one it does not apply; skipping a malformed optional opcode would be additive, since it only admits calls that refuse today."

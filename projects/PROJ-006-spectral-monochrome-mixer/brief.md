@@ -154,17 +154,14 @@ Format: `- [status] STAGE-ID — one-line summary`
 
 **Count:** 6 shipped / 0 active / 0 pending (every framed stage shipped; irradiance 0.3.0 is on crates.io)
 
-**Next (2026-12-08, at the STAGE-044 close):** the maintainer picks; candidates, not ranked:
-- a post-0.3.0 hygiene patch for the signals SPEC-125 recorded: V-2 to V-7
-  (`semver-check-release-type-on-a-0x-minor-bump`, `packaged-lock-pins-yanked-serde`,
-  `ignored-cargo-lock-breaks-a-fresh-offline-semver-check`,
-  `readme-examples-compiled-nowhere`, `develop-version-9-doc-omits-colour-bad-pixel-change`,
-  `no-alloc-test-for-the-developed-mix-scratch-develop`) and the lenient skip of a malformed
-  optional opcode (`colour-develop-could-skip-a-malformed-optional-opcode`);
-- the negative-weights stage (Later, below);
-- PROJ-002's SPEC-035 ColorChecker oracle, waiting on the maintainer's shot of the chart;
-- reshaped-tile support (signal `reshaped-ljpeg-tile-support`), waiting for a Q2 file that
-  needs it.
+**Next (2026-12-08, at PATCH-009's ship):** PATCH-009, the post-0.3.0 hygiene patch, shipped
+and is archived (patch PR 501, verify PR 502, fix-up PR 504): the six signals SPEC-125
+recorded (V-2 to V-7) are done. Next is the PROJ-006 code review, then its fixes, then the
+project close. The review takes `colour-develop-could-skip-a-malformed-optional-opcode`, left
+open. Candidates after the close, not ranked: the negative-weights stage (Later, below);
+PROJ-002's SPEC-035 ColorChecker oracle, waiting on the maintainer's shot of the chart;
+reshaped-tile support (signal `reshaped-ljpeg-tile-support`), waiting for a Q2 file that
+needs it.
 
 With `v0.3.0` tagged, PROJ-007's SPEC-102 build merge is no longer held (STAGE-044 Open
 Question 4 (a)); when it merges is the maintainer's call. SPEC-122/F-1's padded-link harness

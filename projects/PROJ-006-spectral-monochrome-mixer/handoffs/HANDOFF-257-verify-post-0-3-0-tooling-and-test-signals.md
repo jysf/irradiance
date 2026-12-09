@@ -58,7 +58,7 @@ handback:
   pr: 502
   completed_at: 2026-12-08         # YYYY-MM-DD
   notes: "FLOOR, measured before the handback commit, the push, the PR and the CI wait, from transcript 9b8d4798-3127-494f-aff7-e30a77f03ce2.jsonl (the session whose scratchpad is s/889071963300): 52 unique message.ids with the largest output_tokens each, all claude-opus-5-5, no subagents: input 112 (0.0006 USD) + cache-creation 126,926 all 1-hour (1.27) + cache-read 7,226,745 (3.61) + output 24,980 (0.62), at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Approve with fixes at 9dc1fa8: V-2 to V-7 reproduce red and green; punch items P-1 to P-3 low, P-4 to P-6 nit."
-  synced_at: null                  # stamped by `just handback-sync` — do not edit
+  synced_at: 2026-12-08
 ---
 
 # HANDOFF-257: post-0.3.0 tooling and test signals

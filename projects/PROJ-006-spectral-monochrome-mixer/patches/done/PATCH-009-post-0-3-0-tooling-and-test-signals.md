@@ -11,7 +11,7 @@
 task:
   id: PATCH-009
   type: patch                      # epic | story | task | bug | chore | patch
-  cycle: patch                     # patch | verify | ship  (collapsed from a spec's 5)
+  cycle: ship  # patch | verify | ship  (collapsed from a spec's 5)
   blocked: false
   priority: medium
   complexity: S                    # S | M  (an L fix is probably a spec, not a patch)
@@ -38,24 +38,43 @@ cost:
       agent: claude-opus-5-5
       interface: other
       basis: transcript
-      tokens_total: 10495890
-      estimated_usd: 8.03
+      tokens_total: 13044576
+      estimated_usd: 9.53
       duration_minutes: 75
       recorded_at: 2026-12-08
-      notes: "Patch cycle in a side session started by the PROJ-006 orchestrator: semver-check-offline takes the release type and refuses 0 checks, a missing lock or an uncached locked package (V-2, V-4), a publish-from-a-fresh-worktree runbook line (V-3), tests/readme_examples.rs (V-5), the DEVELOP_VERSION 9 rustdoc paragraph (V-6), the developed-mix allocation count on the CC0 Leica colour files (V-7), each red-proved in scratch copies; just test with the corpus and pin file. A FLOOR measured before the commit, push and CI wait from transcript d1935f70-d6b5-45da-a594-61786676a2ac.jsonl (62 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 126 (0.0006 USD) + cache-creation 169,258 all 1-hour (1.69) + cache-read 10,278,419 (5.14) + output 48,087 (1.20), at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x."
+      notes: "Patch cycle in a side session started by the PROJ-006 orchestrator: semver-check-offline takes the release type and refuses 0 checks, a missing lock or an uncached locked package (V-2, V-4), a publish-from-a-fresh-worktree runbook line (V-3), tests/readme_examples.rs (V-5), the DEVELOP_VERSION 9 rustdoc paragraph (V-6), the developed-mix allocation count on the CC0 Leica colour files (V-7), each red-proved in scratch copies; just test with the corpus and pin file. A FLOOR measured before the commit, push and CI wait from transcript d1935f70-d6b5-45da-a594-61786676a2ac.jsonl (62 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 126 (0.0006 USD) + cache-creation 169,258 all 1-hour (1.69) + cache-read 10,278,419 (5.14) + output 48,087 (1.20), at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Re-measured at ship over the whole transcript (73 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 150 + cache-creation 176,312 (all 1-hour) + cache-read 12,813,907 + output 54,207 = 13,044,576, 9.53 USD at the same rates; the floor was 10,495,890 and 8.03."
     - cycle: patch
       agent: claude-opus-5-5
       interface: other
       basis: transcript
-      tokens_total: 5834421
-      estimated_usd: 4.55
+      tokens_total: 7878620
+      estimated_usd: 5.85
       duration_minutes: 25
       recorded_at: 2026-12-08
-      notes: "Fix-up of the verify's punch list (HANDOFF-257, PR 502) in a side session started by the PROJ-006 orchestrator, on a new branch from main e79d777: P-1 and P-2 the shared semver guard script (colour stripped, a positive count per feature set, the downloading recipe given the release type), red-proved through the real recipes with a stub cargo; P-3 the pinned README block count, red-proved with a block deleted in a scratch copy; P-6 the release-spec template and AGENTS.md lines; just test with the corpus (1,257 passed, 0 failed, 1 ignored). A FLOOR measured before the commit, push and CI wait from transcript 7d897ee6-50e7-4822-906b-f1b5f55238b7.jsonl (the session whose scratchpad is s/364982588688; 42 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 84 (0.0004 USD) + cache-creation 116,134 all 1-hour (1.16) + cache-read 5,696,776 (2.85) + output 21,427 (0.54), at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x."
+      notes: "Fix-up of the verify's punch list (HANDOFF-257, PR 502) in a side session started by the PROJ-006 orchestrator, on a new branch from main e79d777: P-1 and P-2 the shared semver guard script (colour stripped, a positive count per feature set, the downloading recipe given the release type), red-proved through the real recipes with a stub cargo; P-3 the pinned README block count, red-proved with a block deleted in a scratch copy; P-6 the release-spec template and AGENTS.md lines; just test with the corpus (1,257 passed, 0 failed, 1 ignored). A FLOOR measured before the commit, push and CI wait from transcript 7d897ee6-50e7-4822-906b-f1b5f55238b7.jsonl (the session whose scratchpad is s/364982588688; 42 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 84 (0.0004 USD) + cache-creation 116,134 all 1-hour (1.16) + cache-read 5,696,776 (2.85) + output 21,427 (0.54), at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Re-measured at ship over the whole transcript (54 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 110 + cache-creation 127,809 (all 1-hour) + cache-read 7,722,190 + output 28,511 = 7,878,620, 5.85 USD at the same rates; the floor was 5,834,421 and 4.55."
+    - cycle: verify
+      handoff: HANDOFF-257
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 9496093
+      estimated_usd: 6.95
+      duration_minutes: 21
+      recorded_at: 2026-12-08
+      notes: "FLOOR, measured before the handback commit, the push, the PR and the CI wait, from transcript 9b8d4798-3127-494f-aff7-e30a77f03ce2.jsonl (the session whose scratchpad is s/889071963300): 52 unique message.ids with the largest output_tokens each, all claude-opus-5-5, no subagents: input 112 (0.0006 USD) + cache-creation 126,926 all 1-hour (1.27) + cache-read 7,226,745 (3.61) + output 24,980 (0.62), at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Approve with fixes at 9dc1fa8: V-2 to V-7 reproduce red and green; punch items P-1 to P-3 low, P-4 to P-6 nit. Re-measured at ship over the whole transcript (64 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 138 + cache-creation 139,190 (all 1-hour) + cache-read 9,321,059 + output 35,706 = 9,496,093, 6.95 USD at the same rates; the floor was 7,378,763 and 5.51."
+    - cycle: ship
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 4182838
+      estimated_usd: 3.41
+      duration_minutes: 25
+      recorded_at: 2026-12-08
+      notes: "Ship in a side session started by the PROJ-006 orchestrator: the verify cost synced by handback-sync, the patch, fix-up and verify floors re-measured over their whole transcripts, CHANGELOG Fixed entry, six signals marked done, the Follow-ups table (P-1 to P-3 and P-6 fixed in PR 504, P-4 and P-5 closed), archive, the brief's Next line, just test with the corpus and pin file (1,257 passed, 0 failed, 1 ignored). A FLOOR measured before the commit, push and CI wait from transcript 9260fe3d-27fe-40dd-86d4-de0130e00748.jsonl (the session whose scratchpad is s/953300262123; 30 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents): input 60 + cache-creation 103,332 (all 1-hour) + cache-read 4,065,823 + output 13,623, at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x."
   totals:
-    tokens_total: 16330311
-    estimated_usd: 12.58
-    session_count: 2
+    tokens_total: 34602127
+    estimated_usd: 25.74
+    session_count: 4
 ---
 
 # PATCH-009: post-0.3.0 tooling and test signals
@@ -241,3 +260,23 @@ The verify returned ⚠ PUNCH LIST (approve with fixes at `9dc1fa8`): P-1 to P-3
   `just cost-audit` fails if the totals are not the sum of the sessions.
 - `just advance-cycle PATCH-NNN ship`, then `just archive-patch PATCH-NNN`.
 - **No stage bookkeeping** — a patch attaches to the project, not a stage.
+
+## Follow-ups
+
+The verify's punch list (HANDOFF-257), each decided at the ship.
+
+| id | finding | disposition |
+|---|---|---|
+| `P-1` | the 0-checks guard matched one plain-text line, so coloured or missing summaries passed | `fixed` — PR 504, `scripts/semver-checks-guarded.sh` |
+| `P-2` | the downloading `just semver-check` still let the tool infer the release type | `fixed` — PR 504, `app.just` `semver-check release_type` |
+| `P-3` | a block deleted from the README left its copy compiled and the test green | `fixed` — PR 504, `README_RUST_BLOCKS` in `tests/readme_examples.rs` |
+| `P-4` | the README parser skips `~~~rust` fences, requires `rust,ignore` blocks to compile, matches an empty block trivially, and accepts a copy inside a comment | `closed` — known and deliberately not fixed: none of these forms occurs in the README, and the pinned block count (P-3) catches an added or removed block |
+| `P-5` | the "9" rustdoc leaves out the malformed mandatory first instance's error variant change | `closed` — known and deliberately not fixed: a change of error variant, not of output, so `DEVELOP_VERSION`'s doc need not carry it (the verify asked for no change) |
+| `P-6` | the release-spec template and AGENTS.md never named `semver-check-offline` or its release type | `fixed` — PR 504, `projects/_templates/release-spec.md` Phase 1 and AGENTS.md |
+
+**Shipped 2026-12-08.** The verify (HANDOFF-257, PR 502) approved with fixes; P-1, P-2, P-3
+and P-6 were fixed in the fix-up (PR 504), and P-4 and P-5 are closed above. The ship added the
+CHANGELOG `[Unreleased] → Fixed` entry, synced the verify cost, re-measured the patch, fix-up
+and verify floors over their whole transcripts, recorded its own cost as a floor, and marked
+the six signals done. `colour-develop-could-skip-a-malformed-optional-opcode` stays open for
+the PROJ-006 code review.
