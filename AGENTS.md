@@ -20,8 +20,9 @@ Instructions for any AI agent working in this repository. Read this file first, 
     ColorChecker ΔE oracle (SPEC-035), is blocked on capturing the chart.
   - `PROJ-005` (public DNG writer for onyx's Darkroom v1) is **shipped** (closed
     2026-11-25): STAGE-017 (the writer) and STAGE-032 (its release, 0.2.7).
-  - The live release is **irradiance 0.2.7** on crates.io (2026-11-25), the first with
-    the opt-in `write` feature.
+  - The live release is **irradiance 0.3.0** on crates.io (2026-12-09), PROJ-006's
+    spectral monochrome mixer and five filter presets; 0.2.7 (2026-11-25) was the first
+    with the opt-in `write` feature.
   - Each project's `brief.md` is the source of truth; check `status:` there.
 
 See `.repo-context.yaml` for structured metadata.
@@ -208,7 +209,7 @@ borrowed band as soon as it has one.
   adopting it needs a `DEC-*` like any other dependency.
 - **Linter / Formatter:** `cargo clippy` (0.1.97) and `cargo fmt` (rustfmt 1.9.0).
   `cargo-deny` (0.19.9) enforces the licence policy.
-- **Hosting:** crates.io, published since 0.1.0 (DEC-028); 0.2.7 is the live
+- **Hosting:** crates.io, published since 0.1.0 (DEC-028); 0.3.0 is the live
   version. Releases are two-phase release specs: the build preps, the maintainer
   tags and runs `cargo publish`. crustyimg can depend on a registry version; its
   `raw-develop` integration is tracked in crustyimg's own STAGE-056.

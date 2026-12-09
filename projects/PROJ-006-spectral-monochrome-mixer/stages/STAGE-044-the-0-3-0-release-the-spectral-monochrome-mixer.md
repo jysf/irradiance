@@ -5,7 +5,7 @@
 
 stage:
   id: STAGE-044                     # stable, zero-padded, continuous across the repo
-  status: proposed                  # proposed | active | shipped | cancelled | on_hold
+  status: shipped                   # proposed | active | shipped | cancelled | on_hold
   priority: medium                  # critical | high | medium | low
   target_complete: null             # optional: YYYY-MM-DD
 
@@ -15,14 +15,14 @@ repo:
   id: irradiance
 
 created_at: 2026-12-08
-shipped_at: null
+shipped_at: 2026-12-08
 
 # What part of the project's value thesis this stage advances.
 # If you can't articulate value_contribution, the stage may be
 # infrastructure-only — acceptable but flag it.
 value_contribution:
   advances: "the thesis's last success signal: a crates.io release onyx can pin exactly, with semver-check reporting additions only, so the mixer, the developed mix and the five filter presets reach onyx's Monochrom app from a published irradiance"  # one sentence; which part of project.value.thesis
-  delivers: ["irradiance 0.3.0 on crates.io (version per Open Question 3) with the linear-sRGB plane, the mixer at sensor geometry, the developed mix, the threaded develop and color::FilterPreset", "docs.rs documentation of all of it", "release notes that name every input whose result changes since 0.2.7 (STAGE-042's fixes under DEVELOP_VERSION 9, the new refusals) and every scratch_len that shrinks (SPEC-111, SPEC-112, SPEC-120)", "a published crate and a repository tree that carry nothing derived from the -PB files (Open Question 1 (c), answered 2026-12-08)"]  # user-visible capabilities this stage delivers
+  delivers: ["irradiance 0.3.0 on crates.io (version per Open Question 3) with the linear-sRGB plane, the mixer at sensor geometry, the developed mix, the threaded develop and color::FilterPreset", "docs.rs documentation of all of it", "release notes that name every input whose result changes since 0.2.7 (STAGE-042's fixes under DEVELOP_VERSION 9, the new refusals) and every scratch_len that shrinks (SPEC-111, SPEC-112, SPEC-120)", "a published crate and a repository tree that carry nothing derived from the -PB files (Open Question 1 (c), answered 2026-12-08)", "Confirmed at close (2026-12-08): PATCH-008 moved every -PB-derived value out of src/ and tests/ into a generated local pin file and added pb-guard; SPEC-125 prepped 0.3.0 (offline semver check 202 of 202 with default and all features, release notes naming every changed input and the shrunk scratch_len, package lanes green), a cold verify approved it, and the maintainer tagged v0.3.0 on 7ccb684 and published it to crates.io on 2026-12-09T02:54:27Z; DEVELOP_VERSION 9, MONO_MIX_VERSION 1"]  # user-visible capabilities this stage delivers
   explicitly_does_not: ["change library behaviour or any output bit (a defect found in prep is reported, not fixed)", "commit, fixture, digest or test anything from or derived from the -PB files", "publish, tag or download anything (the maintainer tags and publishes)", "move a filter preset's weights (Open Question 2 answered (a): the five ship as frozen)", "negative weights or a film-red preset (planned after the release as their own stage; see Later)", "ship PROJ-007's colour writer or touch PROJ-007 or PROJ-008 files", "take the 0.3.0 seal batch from docs/rust-ecosystem-and-semver-decisions.md unless the maintainer asks (Open Question 3)"]  # what this stage is NOT trying to do
 
 # Orchestration cost — the spend that has no spec to attach to (roadmap:
@@ -40,7 +40,20 @@ value_contribution:
 # orchestration genuinely has no observable split, add it to
 # STAGE_ORCH_COST_GRANDFATHERED by name rather than inventing a figure.
 orchestration_cost:
-  sessions: []                      # - tokens_total: N
+  sessions:
+    - tokens_total: 10248938
+      estimated_usd: 9.30
+      recorded_at: 2026-12-08
+      notes: "The STAGE-044 frame (PR 489), transcript 90ea4bd6-22e5-4c7f-90b0-2480e8d32f5e.jsonl, re-measured whole: 61 message.ids from 2026-12-08T09:44:16Z to 17:14:14Z, all claude-opus-5-5, no subagents. It includes recording the maintainer's answers to Open Questions 1 to 5 on PR 489 at 16:58Z. Deduped by message.id (largest output_tokens), priced at 5 / 25 USD per million with cache reads 0.1x and 1-hour writes 2x (no 5-minute writes): input 126 + cache-creation 316,446 (all 1-hour) + cache-read 9,884,511 + output 47,855. The frame's own floor of 5,468,896 and 4.84 USD was taken before the CI wait and the answers."
+    - tokens_total: 23030597
+      estimated_usd: 18.01
+      recorded_at: 2026-12-08
+      notes: "FLOOR. The current PROJ-006 orchestrator session, transcript b87a17b3-7c98-4a1e-b918-395a6e50dc13.jsonl, from 2026-12-08T09:20:27Z (where STAGE-043's close measured to) up to 2026-12-09T03:24:31Z (when this close was requested), measured while it is still running. Deduped by message.id (largest output_tokens), 135 message.ids, all claude-opus-5-5, no subagents, priced as above: input 354 + cache-creation 506,306 (all 1-hour) + cache-read 22,455,407 + output 68,530. Covers starting the frame, relaying the maintainer's answers, dispatching and recording every cycle of PATCH-008 and SPEC-125 (patches have no orchestration field, and PATCH-008 is this stage's backlog item 1, so its orchestration is counted here), and starting this close. One context compaction falls in it (2026-12-08T21:52:55Z); its call is not in the transcript, so this is a floor. Re-checked: the transcript before 09:20:27Z re-sums to 67,176,590, the whole-file figure STAGE-043's close recorded."
+    - tokens_total: 4155000
+      estimated_usd: 3.98
+      recorded_at: 2026-12-08
+      notes: "FLOOR. This close, transcript 214efcfd-0f6c-45d0-baa0-ebeb6af814e8.jsonl (its tool-results directory carries that id; scratchpad s/498915200957), taken before the commit (28 message.ids, deduped by message.id, claude-opus-5-5, no subagents, priced as above): input 56 + cache-creation 138,242 (all 1-hour) + cache-read 3,992,487 + output 24,215. The commit, push and CI watch come after it."
+                                    # - tokens_total: N
                                     #   estimated_usd: N
                                     #   recorded_at: YYYY-MM-DD
                                     #   notes: "framing + spec breakdown"
@@ -145,7 +158,7 @@ package check sees the cleaned tree.
   - The local pin file's shape and location are fixed at its design. A guard that fails on a -PB name beside a literal value in a committed file is a design candidate.
 
   Estimate 20M to 30M, from PATCH-006 and PATCH-007, raised for the audit and the pin-file reader.
-- [x] SPEC-125 [M] — irradiance 0.3.0 release: the spectral monochrome mixer and the five filter presets (shipped on 2026-12-08; design PR 495, build PR 496, verify PR 497, ship PR pending; 60.9M / $43.07 over four sessions, the ship a floor, est. 40M; `v0.3.0` annotated on `7ccb684`, published 2026-12-09T02:54:27Z). Two-phase, minted with `just new-release-spec`; designed 2026-12-08, build handoff HANDOFF-255, verify HANDOFF-256, three Open Questions for the maintainer answered in the spec.
+- [x] SPEC-125 [M] — irradiance 0.3.0 release: the spectral monochrome mixer and the five filter presets (shipped on 2026-12-08; design PR 495, build PR 496, verify PR 497, ship PR 499; 60.9M / $43.07 over four sessions, the ship a floor, est. 40M; `v0.3.0` annotated on `7ccb684`, published 2026-12-09T02:54:27Z). Two-phase, minted with `just new-release-spec`; designed 2026-12-08, build handoff HANDOFF-255, verify HANDOFF-256, three Open Questions for the maintainer answered in the spec.
   - The version is 0.3.0.
   - The offline semver check, with default features and with `--all-features`, against the cached 0.2.7; the gate is additions only. The seal batch is left out.
   - The release notes name every changed input and every shrunk `scratch_len` since 0.2.7, with `DEVELOP_VERSION` 9.
@@ -157,7 +170,16 @@ package check sees the cleaned tree.
 
   Sized M, not S: the notes span five stages and the most new surface since 0.2.0. Estimate 30M to 40M for the spec, from SPEC-095's 21.5M and SPEC-090's notes work.
 
-**Count:** 2 shipped / 0 active / 0 pending
+**Count:** 2 shipped / 0 active / 0 pending. **Closed 2026-12-08** (this close PR; the maintainer merges it).
+
+*At the stage close (2026-12-08): shipped. irradiance 0.3.0 is on crates.io; the costs are
+rolled up in the Stage-Level Reflection. Left for the maintainer: the clean-host `=0.3.0`
+build and the docs.rs check (SPEC-125 Pre-Flight items 3 and 5). AGENTS.md's live-release
+lines now say 0.3.0. The next candidates are listed in the PROJ-006 brief's Next line, not
+chosen here: a post-0.3.0 hygiene patch for SPEC-125's signals, the negative-weights stage,
+PROJ-002's SPEC-035 ColorChecker oracle (waiting on the maintainer's shot of the chart), and
+reshaped-tile support. With `v0.3.0` tagged, PROJ-007's SPEC-102 build merge is no longer
+held (Open Question 4 (a)); when it merges is the maintainer's call.*
 
 *At the frame (2026-12-08): proposed, with no spec written. crates.io's newest irradiance
 is 0.2.7, and the remote has tags up to `v0.2.7` (annotated, on `a360b4f`), with no
@@ -437,11 +459,126 @@ The questions as framed, with their options and the frame's recommendations:
 
 ## Stage-Level Reflection
 
-*Filled in when status moves to shipped.*
+*Filled in at the close, 2026-12-08, from PATCH-008's record, SPEC-125's reflection and Cut
+Record, and the signals ledger.*
 
-- **Did we deliver the outcome in "What This Stage Is"?** <yes/no + notes>
-- **How many specs did it actually take?** <N> — vs. plan of <M>
-- **What changed between starting and shipping?** <...>
-- **Lessons that should update AGENTS.md, templates, or constraints?** <...>
-- **Signals dispositioned at this close?** <...>
-- **Should any spec-level reflections be promoted to stage-level lessons?** <...>
+- **Did we deliver the outcome in "What This Stage Is"?** Yes. irradiance 0.3.0 is on
+  crates.io (published 2026-12-09T02:54:27Z, not yanked) with the linear-sRGB plane, the
+  mixer at sensor geometry, the developed mix, the threaded develop and
+  `color::FilterPreset`.
+  - Against the Success Criteria:
+    - The offline `cargo semver-checks` against the cached 0.2.7 passed 202 of 202 with
+      default features and with `--all-features`, run as a minor (SPEC-125). The version is
+      0.3.0.
+    - No output bit changed in the prep: `DEVELOP_VERSION` stays `"9"` and
+      `MONO_MIX_VERSION` `"1"`. The CHANGELOG's `[0.3.0]` says `"9"` is new since 0.2.7.
+    - The release notes name every input whose result changed since 0.2.7: STAGE-042's
+      pixel fixes and new refusals, SPEC-118's writer version tags, and the shrunk
+      `scratch_len`. The design found that only SPEC-120's mono shrink touches a length
+      0.2.7 returned; the developed mix's lengths are new since 0.2.7. The cold verify
+      widened the colour refusal's wording (V-1: any malformed recognised opcode in
+      OpcodeList1, not only the warp).
+    - The packaged crate built and ran with `write` on and off, for
+      `wasm32-unknown-unknown`, and `just package-targets-check` passed.
+    - Neither the package nor the tree carries a -PB-derived value: PATCH-008 moved them
+      to a generated, gitignored local pin file, and `pb-guard` (with a red-proof) runs in
+      CI. Prose measurements stayed; history was not rewritten.
+    - A cold verify (HANDOFF-256) approved the prep at `27f8347`. The maintainer tagged
+      `v0.3.0` (annotated) on `7ccb684`, the commit after the verify's PR 497, not the prep
+      merge `99e08b7`. `src/`, `Cargo.toml` and `README.md` are identical between the two.
+  - Nothing in `explicitly_does_not` happened: no library behaviour change, nothing from
+    the -PB files committed, no tag, publish or download by an agent, no preset moved, no
+    negative weight, no PROJ-007 or PROJ-008 file touched, no seal batch.
+  - Left for the maintainer: the clean-host `=0.3.0` build and the docs.rs check (SPEC-125
+    Pre-Flight items 3 and 5).
+- **How many specs did it actually take?** Two items, as framed: one patch and one release
+  spec.
+  - Specs and patch: 115,019,841 tokens and $81.82 against about 50M to 70M estimated for
+    the two items (about 1.6x to 2.3x).
+    - PATCH-008 54.1M/$38.75 (est. 20M to 30M; 1.8x the top of the range), four sessions:
+      the patch, the fix-up after the verify, the verify and the ship (a floor).
+    - SPEC-125 60.9M/$43.07 (est. 40M, 1.52x), four sessions: design, build and verify
+      re-measured whole, the ship a floor.
+    - Each file's totals equal the sum of its sessions (checked at this close).
+  - Orchestration: 37,434,535 tokens and $31.29, from the three entries above:
+    - The frame (PR 489), re-measured whole: 10.2M/$9.30. It includes recording the
+      maintainer's answers on PR 489, which is why it is about twice its earlier floor
+      (5.47M/$4.84).
+    - The current orchestrator's STAGE-044 window: 23.0M/$18.01, a floor (one compaction).
+      It includes PATCH-008's orchestration, because the patch is this stage's backlog
+      item.
+    - This close: 4.2M/$3.98, a floor.
+  - Stage total: 152,454,376 tokens and $113.11 (specs and patch 115,019,841 / $81.82
+    plus orchestration 37,434,535 / $31.29; checked to add up).
+  - Against the frame's estimate of 65M to 90M and $47 to $65 for the stage with its
+    orchestration, the stage ran about 1.7x the top of the range. Both items ran
+    over, and the frame session ran twice its floor.
+- **What changed between starting and shipping?**
+  - The maintainer answered all five Open Questions the day the frame was written, so
+    PATCH-008 became definite and the conditional preset-change spec was dropped.
+  - PATCH-008 grew past its estimate: its verify found three -PB-derived figures left in
+    test comments and two `pb-guard` blind spots (comma-grouped and exponent spellings),
+    fixed in a fix-up round (PR 493).
+  - SPEC-125's build found that the offline semver recipe PATCH-008 added runs 0 checks
+    after a 0.x minor bump and still reads green; the prep ran it with the release type
+    set by hand. The verify's V-1 widened the colour refusal's wording.
+  - The tag landed on the verify's commit, not the prep merge, because the prep PR merged
+    before the verify's fixes were in it.
+- **Lessons that should update AGENTS.md, templates, or constraints?**
+  - Applied at this close: AGENTS.md's two live-release lines now say 0.3.0 (SPEC-125's
+    ship left them for the close). No template, constraint or DEC change.
+  - Proposed for the maintainer, none applied:
+    - Hold a release's prep PR open until the cold verify's fixes are in it, so the
+      runbook's "tag the prep merge" names the commit that is tagged. This is SPEC-125's
+      reflection, and the same remedy as `verify-handoff-assumes-the-build-pr-is-still-open`
+      (a variant recorded there).
+    - The release template's Phase 2 names the commit carrying the verify's fixes, as
+      SPEC-125 recorded on `parallel-pr-changelog-entries-land-under-the-promoted-version`.
+    - The first cycle that ticks a stage's backlog moves a proposed stage to active, or
+      `just validate` warns (new signal `stage-status-stays-proposed-while-its-backlog-ships`).
+  - Carried open, project-close, for a post-0.3.0 hygiene patch: SPEC-125's V-2 to V-7
+    (`semver-check-release-type-on-a-0x-minor-bump`, `packaged-lock-pins-yanked-serde`,
+    `ignored-cargo-lock-breaks-a-fresh-offline-semver-check`,
+    `readme-examples-compiled-nowhere`,
+    `develop-version-9-doc-omits-colour-bad-pixel-change`,
+    `no-alloc-test-for-the-developed-mix-scratch-develop`) and the idea
+    `colour-develop-could-skip-a-malformed-optional-opcode`.
+- **Signals dispositioned at this close?** Every open or `watch` signal with
+  `disposition_at: stage-close` was walked (20), each with a STAGE-044 note; `last_touched`
+  was already 2026-12-08.
+  - Stays `watch` at N=2: `a-fix-inherits-the-precondition-of-the-thing-it-fixes`, with one
+    candidate recorded and not counted (PATCH-008's offline semver recipe kept the tool's
+    inferred release type).
+  - Stays `watch` at N=2 several-fold undershoots:
+    `token-estimate-undershoots-corpus-probing-specs`. SPEC-125 ran at 1.52x and PATCH-008
+    at 1.8x the top of its range, neither several-fold.
+  - Stays `watch`, a variant recorded: `verify-handoff-assumes-the-build-pr-is-still-open`
+    (the prep merged during the verify, not before it).
+  - Still `watch`, no new instance in PATCH-008 or SPEC-125 (17):
+    - `probe-the-hard-assumption-at-frame-time`
+    - `patent-check-named-algorithms-at-frame`
+    - `saturating-as-cast-masks-explicit-clamp-in-quantize-tests`
+    - `confirm-pr-head-advanced-before-treating-pushed-commit-as-merged`
+    - `hostile-fixture-shadowed-by-an-earlier-guard`
+    - `closed-form-numeric-needs-extreme-magnitude-fixtures`
+    - `analytic-oracle-premise-must-survive-rounding`
+    - `parallel-tests-share-a-global-counter`
+    - `spec-must-carry-what-the-probe-number-depended-on`
+    - `a-faster-test-lane-can-blind-tests-that-measure-the-compiler`
+    - `red-first-covers-only-the-integration-suite`
+    - `preflight-tool-lists-are-hand-written`
+    - `fuzz-red-proof-copies-files-a-target-includes`
+    - `dng-validate-does-not-check-backward-version-against-opcodes`
+    - `design-failing-tests-not-rustfmt-clean`
+    - `fuzz-ac-does-not-reach-the-new-entries`
+    - `out-dir-guard-misses-the-checkout-around-a-worktree`
+  - Added, open, project-close: `stage-status-stays-proposed-while-its-backlog-ships`
+    (this stage stayed `proposed` until the close).
+  - Done at PATCH-008's ship, confirmed by its verify: the three project-close signals
+    (`semver-check-recipe-does-not-name-the-offline-baseline`,
+    `no-fuzz-seed-reaches-the-mix-ca-arm`, `cost-audit-misreports-a-quoted-session-count`).
+- **Should any spec-level reflections be promoted to stage-level lessons?**
+  - SPEC-125's "merge the verify's fixes into the prep before the prep merges" is promoted
+    as a proposal above, joined to the existing verify-handoff signal rather than a new one.
+  - SPEC-125's "fix the offline semver recipe before the next minor" is already its own
+    open signal (V-2). Not promoted further.
