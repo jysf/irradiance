@@ -91,6 +91,8 @@ real DNG ([source](https://github.com/jysf/irradiance-demo)). CI builds the libr
 | [`develop`](src/develop.rs) | Plane → image: bad-pixel fix, black/white levels normalization, `OpcodeList2` `GainMap`s, `WarpRectilinear`, then `DefaultCrop` → `Orientation`. Output stays scene-linear. `DevelopOptions` and caller-owned scratch via `develop_with_into` / `develop_with_scratch_into`. |
 | [`opcode`](src/opcode.rs) | `OpcodeList` byte-stream parser (DNG 1.7.0.0 Chapter 7): `FixBadPixelsConstant`, `GainMap`, `WarpRectilinear`; the required-processing check every develop entry runs first. |
 | [`warp`](src/warp.rs) | The `WarpRectilinear` geometric resampler. |
+| [`ljpeg`](src/ljpeg.rs) | Clean-room lossless-JPEG (SOF-3) decoder behind DNG `Compression 7`; reached through `plane`. |
+| [`dng::write`](src/dng/write.rs) | Opt-in `write` feature: writes a monochrome `u16` plane as an uncompressed DNG into a caller-sized buffer. |
 | [`demosaic`](src/demosaic.rs) | Bayer (RGGB family) → camera-space linear RGB, Hamilton-Adams directional kernel. |
 | [`color`](src/color.rs) | Camera RGB → linear sRGB via the DNG colour matrices (dual-illuminant interpolation); `develop_color_into` runs levels → demosaic → colour in one call. The white-balanced linear-sRGB plane and the mono mixer at sensor geometry, and the five `FilterPreset` weight sets. |
 | [`tone`](src/tone.rs) | Display-encode layer: the sRGB OETF (IEC 61966-2-1) as table-driven encoders to linear `f32` or 8-/16-bit sRGB. |
@@ -158,6 +160,13 @@ mosaic, `OpcodeList2`'s `GainMap`s, a mandatory first `WarpRectilinear` (with
 the lateral chromatic-aberration step for a three-plane warp), and `ActiveArea` →
 `DefaultCrop` → `Orientation` (the masked border is dropped). It takes no
 options; an optional warp is skipped.
+
+For `f32` output, `develop_color_f32_into` (and its `_threaded` form) writes
+the same cropped, oriented image as `develop_color_into`, as linear `f32` in
+`[0, 1]`. `color::srgb_linear_plane_f32_into` is the unclamped form, at sensor
+geometry with no crop, orientation or warp: negatives are out-of-gamut colours
+and values above 1.0 are white-balance overs, which `tone` does not yet
+display-encode.
 
 ### Develop options (monochrome)
 
@@ -353,7 +362,7 @@ just lint-ci         # clippy AS CI SEES IT — run this before every push
 just deny            # permissive-only license gate
 just msrv            # compile against the pinned MSRV (1.90.0)
 just fuzz            # the ifd/container fuzz target (also: fuzz-plane,
-                     #   fuzz-develop, fuzz-warp, fuzz-opcode, fuzz-ljpeg,
+                     #   fuzz-develop, fuzz-demosaic, fuzz-warp, fuzz-opcode, fuzz-ljpeg,
                      #   fuzz-dng-write)
 just doc-check       # cargo doc with warnings denied
 just wasm-check      # build the library for wasm32-unknown-unknown (the browser)
@@ -390,7 +399,7 @@ waves:
   lossless-JPEG (SOF-3) decoder, fuzzed, and bound to DNG `Compression 7`
   through `plane::unpack_into` (`SPEC-043` routing, `SPEC-046` two-component
   decode, `SPEC-044` bit-exact against `dnglab` on both held files).
-- **`PROJ-004` — instrument layer and consumer integration** *(in progress)*: a
+- **`PROJ-004` — instrument layer and consumer integration** *(shipped)*: a
   read-only, zero-I/O, caller-allocated surface beyond the developed image, for
   real consumers. Shipped in 0.2.2: tiled planes, embedded previews, develop
   options, caller-owned scratch, plane units, and faster packed and
@@ -400,7 +409,7 @@ waves:
   the largest black, and the colour refusal of white at or below it. The public
   clean-room DNG writer moved to `PROJ-005`; optical-black instruments are
   parked until a caller needs them.
-- **`PROJ-005` — public DNG writer** *(in progress)*: the mono `u16` writer
+- **`PROJ-005` — public DNG writer** *(shipped)*: the mono `u16` writer
   behind the `write` feature, with the EXIF block, XMP, descriptive tags,
   rendering hints and an optional caller JPEG preview, is released in 0.2.7
   (`SPEC-061`, `SPEC-081`, `SPEC-082`, `SPEC-094`).
@@ -408,6 +417,12 @@ waves:
   white-balanced linear-sRGB plane and the mono mixer at sensor geometry, the
   developed mix, five frozen filter presets, the Leica colour opcodes on the
   colour entries, the threaded develop, and smaller develop scratch.
+- **`PROJ-007` — colour CFA DNG writer** *(active, design)*: extend the opt-in
+  `write` feature to write a colour filter array plane with its colour tags.
+  Not released.
+- **`PROJ-008` — scene-linear `f32` tone mapping** *(proposed)*: a `tone` entry
+  that display-encodes scene-linear `f32` values above 1.0 instead of clipping
+  them. Not started.
 
 Intentionally **not** implemented yet (by design, not omission): lossless-JPEG
 component layouts other than `Nf = 1` and `Nf = 2`, compressions other than `1` and `7`,
