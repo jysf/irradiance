@@ -200,7 +200,7 @@ Run in a SEPARATE session/agent from the patch pass (HANDOFF-257).
 
 ## Patch Completion
 
-- **Branch / PR:** `patch-009-post-0-3-0-signals`, PR PR_PLACEHOLDER
+- **Branch / PR:** `patch-009-post-0-3-0-signals`, PR 501 (https://github.com/jysf/irradiance/pull/501)
 - **Fix summary:** the offline semver check takes the release type and refuses 0 checks or
   a missing lock; a publish-from-fresh-worktree runbook line; the README's Rust examples
   compiled and kept in step by a test; the "9" rustdoc names SPEC-098's colour change; an
