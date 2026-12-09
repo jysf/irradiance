@@ -296,8 +296,15 @@ local-pins *args:
 # docs/rust-ecosystem-and-semver-decisions.md §2.4 keeps that open.
 # This bare form resolves its baseline from crates.io, so it DOWNLOADS; a cycle
 # under the no-download rule uses `semver-check-offline` below instead.
-semver-check:
-    cargo semver-checks
+#
+# PATCH-009 fix-up (verify punch item P-2): the release type is passed here too,
+# with the same default and validation as `semver-check-offline` (see below for
+# why `minor`, and why the tool's own guess is wrong for a 0.x minor bump), and
+# the same guard: both feature sets run, and each must report a positive number
+# of checks. Both recipes share scripts/semver-checks-guarded.sh.
+# The release semver check against the crates.io baseline (downloads it).
+semver-check release_type="minor":
+    bash scripts/semver-checks-guarded.sh run semver-check "{{release_type}}"
 
 # PATCH-008 (signal semver-check-recipe-does-not-name-the-offline-baseline): the
 # same check with no download. The baseline is the published crate as cargo
@@ -318,7 +325,9 @@ semver-check:
 # required" and exits 0. `release_type` defaults to `minor`: check that the release
 # breaks nothing, which is this crate's policy for a 0.x minor bump. `patch` also
 # runs the minor-level lints. `major` is refused, since it checks nothing. As a
-# second guard, a run whose summary reports 0 checks fails.
+# second guard, each feature set's run must report a positive number of checks
+# (PATCH-009 fix-up, verify punch item P-1: colour codes are stripped first, and
+# a missing or reworded summary line fails); scripts/semver-checks-guarded.sh.
 #
 # PATCH-009 (signal ignored-cargo-lock-breaks-a-fresh-offline-semver-check):
 # Cargo.lock is gitignored, so a fresh worktree has none, and an offline resolve
@@ -331,15 +340,7 @@ semver-check:
 semver-check-offline baseline="0.2.7" release_type="minor":
     #!/usr/bin/env bash
     set -euo pipefail
-    case "{{release_type}}" in
-        minor|patch) ;;
-        major)
-            echo "semver-check-offline: release_type major runs 0 checks (every change is allowed); use minor or patch" >&2
-            exit 1 ;;
-        *)
-            echo "semver-check-offline: release_type must be minor or patch, not '{{release_type}}'" >&2
-            exit 1 ;;
-    esac
+    bash scripts/semver-checks-guarded.sh validate semver-check-offline "{{release_type}}"
     cargo_home="${CARGO_HOME:-$HOME/.cargo}"
     root=""
     for d in "$cargo_home"/registry/src/index.crates.io-*/irradiance-{{baseline}}; do
@@ -372,21 +373,9 @@ semver-check-offline baseline="0.2.7" release_type="minor":
         echo "  Use a Cargo.lock whose packages are all downloaded (the main checkout's)." >&2
         exit 1
     fi
-    out="$(mktemp)"
-    trap 'rm -f "$out"' EXIT
-    check() {
-        CARGO_NET_OFFLINE=true cargo semver-checks --baseline-root "$root" \
-            --release-type "{{release_type}}" "$@" 2>&1 | tee "$out"
-        if grep -Eq 'Checked \[[^]]*\] +0 checks' "$out"; then
-            echo "semver-check-offline: the run above reported 0 checks; that is not a pass" >&2
-            exit 1
-        fi
-    }
     echo "semver-check-offline: baseline $root, release type {{release_type}}"
-    echo "── default features"
-    check
-    echo "── --all-features"
-    check --all-features
+    CARGO_NET_OFFLINE=true bash scripts/semver-checks-guarded.sh run semver-check-offline \
+        "{{release_type}}" --baseline-root "$root"
 
 # Close the #[allow] escape hatch on the LIBRARY (SPEC-006).
 #
