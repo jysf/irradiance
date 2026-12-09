@@ -1011,14 +1011,22 @@ build_dirty() {
 # arbitrary on ext4, so unsorted reports listed specs differently on Linux.
 find_all_specs() {
     local project_dir="$1"
+    [ -d "${project_dir}/specs" ] || return 0
     find "${project_dir}/specs" -type f -name "SPEC-*.md" 2>/dev/null | sort
 }
 
 # All PATCH-*.md under a project's patches/ (the patch lane — DEC-003).
 # Patches use the same task.* schema as specs, so the cost/cycle helpers below
 # work on them unchanged.
+# A project with no patches/ yet returns nothing and SUCCEEDS (PATCH-006): find
+# exits 1 on a missing path, and under a caller's `set -e` a loop of
+#   for d in ...; do find_all_patches "$d"; done
+# stopped at the first such project. cost-audit's patch loop never reached past
+# PROJ-002, so PATCH-005 (PROJ-006) was never audited. find_all_specs gets the
+# same guard; every project has specs/ today, so it changes nothing yet.
 find_all_patches() {
     local project_dir="$1"
+    [ -d "${project_dir}/patches" ] || return 0
     find "${project_dir}/patches" -type f -name "PATCH-*.md" 2>/dev/null | sort
 }
 
@@ -1468,6 +1476,52 @@ write_cost_totals() {
         in_tot && /^    session_count:/ { print "    session_count: " cnt; next }
         { print }
     ' "$file" > "${file}.tmp" && mv "${file}.tmp" "$file"
+}
+
+# A spec's or patch's cost.totals against the sum of its cost.sessions
+# (PATCH-006, signal spec-cost-totals-not-checked-against-sessions): prints
+# why they disagree, or nothing when tokens match exactly, USD to the cent and
+# session_count equals the number of session entries (PATCH-007, PATCH-006/V-6).
+# A missing or null total reads as 0, the convention write_cost_totals keeps.
+cost_totals_mismatch() {
+    local file="$1" st su sn
+    st=$(sum_cost_tokens_for_spec "$file")
+    su=$(sum_cost_usd_for_spec "$file")
+    sn=$(count_cost_sessions "$file")
+    # One awk pass reads the three totals and compares them. A total that is
+    # missing, null or not a bare number counts as 0 in the comparison, as
+    # before; the message shows such a total as written (PATCH-008, signal
+    # cost-audit-misreports-a-quoted-session-count: a quoted "4" was reported
+    # as "0 sessions").
+    awk -v st="$st" -v su="$su" -v sn="$sn" '
+        /^---$/ { fm = !fm; next }
+        !fm { next }
+        /^cost:/ { in_cost = 1; next }
+        in_cost && /^[a-zA-Z_]/ { in_cost = 0 }
+        in_cost && /^  totals:/ { in_tot = 1; next }
+        in_cost && in_tot && /^  [a-zA-Z_]/ { in_tot = 0 }
+        in_tot && /^    tokens_total:/  { tok = $2; has_tok = 1 }
+        in_tot && /^    estimated_usd:/ { usd = $2; has_usd = 1 }
+        in_tot && /^    session_count:/ { cnt = $2; has_cnt = 1 }
+        function shown(raw, has) { return (has && raw != "") ? raw : "0" }
+        function note(raw, has, ok, key) {
+            if (ok) return ""
+            if (!has) return "; no " key ", read as 0"
+            if (raw == "") return "; " key " is empty, read as 0"
+            return "; " key " " raw " is not a bare number, read as 0"
+        }
+        END {
+            tok_ok = (tok ~ /^[0-9]+$/); usd_ok = (usd ~ /^[0-9]+(\.[0-9]+)?$/); cnt_ok = (cnt ~ /^[0-9]+$/)
+            tt = tok_ok ? tok : 0; tu = usd_ok ? usd : 0; tn = cnt_ok ? cnt : 0
+            # Cents as integers, so 38.04 and 38.040 agree and 38.03 does not.
+            sc = sprintf("%.0f", su * 100); tc = sprintf("%.0f", tu * 100)
+            if (st != tt || sc != tc || sn + 0 != tn + 0)
+                printf "totals read %s tokens, %s USD and %s sessions, the sessions sum to %s, %s and number %s%s%s%s\n", \
+                    shown(tok, has_tok), shown(usd, has_usd), shown(cnt, has_cnt), st, su, sn, \
+                    note(tok, has_tok, tok_ok, "tokens_total"), note(usd, has_usd, usd_ok, "estimated_usd"), \
+                    note(cnt, has_cnt, cnt_ok, "session_count")
+        }
+    ' "$file"
 }
 
 # --- Cost-capture audit helpers (AGENTS.md §4; docs/cost-tracking.md) ----

@@ -1,0 +1,815 @@
+# SPEC-114 build sweep: the full run at the defaults from build commit d583a08,
+# merged to main by PR 423 as 744eb8f (the verify, PR 424, changed no src and ran
+# no full sweep, so this is the measurement of the shipped code). Peaks within
+# 1.0032x of reports/perf/spec-112-verify.toml.
+# Time is NOT judged from this sweep: five alternating rounds against main's
+# binary at the build (HANDOFF-228) and the verify (HANDOFF-230) put the Leica
+# colour rows at 0.77x to 0.82x. Three untouched M11 rows read 1.17x to 1.20x
+# here from machine load alone and about 1.00x in rounds (signal
+# single-sweep-sanity-bound-trips-on-load).
+
+# perf-bench results (SPEC-107, DEC-091). Scalars and digests only.
+
+[machine]
+arch = "aarch64"
+built_from = "v0.2.7-66-gd583a08"
+cpu = "Apple M4 Pro"
+logical_cores = "14"
+memory_bytes = "51539607552"
+model = "Mac16,8"
+os = "macOS 26.6.2"
+profile = "release"
+rustc = "rustc 1.99.1 (58cf8f9c3 2026-10-13) (Homebrew)"
+
+[settings]
+runs = 5
+warm_up = 1
+threads = 8
+available_parallelism = 14
+time_tool = "/usr/bin/time -l"
+
+[[result]]
+body = "LEICA-Q2/L1000750.DNG"
+entry = "unpack"
+applicable = true
+best_ns = 9406334
+median_ns = 9532125
+peak_rss_bytes = 185090048
+peak_footprint_bytes = 184041904
+load_peak_rss_bytes = 185122816
+dst_bytes = 94887936
+scratch_bytes = 0
+digest = "bb4b2bf3ffd0e412"
+
+[[result]]
+body = "LEICA-Q2/L1000750.DNG"
+entry = "develop"
+applicable = true
+best_ns = 460430000
+median_ns = 463155958
+peak_rss_bytes = 468238336
+peak_footprint_bytes = 467288736
+load_peak_rss_bytes = 185122816
+dst_bytes = 93453824
+scratch_bytes = 0
+digest = "1c1ca269399d11ad"
+
+[[result]]
+body = "LEICA-Q2/L1000750.DNG"
+entry = "colour_u16"
+applicable = true
+best_ns = 2496125625
+median_ns = 2526107708
+peak_rss_bytes = 478199808
+peak_footprint_bytes = 477020832
+load_peak_rss_bytes = 185122816
+dst_bytes = 280361472
+scratch_bytes = 0
+digest = "15fde0a3aad3b45e"
+
+[[result]]
+body = "LEICA-Q2/L1000750.DNG"
+entry = "colour_f32"
+applicable = true
+best_ns = 2539374292
+median_ns = 2546926333
+peak_rss_bytes = 758611968
+peak_footprint_bytes = 757531488
+load_peak_rss_bytes = 185122816
+dst_bytes = 560722944
+scratch_bytes = 0
+digest = "bd4bee088e773f2c"
+
+[[result]]
+body = "LEICA-Q2/L1000750.DNG"
+entry = "colour_u16_threaded"
+applicable = true
+best_ns = 365199666
+median_ns = 366046833
+peak_rss_bytes = 529842176
+peak_footprint_bytes = 528728784
+load_peak_rss_bytes = 185122816
+dst_bytes = 280361472
+scratch_bytes = 0
+digest = "15fde0a3aad3b45e"
+
+[[result]]
+body = "LEICA-Q2/L1000750.DNG"
+entry = "colour_f32_threaded"
+applicable = true
+best_ns = 374621958
+median_ns = 376042375
+peak_rss_bytes = 809631744
+peak_footprint_bytes = 808633256
+load_peak_rss_bytes = 185122816
+dst_bytes = 560722944
+scratch_bytes = 0
+digest = "bd4bee088e773f2c"
+
+[[result]]
+body = "LEICA-Q2/L1000750.DNG"
+entry = "srgb_plane_u16"
+applicable = true
+best_ns = 1461134166
+median_ns = 1463565250
+peak_rss_bytes = 471908352
+peak_footprint_bytes = 470712968
+load_peak_rss_bytes = 185122816
+dst_bytes = 284663808
+scratch_bytes = 0
+digest = "d352bb75bf29d270"
+
+[[result]]
+body = "LEICA-Q2/L1000750.DNG"
+entry = "srgb_plane_f32"
+applicable = true
+best_ns = 1416697084
+median_ns = 1420078792
+peak_rss_bytes = 756531200
+peak_footprint_bytes = 755516256
+load_peak_rss_bytes = 185122816
+dst_bytes = 569327616
+scratch_bytes = 0
+digest = "46f44d43f6882eb4"
+
+[[result]]
+body = "LEICA-Q2/L1000750.DNG"
+entry = "mix_plane"
+applicable = true
+best_ns = 1419076750
+median_ns = 1421197917
+peak_rss_bytes = 282099712
+peak_footprint_bytes = 280838672
+load_peak_rss_bytes = 185122816
+dst_bytes = 94887936
+scratch_bytes = 0
+digest = "e6bb2752f00f7913"
+
+[[result]]
+body = "LEICA-Q2/L1000750.DNG"
+entry = "developed_mix"
+applicable = true
+best_ns = 1748484708
+median_ns = 1749726125
+peak_rss_bytes = 374505472
+peak_footprint_bytes = 373310040
+load_peak_rss_bytes = 185122816
+dst_bytes = 93453824
+scratch_bytes = 0
+digest = "0ade89425f876db3"
+
+[[result]]
+body = "LEICA-Q2/L1000750.DNG"
+entry = "developed_mix_scratch"
+applicable = true
+best_ns = 1746437000
+median_ns = 1747500792
+peak_rss_bytes = 374489088
+peak_footprint_bytes = 373277248
+load_peak_rss_bytes = 185122816
+dst_bytes = 93453824
+scratch_bytes = 95201152
+digest = "0ade89425f876db3"
+
+[[result]]
+body = "LEICA-Q3-PB/leica_q3_01.dng"
+entry = "unpack"
+applicable = true
+best_ns = 272269375
+median_ns = 278833666
+peak_rss_bytes = 214204416
+peak_footprint_bytes = 213139912
+load_peak_rss_bytes = 214204416
+dst_bytes = 120992768
+scratch_bytes = 0
+digest = "719f2b30054d7237"
+
+[[result]]
+body = "LEICA-Q3-PB/leica_q3_01.dng"
+entry = "develop"
+applicable = true
+best_ns = 634064250
+median_ns = 830398333
+peak_rss_bytes = 577093632
+peak_footprint_bytes = 576176872
+load_peak_rss_bytes = 214204416
+dst_bytes = 120637440
+scratch_bytes = 0
+digest = "ae9a8252ccfef17b"
+
+[[result]]
+body = "LEICA-Q3-PB/leica_q3_01.dng"
+entry = "colour_u16"
+applicable = true
+best_ns = 3178615959
+median_ns = 3461466375
+peak_rss_bytes = 593084416
+peak_footprint_bytes = 591954688
+load_peak_rss_bytes = 214204416
+dst_bytes = 361912320
+scratch_bytes = 0
+digest = "3a822d1812f19464"
+
+[[result]]
+body = "LEICA-Q3-PB/leica_q3_01.dng"
+entry = "colour_f32"
+applicable = true
+best_ns = 3239972958
+median_ns = 3241142417
+peak_rss_bytes = 954056704
+peak_footprint_bytes = 953058288
+load_peak_rss_bytes = 214204416
+dst_bytes = 723824640
+scratch_bytes = 0
+digest = "6af7d2cd38f95e42"
+
+[[result]]
+body = "LEICA-Q3-PB/leica_q3_01.dng"
+entry = "colour_u16_threaded"
+applicable = true
+best_ns = 450750625
+median_ns = 453635750
+peak_rss_bytes = 658980864
+peak_footprint_bytes = 657933128
+load_peak_rss_bytes = 214204416
+dst_bytes = 361912320
+scratch_bytes = 0
+digest = "3a822d1812f19464"
+
+[[result]]
+body = "LEICA-Q3-PB/leica_q3_01.dng"
+entry = "colour_f32_threaded"
+applicable = true
+best_ns = 463904042
+median_ns = 467804750
+peak_rss_bytes = 1021214720
+peak_footprint_bytes = 1020314704
+load_peak_rss_bytes = 214204416
+dst_bytes = 723824640
+scratch_bytes = 0
+digest = "6af7d2cd38f95e42"
+
+[[result]]
+body = "LEICA-Q3-PB/leica_q3_01.dng"
+entry = "srgb_plane_u16"
+applicable = true
+best_ns = 1837581584
+median_ns = 1841348333
+peak_rss_bytes = 579469312
+peak_footprint_bytes = 578323176
+load_peak_rss_bytes = 214204416
+dst_bytes = 362978304
+scratch_bytes = 0
+digest = "c6f67381a8b94593"
+
+[[result]]
+body = "LEICA-Q3-PB/leica_q3_01.dng"
+entry = "srgb_plane_f32"
+applicable = true
+best_ns = 1782163834
+median_ns = 1782504875
+peak_rss_bytes = 942391296
+peak_footprint_bytes = 941458416
+load_peak_rss_bytes = 214204416
+dst_bytes = 725956608
+scratch_bytes = 0
+digest = "af64a2b4e74aef07"
+
+[[result]]
+body = "LEICA-Q3-PB/leica_q3_01.dng"
+entry = "mix_plane"
+applicable = true
+best_ns = 1779601916
+median_ns = 1780285416
+peak_rss_bytes = 337461248
+peak_footprint_bytes = 336200232
+load_peak_rss_bytes = 214204416
+dst_bytes = 120992768
+scratch_bytes = 0
+digest = "97329ab81317c5ec"
+
+[[result]]
+body = "LEICA-Q3-PB/leica_q3_01.dng"
+entry = "developed_mix"
+applicable = true
+best_ns = 2225189167
+median_ns = 2231990000
+peak_rss_bytes = 457326592
+peak_footprint_bytes = 456147592
+load_peak_rss_bytes = 214204416
+dst_bytes = 120637440
+scratch_bytes = 0
+digest = "e92825ab103f946b"
+
+[[result]]
+body = "LEICA-Q3-PB/leica_q3_01.dng"
+entry = "developed_mix_scratch"
+applicable = true
+best_ns = 2222613916
+median_ns = 2243480333
+peak_rss_bytes = 457293824
+peak_footprint_bytes = 456098416
+load_peak_rss_bytes = 214204416
+dst_bytes = 120637440
+scratch_bytes = 121755648
+digest = "e92825ab103f946b"
+
+[[result]]
+body = "LEICA-SL3-PB/leica_sl3_01.dng"
+entry = "unpack"
+applicable = true
+best_ns = 229957458
+median_ns = 231573792
+peak_rss_bytes = 201900032
+peak_footprint_bytes = 200819120
+load_peak_rss_bytes = 201883648
+dst_bytes = 120992768
+scratch_bytes = 0
+digest = "d4d3c28b0e8bae10"
+
+[[result]]
+body = "LEICA-SL3-PB/leica_sl3_01.dng"
+entry = "develop"
+applicable = true
+best_ns = 601934125
+median_ns = 602767459
+peak_rss_bytes = 564723712
+peak_footprint_bytes = 563790544
+load_peak_rss_bytes = 201883648
+dst_bytes = 120637440
+scratch_bytes = 0
+digest = "73fd763637dddbc5"
+
+[[result]]
+body = "LEICA-SL3-PB/leica_sl3_01.dng"
+entry = "colour_u16"
+applicable = true
+best_ns = 3286167417
+median_ns = 3313761708
+peak_rss_bytes = 568819712
+peak_footprint_bytes = 567657168
+load_peak_rss_bytes = 201883648
+dst_bytes = 361912320
+scratch_bytes = 0
+digest = "1d8d6442e403cd46"
+
+[[result]]
+body = "LEICA-SL3-PB/leica_sl3_01.dng"
+entry = "colour_f32"
+applicable = true
+best_ns = 3358106917
+median_ns = 3401087000
+peak_rss_bytes = 930709504
+peak_footprint_bytes = 929694680
+load_peak_rss_bytes = 201883648
+dst_bytes = 723824640
+scratch_bytes = 0
+digest = "d5f79bb4f80cb5d0"
+
+[[result]]
+body = "LEICA-SL3-PB/leica_sl3_01.dng"
+entry = "colour_u16_threaded"
+applicable = true
+best_ns = 434204875
+median_ns = 437603875
+peak_rss_bytes = 605454336
+peak_footprint_bytes = 604373784
+load_peak_rss_bytes = 201883648
+dst_bytes = 361912320
+scratch_bytes = 0
+digest = "1d8d6442e403cd46"
+
+[[result]]
+body = "LEICA-SL3-PB/leica_sl3_01.dng"
+entry = "colour_f32_threaded"
+applicable = true
+best_ns = 442465292
+median_ns = 443237792
+peak_rss_bytes = 964509696
+peak_footprint_bytes = 963576864
+load_peak_rss_bytes = 201883648
+dst_bytes = 723824640
+scratch_bytes = 0
+digest = "d5f79bb4f80cb5d0"
+
+[[result]]
+body = "LEICA-SL3-PB/leica_sl3_01.dng"
+entry = "srgb_plane_u16"
+applicable = true
+best_ns = 1912377083
+median_ns = 1935834000
+peak_rss_bytes = 567083008
+peak_footprint_bytes = 565920464
+load_peak_rss_bytes = 201883648
+dst_bytes = 362978304
+scratch_bytes = 0
+digest = "bb9908b919ce2b08"
+
+[[result]]
+body = "LEICA-SL3-PB/leica_sl3_01.dng"
+entry = "srgb_plane_f32"
+applicable = true
+best_ns = 1866413959
+median_ns = 1886075750
+peak_rss_bytes = 930037760
+peak_footprint_bytes = 929088472
+load_peak_rss_bytes = 201883648
+dst_bytes = 725956608
+scratch_bytes = 0
+digest = "1112c7705d7631e7"
+
+[[result]]
+body = "LEICA-SL3-PB/leica_sl3_01.dng"
+entry = "mix_plane"
+applicable = true
+best_ns = 1876463917
+median_ns = 1879432167
+peak_rss_bytes = 325074944
+peak_footprint_bytes = 323813928
+load_peak_rss_bytes = 201883648
+dst_bytes = 120992768
+scratch_bytes = 0
+digest = "00d47ed9b11d1be2"
+
+[[result]]
+body = "LEICA-SL3-PB/leica_sl3_01.dng"
+entry = "developed_mix"
+applicable = true
+best_ns = 2300928708
+median_ns = 2305536792
+peak_rss_bytes = 444973056
+peak_footprint_bytes = 443794056
+load_peak_rss_bytes = 201883648
+dst_bytes = 120637440
+scratch_bytes = 0
+digest = "bf5fe5e4fe7a7c6c"
+
+[[result]]
+body = "LEICA-SL3-PB/leica_sl3_01.dng"
+entry = "developed_mix_scratch"
+applicable = true
+best_ns = 2298112334
+median_ns = 2300916083
+peak_rss_bytes = 444940288
+peak_footprint_bytes = 443744880
+load_peak_rss_bytes = 201883648
+dst_bytes = 120637440
+scratch_bytes = 121755648
+digest = "bf5fe5e4fe7a7c6c"
+
+[[result]]
+body = "LEICA-M11-PB/leica_m11_01.dng"
+entry = "unpack"
+applicable = true
+best_ns = 307288500
+median_ns = 312751375
+peak_rss_bytes = 226295808
+peak_footprint_bytes = 225231304
+load_peak_rss_bytes = 226295808
+dst_bytes = 120840192
+scratch_bytes = 0
+digest = "6309b5d495721798"
+
+[[result]]
+body = "LEICA-M11-PB/leica_m11_01.dng"
+entry = "develop"
+applicable = true
+best_ns = 88413709
+median_ns = 89608292
+peak_rss_bytes = 347029504
+peak_footprint_bytes = 345981480
+load_peak_rss_bytes = 226295808
+dst_bytes = 120586368
+scratch_bytes = 0
+digest = "bcf50d05cd86ff2f"
+
+[[result]]
+body = "LEICA-M11-PB/leica_m11_01.dng"
+entry = "colour_u16"
+applicable = true
+best_ns = 1025967167
+median_ns = 1028051542
+peak_rss_bytes = 589004800
+peak_footprint_bytes = 587907816
+load_peak_rss_bytes = 226295808
+dst_bytes = 361759104
+scratch_bytes = 0
+digest = "fb382cb038df474b"
+
+[[result]]
+body = "LEICA-M11-PB/leica_m11_01.dng"
+entry = "colour_f32"
+applicable = true
+best_ns = 1042948375
+median_ns = 1045269917
+peak_rss_bytes = 950730752
+peak_footprint_bytes = 949814256
+load_peak_rss_bytes = 226295808
+dst_bytes = 723518208
+scratch_bytes = 0
+digest = "68b291974bc92425"
+
+[[result]]
+body = "LEICA-M11-PB/leica_m11_01.dng"
+entry = "colour_u16_threaded"
+applicable = true
+best_ns = 147803917
+median_ns = 153918000
+peak_rss_bytes = 591298560
+peak_footprint_bytes = 590250776
+load_peak_rss_bytes = 226295808
+dst_bytes = 361759104
+scratch_bytes = 0
+digest = "fb382cb038df474b"
+
+[[result]]
+body = "LEICA-M11-PB/leica_m11_01.dng"
+entry = "colour_f32_threaded"
+applicable = true
+best_ns = 152214666
+median_ns = 161685041
+peak_rss_bytes = 953974784
+peak_footprint_bytes = 953123872
+load_peak_rss_bytes = 226295808
+dst_bytes = 723518208
+scratch_bytes = 0
+digest = "68b291974bc92425"
+
+[[result]]
+body = "LEICA-M11-PB/leica_m11_01.dng"
+entry = "srgb_plane_u16"
+applicable = true
+best_ns = 1001315000
+median_ns = 1015364750
+peak_rss_bytes = 589627392
+peak_footprint_bytes = 588546792
+load_peak_rss_bytes = 226295808
+dst_bytes = 362520576
+scratch_bytes = 0
+digest = "e5214f13a0a4c09c"
+
+[[result]]
+body = "LEICA-M11-PB/leica_m11_01.dng"
+entry = "srgb_plane_f32"
+applicable = true
+best_ns = 1094904334
+median_ns = 1147447875
+peak_rss_bytes = 952107008
+peak_footprint_bytes = 951206896
+load_peak_rss_bytes = 226295808
+dst_bytes = 725041152
+scratch_bytes = 0
+digest = "2289edd2846be0c5"
+
+[[result]]
+body = "LEICA-M11-PB/leica_m11_01.dng"
+entry = "mix_plane"
+applicable = true
+best_ns = 1207303083
+median_ns = 1235083125
+peak_rss_bytes = 347799552
+peak_footprint_bytes = 346604120
+load_peak_rss_bytes = 226295808
+dst_bytes = 120840192
+scratch_bytes = 0
+digest = "380c75212c778806"
+
+[[result]]
+body = "LEICA-M11-PB/leica_m11_01.dng"
+entry = "developed_mix"
+applicable = true
+best_ns = 1279703125
+median_ns = 1288810750
+peak_rss_bytes = 347766784
+peak_footprint_bytes = 346571328
+load_peak_rss_bytes = 226295808
+dst_bytes = 120586368
+scratch_bytes = 0
+digest = "fcf9871708245c05"
+
+[[result]]
+body = "LEICA-M11-PB/leica_m11_01.dng"
+entry = "developed_mix_scratch"
+applicable = true
+best_ns = 1172412292
+median_ns = 1306495208
+peak_rss_bytes = 347586560
+peak_footprint_bytes = 346374696
+load_peak_rss_bytes = 226295808
+dst_bytes = 120586368
+scratch_bytes = 228864
+digest = "fcf9871708245c05"
+
+[[result]]
+body = "GOOGLE-PIXEL-7-PRO/PXL_20221204_063131635.dng"
+entry = "unpack"
+applicable = true
+best_ns = 51549042
+median_ns = 51882208
+peak_rss_bytes = 38141952
+peak_footprint_bytes = 36995408
+load_peak_rss_bytes = 38174720
+dst_bytes = 22701936
+scratch_bytes = 0
+digest = "a70c41fc7f646f2b"
+
+[[result]]
+body = "GOOGLE-PIXEL-7-PRO/PXL_20221204_063131635.dng"
+entry = "develop"
+applicable = true
+best_ns = 293349875
+median_ns = 296390375
+peak_rss_bytes = 106266624
+peak_footprint_bytes = 105120152
+load_peak_rss_bytes = 38174720
+dst_bytes = 22484656
+scratch_bytes = 0
+digest = "54bfbe883757345e"
+
+[[result]]
+body = "GOOGLE-PIXEL-7-PRO/PXL_20221204_063131635.dng"
+entry = "colour_u16"
+applicable = true
+best_ns = 390587292
+median_ns = 392232833
+peak_rss_bytes = 106315776
+peak_footprint_bytes = 104972696
+load_peak_rss_bytes = 38174720
+dst_bytes = 67453968
+scratch_bytes = 0
+digest = "21dfc243670b020e"
+
+[[result]]
+body = "GOOGLE-PIXEL-7-PRO/PXL_20221204_063131635.dng"
+entry = "colour_f32"
+applicable = true
+best_ns = 397077000
+median_ns = 398533708
+peak_rss_bytes = 173735936
+peak_footprint_bytes = 172458440
+load_peak_rss_bytes = 38174720
+dst_bytes = 134907936
+scratch_bytes = 0
+digest = "63172acdfeee7375"
+
+[[result]]
+body = "GOOGLE-PIXEL-7-PRO/PXL_20221204_063131635.dng"
+entry = "colour_u16_threaded"
+applicable = true
+best_ns = 56354500
+median_ns = 56783000
+peak_rss_bytes = 107069440
+peak_footprint_bytes = 105759152
+load_peak_rss_bytes = 38174720
+dst_bytes = 67453968
+scratch_bytes = 0
+digest = "21dfc243670b020e"
+
+[[result]]
+body = "GOOGLE-PIXEL-7-PRO/PXL_20221204_063131635.dng"
+entry = "colour_f32_threaded"
+applicable = true
+best_ns = 55764500
+median_ns = 60897792
+peak_rss_bytes = 174751744
+peak_footprint_bytes = 173474296
+load_peak_rss_bytes = 38174720
+dst_bytes = 134907936
+scratch_bytes = 0
+digest = "63172acdfeee7375"
+
+[[result]]
+body = "GOOGLE-PIXEL-7-PRO/PXL_20221204_063131635.dng"
+entry = "srgb_plane_u16"
+applicable = true
+best_ns = 383056083
+median_ns = 383442416
+peak_rss_bytes = 106807296
+peak_footprint_bytes = 105496984
+load_peak_rss_bytes = 38174720
+dst_bytes = 68105808
+scratch_bytes = 0
+digest = "151fef25e6ff5fe2"
+
+[[result]]
+body = "GOOGLE-PIXEL-7-PRO/PXL_20221204_063131635.dng"
+entry = "srgb_plane_f32"
+applicable = true
+best_ns = 372452000
+median_ns = 377078250
+peak_rss_bytes = 174899200
+peak_footprint_bytes = 173621704
+load_peak_rss_bytes = 38174720
+dst_bytes = 136211616
+scratch_bytes = 0
+digest = "051d4b2d271932eb"
+
+[[result]]
+body = "GOOGLE-PIXEL-7-PRO/PXL_20221204_063131635.dng"
+entry = "mix_plane"
+applicable = true
+best_ns = 383769584
+median_ns = 389639833
+peak_rss_bytes = 61407232
+peak_footprint_bytes = 60047720
+load_peak_rss_bytes = 38174720
+dst_bytes = 22701936
+scratch_bytes = 0
+digest = "4443fa3b67953787"
+
+[[result]]
+body = "GOOGLE-PIXEL-7-PRO/PXL_20221204_063131635.dng"
+entry = "developed_mix"
+applicable = true
+best_ns = 460126292
+median_ns = 464029125
+peak_rss_bytes = 84000768
+peak_footprint_bytes = 82641280
+load_peak_rss_bytes = 38174720
+dst_bytes = 22484656
+scratch_bytes = 0
+digest = "aa092016652f3fa7"
+
+[[result]]
+body = "GOOGLE-PIXEL-7-PRO/PXL_20221204_063131635.dng"
+entry = "developed_mix_scratch"
+applicable = true
+best_ns = 461689792
+median_ns = 462110958
+peak_rss_bytes = 83984384
+peak_footprint_bytes = 82608488
+load_peak_rss_bytes = 38174720
+dst_bytes = 22484656
+scratch_bytes = 22795104
+digest = "aa092016652f3fa7"
+
+[[result]]
+body = "LEICA-Q2-MONO/L1021223.DNG"
+entry = "unpack"
+applicable = true
+best_ns = 9798209
+median_ns = 9834625
+peak_rss_bytes = 183713792
+peak_footprint_bytes = 182682032
+load_peak_rss_bytes = 183730176
+dst_bytes = 94887936
+scratch_bytes = 0
+digest = "f84940b6160e87f0"
+
+[[result]]
+body = "LEICA-Q2-MONO/L1021223.DNG"
+entry = "develop"
+applicable = true
+best_ns = 469752542
+median_ns = 473464291
+peak_rss_bytes = 466796544
+peak_footprint_bytes = 465863328
+load_peak_rss_bytes = 183730176
+dst_bytes = 93453824
+scratch_bytes = 0
+digest = "70ee1ab38fe6582a"
+
+[[result]]
+body = "LEICA-Q2-MONO/L1021223.DNG"
+entry = "colour_u16"
+applicable = false
+
+[[result]]
+body = "LEICA-Q2-MONO/L1021223.DNG"
+entry = "colour_f32"
+applicable = false
+
+[[result]]
+body = "LEICA-Q2-MONO/L1021223.DNG"
+entry = "colour_u16_threaded"
+applicable = false
+
+[[result]]
+body = "LEICA-Q2-MONO/L1021223.DNG"
+entry = "colour_f32_threaded"
+applicable = false
+
+[[result]]
+body = "LEICA-Q2-MONO/L1021223.DNG"
+entry = "srgb_plane_u16"
+applicable = false
+
+[[result]]
+body = "LEICA-Q2-MONO/L1021223.DNG"
+entry = "srgb_plane_f32"
+applicable = false
+
+[[result]]
+body = "LEICA-Q2-MONO/L1021223.DNG"
+entry = "mix_plane"
+applicable = false
+
+[[result]]
+body = "LEICA-Q2-MONO/L1021223.DNG"
+entry = "developed_mix"
+applicable = false
+
+[[result]]
+body = "LEICA-Q2-MONO/L1021223.DNG"
+entry = "developed_mix_scratch"
+applicable = false

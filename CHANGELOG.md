@@ -8,8 +8,53 @@ the patch lane files fixes here (`[Unreleased] → Fixed`), and a release spec
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-08
+
+irradiance can now develop a colour Bayer DNG to monochrome (PROJ-006, STAGE-031 to
+STAGE-043, DEC-079, DEC-083 to DEC-103): the mono mixer at sensor geometry, the developed
+mix (a `mono_mix` option on the mono develop), five frozen `color::FilterPreset` weight
+sets, a threaded develop, and the white-balanced linear-sRGB plane. The colour entries now
+apply the Leica colour opcodes (a mandatory `FixBadPixelsConstant` and `WarpRectilinear`,
+with lateral chromatic-aberration correction), so the Leica Q2, Q3, SL3, M10 and M11
+colour files develop where 0.2.7 refused them. A **minor** release over 0.2.7, because
+results change for some inputs, not because the API breaks: the public API is additions
+only (`cargo semver-checks` against 0.2.7 requires no update, with and without all
+features), but decoded pixels change for three rare lossless-JPEG and packed inputs
+(`DEVELOP_VERSION` goes from `"8"` to `"9"`), a colour file with an optional
+`FixBadPixelsConstant` now has it applied, some inputs that read or wrote before are now
+refused, and the mono develop's `scratch_len` with a lens warp shrinks, so a caller that
+stored an old length gets `DevelopScratchWrongLength`. A caller on `irradiance = "0.2"`
+does not receive it with `cargo update`. No new dependency; the MSRV stays 1.90.
+
 ### Added
 
+- **Filter presets** (SPEC-123, STAGE-043, PROJ-006, DEC-103): `color::FilterPreset`,
+  five named, frozen linear-sRGB weight sets for the mono mixer and the developed mix
+  (`Yellow`, `Green`, `Orange`, `Red` and `Ortho`), with `weights()`, `name()` and
+  `ALL`. Each is an approximation of a filter look, not a real filter's response,
+  derived by a stated rule from the BT.709 luminance row and recorded in the
+  provenance ledger. A preset's weights never change once published; a correction
+  will be a new variant. Additive; no existing output, `MONO_MIX_VERSION` or
+  `DEVELOP_VERSION` changes.
+- **The threaded develop** (SPEC-121, STAGE-041, PROJ-006, DEC-102):
+  `develop::develop_with_into_threaded`, `develop_with_scratch_into_threaded` and
+  `scratch_len_threaded`, the thread count last. They run the develop for every
+  `DevelopOptions` (the mono develop with `mono_mix: None` and the developed mix
+  alike) over bands of rows, on the three conditions onyx set: the caller passes
+  the thread count (`0` and `1` are the single-thread develop) and the threads are
+  scoped to the call, with no pool; the output is bit-identical to
+  `develop_with_into`'s for every thread count; the scratch length comes from
+  `scratch_len_threaded`, which takes the thread count and is checked exactly. The
+  mono develop's threaded scratch is `scratch_len`'s; the developed mix's is
+  `A1 + B·(T + R + C)`, one band region per band, `B = max(1, min(threads, rows))`.
+  The bad-pixel fix stays one pass on the calling thread. From two threads both
+  forms allocate band bookkeeping (never a buffer of samples). Measured at eight
+  threads on an M4 Pro (five rounds, median): the developed mix at 0.133x to
+  0.140x of its single-thread time (Leica Q3 2,228 to 296 ms), the mono develop at
+  0.167x to 0.174x on the Leicas with the fix and a warp (Q3 414 to 69 ms), 0.144x
+  on the M11 and 0.132x on the Pixel 7 Pro. No existing output, entry, scratch
+  length or allocation changes, and neither `DEVELOP_VERSION` nor
+  `MONO_MIX_VERSION` moves.
 - **`opcode::sensor_geometry_warp`** (SPEC-099, STAGE-034, PROJ-006, DEC-087).
   Reads the first `WarpRectilinear` in `OpcodeList3`, whatever its flags, and
   returns a `SensorGeometryWarp`: `consumer()` is the one warp a consumer applies
@@ -90,6 +135,36 @@ the patch lane files fixes here (`[Unreleased] → Fixed`), and a release spec
 
 ### Changed
 
+- **The mono develop with a lens warp no longer holds a second full-frame
+  buffer, and its `scratch_len` shrinks** (SPEC-120, STAGE-041, PROJ-006,
+  DEC-101). `develop_into`, `develop_with_into` and `develop_with_scratch_into`
+  without `mono_mix` evaluate the warp straight into the output frame, with no
+  separate framing pass, and with `FixBadPixelsConstant` normalise the fixed
+  plane copy in place. The output is unchanged, byte for byte. `scratch_len`
+  changes for these entries from the lengths released since 0.2.2, where it
+  arrived, up to 0.2.7: with `FixBadPixelsConstant` and a warp it is `P` (the
+  raw plane) instead of
+  `P + A` (Leica Q2 Monochrom: 94,707,712 samples become 47,443,968; Q3:
+  120,992,768 become 60,496,384), and with a warp alone it is `A` instead of
+  `2A` (Pixel 7 Pro: 22,701,936 become 11,350,968). `develop_with_scratch_into`
+  still checks the length exactly, so a caller that stored an old length gets
+  `DevelopScratchWrongLength` with the new one; ask `scratch_len` on every call.
+- **A reshaped lossless-JPEG tile is refused as unsupported** (SPEC-119, STAGE-042,
+  PROJ-006, DEC-100). A `Compression 7` tile whose frame holds the tile's sample
+  count in another shape, valid DNG that irradiance does not decode, is refused with
+  the new `Error::LjpegReshapedTileUnsupported { tile_width, tile_length,
+  decoded_width, decoded_height }` (`ErrorKind::Unsupported`), no longer
+  `LjpegPlaneShapeMismatch` (`Corrupt`). A caller that matched the old variant for
+  tiles must add the new one. `Error` is `#[non_exhaustive]`, so the variant is
+  additive. A tile frame whose sample count differs, including a clipped-size edge
+  frame, is still `LjpegPlaneShapeMismatch`.
+- **The warped colour develop is faster** (SPEC-114, STAGE-041, PROJ-006,
+  DEC-095). The colour develops of a file with a mandatory lens warp
+  (`develop_color_into`, `develop_color_f32_into` and their threaded forms)
+  compute the warp's per-plane constants once per call instead of at every
+  output pixel. On the Leica Q2, Q3 and SL3 this takes about 20 % off the
+  single-thread time and 18 % to 20 % off the threaded time. The output is
+  unchanged, byte for byte.
 - **The developed mix with a warp no longer holds a second full-frame buffer,
   and the mono develop's warp is faster** (SPEC-112, STAGE-041, PROJ-006,
   DEC-095). `develop_with_into` and `develop_with_scratch_into` with `mono_mix`
@@ -103,7 +178,9 @@ the patch lane files fixes here (`[Unreleased] → Fixed`), and a release spec
   by `4·aw` samples (four per `ActiveArea` column) when the chromatic-aberration
   step runs (on the Leica Q2 at `warp_alpha` 0, 303,264 become 336,832). Size
   the scratch with `scratch_len` rather than keep an old value:
-  `develop_with_scratch_into` checks the length exactly.
+  `develop_with_scratch_into` checks the length exactly. *Release note
+  (SPEC-125):* the developed mix is new in 0.3.0, so no released version
+  returned these lengths; only a caller built on unreleased `main` held one.
 
 - **No colour entry holds a full-size green plane any more** (SPEC-111,
   STAGE-041, PROJ-006, DEC-094). The unwarped colour develop
@@ -115,7 +192,9 @@ the patch lane files fixes here (`[Unreleased] → Fixed`), and a release spec
   `scratch_len` with `mono_mix` now returns a smaller number on a file without an
   applied warp (on the Leica M11, 5,025,472 samples become 114,432), and the same
   or smaller with one. Size the scratch with `scratch_len` rather than keep an
-  old value: `develop_with_scratch_into` checks the length exactly.
+  old value: `develop_with_scratch_into` checks the length exactly. *Release
+  note (SPEC-125):* as for SPEC-112, these are lengths of the developed mix,
+  which is new in 0.3.0; no released version returned them.
 
 - **The sensor-geometry planes take 0.76× to 0.80× the time on the Leica Q2,
   Q3 and SL3** (SPEC-110, STAGE-041, PROJ-006, DEC-087). The CA step that
@@ -169,7 +248,9 @@ the patch lane files fixes here (`[Unreleased] → Fixed`), and a release spec
     `scratch_len` adds the ring when red and blue are resampled (on the held
     files it stays twice the `ActiveArea`) and now reads `CFAPlaneColor` and
     green's fold for a three-set warp.
-  - No file that developed before changes output. Neither `DEVELOP_VERSION`
+  - No file that developed before changes output (but see SPEC-098's release
+    correction: a colour file with an optional `FixBadPixelsConstant`, of which
+    none is held, changes from SPEC-098 on). Neither `DEVELOP_VERSION`
     nor `MONO_MIX_VERSION` moves: the colour develop only stops refusing, and
     the developed mix is unreleased. A monochrome file with a mandatory warp
     (the Leica Q2 Monochrom) is still refused by the colour entries, now at the
@@ -216,7 +297,22 @@ the patch lane files fixes here (`[Unreleased] → Fixed`), and a release spec
   still refuse a mandatory one. A file with no CFA that carries one (the Leica
   Q2 Monochrom) is still refused by these entries, now at the CFA check
   (`NotAColorFilterArray`) where it was `UnsupportedRequiredOpcode { list: 1,
-  id: 4 }`.
+  id: 4 }`. *Release correction (SPEC-125):* "whatever its flags" reaches
+  inputs that `develop_color_into`, `develop_color_f32_into` and their threaded
+  forms accepted in 0.2.7, which skipped every optional opcode in `OpcodeList1`
+  unparsed. An **optional** first `FixBadPixelsConstant` on a colour file is
+  now applied, so that file's colour output changes wherever a photosite inside
+  the `ActiveArea` equals `Constant`. The lookup parses the parameters of every
+  `FixBadPixelsConstant`, `GainMap` and `WarpRectilinear` in `OpcodeList1`, so a
+  **malformed optional** one of any of the three, at any position, which
+  developed before, is now `MalformedOpcodeParams` with that opcode's `id` (4, 9
+  or 1); a malformed mandatory first `FixBadPixelsConstant` is now
+  `MalformedOpcodeParams` where it was `UnsupportedRequiredOpcode`. No held file
+  carries one: SPEC-098's scan of the held corpus found `OpcodeList1` only on
+  three Leica colour files and the Q2 Monochrom, each a mandatory instance. `opcode::check_required_processing` with
+  `DevelopPath::Colour` now accepts a mandatory first `FixBadPixelsConstant` in
+  `OpcodeList1` and, from SPEC-100, a mandatory first `WarpRectilinear` in
+  `OpcodeList3`, both of which it refused.
 - **The sensor-geometry planes pass a mandatory `WarpRectilinear` through**
   (SPEC-098, DEC-086). `srgb_linear_plane_*` and `mono_mix_plane_*` accept the
   first `WarpRectilinear` in `OpcodeList3`, whatever its `N`, and leave it to the
@@ -237,6 +333,166 @@ the patch lane files fixes here (`[Unreleased] → Fixed`), and a release spec
   above `BitsPerSample`, or a `BitsPerSample` above 16, is still refused with the
   same error. No file that decoded before changes output, and neither
   `DEVELOP_VERSION` nor `MONO_MIX_VERSION` changes.
+
+### Fixed
+
+- **A lossless-JPEG restart interval's first row now predicts from the left**
+  (SPEC-115, STAGE-042, PROJ-006, DEC-096). T.81 H.1.2.1 uses the horizontal
+  predictor `Ra` for the first line of the scan and of each restart interval; the
+  SOF-3 decoder used it only for the image's first row, so the first row of every
+  later interval predicted from the row above. **Decoded pixels change** for a
+  `Compression 7` plane with a nonzero restart interval and a predictor from 2 to 7
+  (predictor 1 uses `Ra` either way), on the strip, tile and window paths and for
+  one and two components. No held corpus file is one: all use predictor 1 and no
+  restart interval.
+- **A lossless-JPEG restart interval that is not whole rows is refused** (SPEC-115,
+  DEC-096). T.81 H.1.1 says a lossless restart interval "shall be an integer
+  multiple of the number of MCU in an MCU-row" and defines no prediction otherwise.
+  Such a stream, which decoded `Ok` before, now fails at header parse, before any
+  write, with the new `Error::LjpegRestartIntervalNotWholeRows { restart_interval,
+  mcus_per_row }` (`ErrorKind::Corrupt`). `Error` is `#[non_exhaustive]`, so the
+  variant is additive. A zero-width frame (`X = 0`) with a nonzero restart interval
+  is refused the same way, with `mcus_per_row: 0`, where it returned an empty `Ok`
+  before.
+- **`DEVELOP_VERSION` is `"9"`** (DEC-096). This is STAGE-042's one bump, made by
+  its first output-changing spec even though no held file's output changes: a
+  downstream cache could hold a restart-interval file's old pixels.
+- **An uncompressed sub-byte row starts on a byte, as TIFF 6.0 says** (SPEC-116,
+  STAGE-042, PROJ-006, DEC-097). TIFF 6.0 Compression 1 leaves unused bits only at
+  the end of a row; the strip reader instead read a 12- or 14-bit strip whose rows
+  are not whole bytes as one continuous bitstream, padded once at the strip's end.
+  **Decoded pixels change** for a 14-bit plane whose width is one more than a
+  multiple of 4, in strips of 2 or 3 rows, where both forms have the same size and
+  the old reading was silently wrong. Every other such plane of two or more rows a
+  strip, which was refused with a false `PackedSizeMismatch`, now decodes. The
+  continuous form is never valid: it is refused with `PackedSizeMismatch` when its
+  size differs from the padded size, and read by the per-row rule when the sizes
+  agree. `PackedSizeMismatch`'s `expected_bits` is now the padded size, `rows ×
+  ceil(width × bits / 8) × 8` (unchanged for whole-byte rows), and its message says
+  so. `plane::units` yields more units for such planes: every uncompressed strip
+  splits into row bands, where these yielded one unit per strip. No held corpus file
+  has such rows, so no held output changes. This changes output under
+  `DEVELOP_VERSION` `"9"`, which is not bumped again: SPEC-115's `"9"` is
+  unreleased.
+- **A pre-1.1 DNG's lossless-JPEG category-16 code is read with its 16 extra bits**
+  (SPEC-117, STAGE-042, PROJ-006, DEC-098). T.81 H.1.2.2 appends no bits to a
+  difference of category 16, but Adobe's encoder before DNG 1.1 appended 16, and
+  Adobe's DNG SDK reads them for a file whose `DNGVersion` is below 1.1.0.0. The
+  SOF-3 decoder read every stream by T.81, so such a plane lost sync after its first
+  category-16 code: silently wrong pixels, or a typed error, depending on its Huffman
+  table. **Decoded pixels change** for a `Compression 7` plane, strip or tile, in a
+  DNG before 1.1 whose table codes category 16: it now reads `RECEIVE(16)` then
+  `EXTEND`, as the SDK does. A T.81 stream labelled DNG 1.0 is now read the same way,
+  as the SDK reads it, which usually ends in `LjpegUnexpectedMarker`. A DNG 1.1 or
+  later, a file with no or a malformed `DNGVersion`, and a bare stream follow T.81 as
+  before. No public item or `Error` variant is added. No held corpus file is one (the
+  one pre-1.1 file is uncompressed, and no held table codes category 16), so no held
+  output changes. This changes output under `DEVELOP_VERSION` `"9"`, which is not
+  bumped again.
+- **The DNG writer's version tags now cover every mandatory opcode it writes**
+  (SPEC-118, STAGE-042, PROJ-006, DEC-099, amending DEC-075 §3). DNG 1.7.1.0
+  Appendix A issue 7 says a writer should not set `DNGBackwardVersion` below the
+  version of any opcode not marked optional; `irradiance::dng::write` wrote 1.3.0.0
+  with any opcode list, whatever the opcodes declared. It now walks the headers of
+  all three opcode lists at every framing and writes `DNGBackwardVersion` as the
+  highest of 1.1.0.0, 1.3.0.0 with any list, and every mandatory opcode's version,
+  and `DNGVersion` as the higher of 1.4.0.0 and that. Optional opcodes (flags bit 0)
+  raise neither. **Written tags change, never pixels**: a held Q2 Monochrom re-write
+  now says `DNGBackwardVersion` 1.4.0.0 (its mandatory `WarpRectilinear` declares
+  1.4.0.0; the camera wrote 1.3.0.0), one byte, and a mandatory `WarpRectilinear2`
+  gives 1.6.0.0 for both tags. Two inputs that were written are now refused, at
+  every framing: a malformed `OpcodeList2` or `OpcodeList3` (or `OpcodeList1` at
+  full sensor) as `InvalidWriteInput(MalformedOpcodeList { list })`, and a
+  mandatory opcode declaring a version newer than 1.7.1.0 as the existing
+  `Error::UnsupportedOpcodeVersion { id, version }` (`ErrorKind::Unsupported`), whose
+  message now says "irradiance" rather than "this reader". No public item or `Error`
+  variant is added, and `DEVELOP_VERSION` is unaffected. **Note for downstream
+  consumers (onyx):** DEC-075 promised that full sensor is always available; it is
+  now refused for those two inputs, both of which irradiance's own develop also
+  refuses.
+- **The package check inspects the archive it built** (PATCH-005, STAGE-042
+  finding 5, PROJ-006). `scripts/package-targets-check.sh` (`just
+  package-targets-check`, DEC-048) read the `cargo package` archive from a
+  hard-coded `target/package/`, but cargo writes it under whatever target dir it
+  was given. With `CARGO_TARGET_DIR`, `CARGO_BUILD_TARGET_DIR` or a cargo
+  config's `build.target-dir` pointed elsewhere, the check reported a missing
+  archive on a clean tree, or judged a stale archive of the same version left in
+  `target/package/`: a false red, or a false green over a package that cannot
+  build. It now packages into a temp dir of its own with `--target-dir` and
+  inspects that archive, and a failed build names the step that failed. A
+  five-scenario red-proof (`just package-targets-check-red-proof`, CI job
+  `package-surface-red-proof`) covers all three target-dir sources. Tooling only:
+  no library or pixel change.
+- **A lossless-JPEG strip coded in another shape now decodes** (SPEC-119, STAGE-042
+  finding 6, PROJ-006, DEC-100, amending DEC-047). DNG 1.7.1 says a lossless-JPEG
+  strip's frame need not match the strip's width, length or component count, only
+  its total sample count, as Adobe's reader also does. A `Compression 7` strip whose
+  frame had the strip's sample count but a different width, line count or component
+  count was refused with `LjpegPlaneShapeMismatch`; it now decodes, its samples in
+  TIFF raster order. A frame whose sample count differs is still refused with
+  `LjpegPlaneShapeMismatch`, whose message now says "strip or tile" and "a different
+  number of samples". Only inputs that were refused now decode: no input that
+  decoded before decodes differently, and no held corpus file has such a frame, so
+  `DEVELOP_VERSION` stays `"9"`.
+- **Pre-release hygiene before 0.3.0** (PATCH-006, PROJ-006, DEC-091 item 7
+  amended). Tooling, tests, CI and one doc sentence; no library behaviour or pixel
+  output changes, and `DEVELOP_VERSION` stays `"9"` and `MONO_MIX_VERSION` `"1"`.
+  - `just handback-sync` now takes a patch id as well as a spec id, and finds a
+    spec or patch that has already been archived under `done/`. Before, a patch id
+    was refused and an archived spec was "not found", so a verify's cost had to be
+    copied by hand.
+  - `just cost-audit` now reaches every project's patches. A project with no
+    `patches/` folder ended its patch loop early, so no PROJ-006 patch had been
+    audited. It also checks that each shipped spec's and patch's `cost.totals`
+    equal the sum of its sessions, tokens exactly and USD to the cent.
+  - `perf-bench --rounds … --against` starts each round's two binaries from a
+    link folder padded to a different length (DEC-091 item 7), so one unlucky
+    start-path length can no longer bias a whole cross-binary timing.
+  - The `develop` and `demosaic` fuzz targets now each have a 60-second CI smoke
+    job, and `demosaic` a `just fuzz-demosaic` recipe; every fuzz target has both.
+    The `develop` target also checks that a refused scratch-threaded develop leaves
+    its destination untouched.
+  - The rustdoc of `develop_with_into_threaded` no longer says the developed mix
+    spawns one thread per band: it spawns one for every band but one, and the
+    calling thread runs a band too.
+- **Private doc links and hygiene residuals before 0.3.0** (PATCH-007, PROJ-006).
+  Doc comments, tooling, a doc gate and fuzz seeds; no library behaviour or pixel
+  output changes, and `DEVELOP_VERSION` stays `"9"` and `MONO_MIX_VERSION` `"1"`.
+  - 26 broken intra-doc links on private items are fixed, so the crate's docs now
+    build with private items included and warnings denied. 14 came from one outer
+    doc comment on the private `ljpeg` module that made rustdoc resolve the module's
+    own links from the crate root; the other 12 named test-only items and now name
+    the production items that replaced them. `just doc-check` (and the `docs` CI
+    job) now also builds both feature surfaces with private items, so a broken
+    private link fails the gate.
+  - `just handback-sync` refuses an id that is not `SPEC-` or `PATCH-` followed by
+    digits, such as a glob or an id with a newline in it, before it looks anything
+    up. Before, a glob such as `PATCH-00*` exited 0 with "no handoffs found".
+  - `just cost-audit` also checks that each shipped spec's and patch's
+    `cost.totals.session_count` equals its number of cost sessions.
+  - New synthetic, colour-calibrated fuzz seeds for the `develop` and `demosaic`
+    targets reach the developed mono mix. Before, no seed carried a colour matrix,
+    so neither 60-second CI fuzz smoke reached it.
+- **Values from unlicensed sample files leave the repository** (PATCH-008, PROJ-006).
+  Tests, test helpers and tooling; no library behaviour or pixel output changes,
+  and `DEVELOP_VERSION` stays `"9"` and `MONO_MIX_VERSION` `"1"`.
+  - Every value derived from the Photography Blog Leica sample files (the `-PB`
+    corpus paths, which carry no licence) is gone from `src/` and `tests/`: the
+    manifest's checksums and digests, the test warp geometries, and the tier-B pins,
+    scratch lengths and benchmark figures. Tier-B tests read them from a local pin
+    file outside the repository, rebuilt by `just local-pins`, and skip without it.
+    The in-tree test geometries are now the CC0 Q2's and synthetic ones.
+  - `just pb-guard` fails on a `-PB` name beside a pin-shaped literal (the
+    `cost-data` CI job runs this check) and, where the local pin file is present,
+    on any literal equal to one of its values, including comma-grouped and exponent
+    spellings; `just pb-guard-red-proof` proves both.
+  - `just semver-check-offline` runs the semver check against the published
+    baseline already in the local cargo registry cache, with no download, and
+    refuses if it is missing.
+  - New synthetic fuzz seeds for the `develop` and `demosaic` targets reach the
+    developed mix's chromatic-aberration correction.
+  - `just cost-audit` names a quoted `session_count` as written instead of
+    reporting it as 0 sessions.
 
 ## [0.2.7] - 2026-11-25
 

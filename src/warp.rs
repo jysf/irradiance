@@ -237,8 +237,9 @@ fn bilinear_sample(src: &[u16], width: u32, height: u32, x: f64, y: f64) -> u16 
     })
 }
 
-/// [`bilinear_sample`]'s kernel (`DEC-024`) over a `width x height` plane whose
-/// sample at `(xi, yi)` (both already clamped into the plane) is `at(xi, yi)`:
+/// The bilinear kernel (`DEC-024`; the tests' `bilinear_sample` is this over a
+/// slice) over a `width x height` plane whose sample at `(xi, yi)` (both
+/// already clamped into the plane) is `at(xi, yi)`:
 /// the one arithmetic both the warp and the sensor-geometry CA step
 /// (`SPEC-099`, `DEC-087` item 3) use, so neither can drift from the other.
 ///
@@ -517,7 +518,9 @@ pub(crate) struct RadialMap {
     kr: [f64; 4],
     width: u32,
     height: u32,
-    /// `width` as a row stride.
+    /// The source's row stride: `width` from [`RadialMap::new`], or a wider
+    /// plane's width from [`RadialMap::with_stride`] (`SPEC-120`, `DEC-101`
+    /// item 2).
     stride: usize,
 }
 
@@ -553,6 +556,16 @@ impl RadialMap {
         }
     }
 
+    /// The same map reading its source at row stride `stride` (`SPEC-120`,
+    /// `DEC-101` item 2): row `y` of the `width × height` plane starts at
+    /// `src[y·stride ..]`, so [`RadialMap::sample`] can read a window of a
+    /// wider plane in place. The taps are still clamped into
+    /// `width × height`, so no sample outside the window is read. The
+    /// geometry, and so every value, is unchanged.
+    pub(crate) fn with_stride(self, stride: usize) -> RadialMap {
+        RadialMap { stride, ..self }
+    }
+
     /// Row `y`'s geometry: `fy − cy` and `dy·dy` with `dy = (fy − cy)/m`.
     /// With `m = 0` the row is never read but `fy`.
     #[inline(always)]
@@ -585,10 +598,11 @@ impl RadialMap {
         (self.cx + f * fxc, self.cy + f * row.fyc)
     }
 
-    /// [`bilinear_sample`] of `src` (the `width × height` plane, row-major) at
-    /// [`RadialMap::source`]: [`bilinear_taps`], the four reads by row offset
-    /// (each tap is clamped into the plane, so with `src` of `width·height`
-    /// samples the `0` fallback never fires), then [`bilinear_blend`].
+    /// [`bilinear_sample_with`]'s kernel over `src` (the `width × height` plane, row-major at
+    /// the map's stride) at [`RadialMap::source`]: [`bilinear_taps`], the
+    /// four reads by row offset (each tap is clamped into the plane, so with
+    /// `src` of at least `(height − 1)·stride + width` samples the `0`
+    /// fallback never fires), then [`bilinear_blend`].
     #[inline(always)]
     pub(crate) fn sample(&self, src: &[u16], row: RadialRow, x: u32) -> u16 {
         let (sx, sy) = self.source(row, x);
@@ -604,9 +618,29 @@ impl RadialMap {
         let v11 = at(r1, x1);
         bilinear_blend(v00, v10, v01, v11, taps.tx, taps.ty)
     }
+
+    /// The warped colour develop's three-plane sample (`SPEC-114`, `DEC-095`
+    /// item 1 as amended; `DEC-088` item 2's arithmetic): for
+    /// `row = self.row(y)`, [`RadialMap::source`] once, then
+    /// [`bilinear_sample_with`] per plane `c = 0, 1, 2` with
+    /// `at(xi, yi, c)` reading plane `c`, the order `warp_sample3` (its test
+    /// oracle) evaluates, so each value equals [`apply_warp_into`] on that
+    /// plane bit for bit. The caller handles the identity (which
+    /// [`apply_warp_into`] copies).
+    #[inline(always)]
+    pub(crate) fn sample3(
+        &self,
+        row: RadialRow,
+        x: u32,
+        at: impl Fn(u32, u32, usize) -> u16,
+    ) -> [u16; 3] {
+        let (sx, sy) = self.source(row, x);
+        [0usize, 1, 2]
+            .map(|c| bilinear_sample_with(self.width, self.height, sx, sy, |xi, yi| at(xi, yi, c)))
+    }
 }
 
-/// The rows of a `width × height` plane that [`warp_sample3`] can read for
+/// The rows of a `width × height` plane that [`RadialMap::sample3`] can read for
 /// destination row `y` over the columns `cols.0..=cols.1` (`SPEC-109`,
 /// `DEC-093` item 1): the lowest and highest of `floor(sy)` and
 /// `min(floor(sy) + 1, height − 1)` over those columns, widened by one row
@@ -755,17 +789,18 @@ pub(crate) fn read_row_bounds(
     )
 }
 
-/// The value [`apply_warp_into`]`(warp, width, height, plane_c, ..)` writes at
-/// `(x, y)`, for each of three planes at once (`SPEC-100`, `DEC-088` item 2):
-/// `at(xi, yi, c)` reads plane `c` at `(xi, yi)`. The same two functions
-/// [`apply_warp_into`] calls, in the same order: [`source_coord`] once, then
-/// [`bilinear_sample`]'s kernel per plane, so each value equals the per-plane
-/// warp bit for bit. The caller handles the identity (which
-/// [`apply_warp_into`] copies) and has checked `warp` is finite.
+/// The value `apply_warp_into(warp, width, height, plane_c, ..)` wrote at
+/// `(x, y)` before `SPEC-112`, for each of three planes at once (`SPEC-100`,
+/// `DEC-088` item 2): `at(xi, yi, c)` reads plane `c` at `(xi, yi)`;
+/// [`source_coord`] once, then [`bilinear_sample`]'s kernel per plane. The
+/// warped colour develop sampled through it at every output pixel until
+/// `SPEC-114` hoisted its geometry into [`RadialMap::sample3`]; it stays as
+/// that sample's per-pixel oracle.
 ///
 /// # Errors
 ///
 /// [`Error::UnsupportedWarpTangentialTerms`] if `warp.kt != [0.0, 0.0]`.
+#[cfg(test)]
 pub(crate) fn warp_sample3(
     warp: &WarpRect,
     width: u32,
@@ -878,7 +913,7 @@ pub(crate) struct CaColumn {
     pub(crate) dxx: f64,
 }
 
-/// Where [`ChromaticShift::resample`] reads camera samples (`SPEC-110`): the
+/// Where [`ChromaticShift::resample_column`] reads camera samples (`SPEC-110`): the
 /// delay ring (`color::CaDelay`), or a test's plane. A trait, not a closure,
 /// so the per-pixel path inlines whole.
 pub(crate) trait CaSamples {
@@ -1014,7 +1049,8 @@ impl ChromaticShift {
 
     /// The per-row geometry of plane row `y` (`SPEC-110`): whether the row is
     /// in the `ActiveArea`, `fy − cy` and `dy·dy` with `dy = (fy − cy)/m`,
-    /// `fy = y − top`: the operations [`ChromaticShift::value`] does per pixel.
+    /// `fy = y − top`: the operations the tests' per-pixel reference
+    /// `ChromaticShift::value` does per pixel.
     pub(crate) fn row(&self, y: u32) -> CaRow {
         let inside = y.checked_sub(self.top).is_some_and(|ay| ay < self.height);
         let fy = f64::from(y.wrapping_sub(self.top));
@@ -1036,7 +1072,8 @@ impl ChromaticShift {
 
     /// The per-column geometry of `ActiveArea` column `ax` (`SPEC-110`):
     /// `fx − cx` and `dx·dx` with `dx = (fx − cx)/m`, `fx = ax`: the
-    /// operations [`ChromaticShift::value`] does per pixel.
+    /// operations the tests' per-pixel reference `ChromaticShift::value`
+    /// does per pixel.
     #[inline(always)]
     pub(crate) fn column(&self, ax: u32) -> CaColumn {
         let fx = f64::from(ax);
@@ -1136,8 +1173,8 @@ impl ChromaticShift {
     }
 
     /// [`bilinear_taps`] over the `ActiveArea` at source `(sx, sy)`, the taps
-    /// moved to plane coordinates (saturating, as [`ChromaticShift::value`]'s
-    /// reads are).
+    /// moved to plane coordinates (saturating, as the reads of the tests'
+    /// per-pixel reference `ChromaticShift::value` are).
     #[inline(always)]
     fn taps(&self, sx: f64, sy: f64) -> BilinearTaps {
         let taps = bilinear_taps(self.width, self.height, sx, sy);
@@ -1180,7 +1217,7 @@ impl ChromaticShift {
         self.resample_column(samples, column, row, rgb)
     }
 
-    /// [`ChromaticShift::resample`] with the column's geometry in hand
+    /// The tests' `ChromaticShift::resample` with the column's geometry in hand
     /// (`SPEC-112`: the developed mix reads it from its scratch,
     /// [`ChromaticShift::column_from_words`]).
     #[inline(always)]
@@ -1204,7 +1241,7 @@ impl ChromaticShift {
         [r, g, b]
     }
 
-    /// One plane's resampled value at a pixel: [`ChromaticShift::resample`]'s
+    /// One plane's resampled value at a pixel: [`ChromaticShift::resample_column`]'s
     /// per-plane half.
     #[inline(always)]
     fn resample_plane<S: CaSamples>(
@@ -1711,6 +1748,104 @@ mod tests {
         assert!(nan > 0, "no fixture reached a NaN source");
     }
 
+    // ── SPEC-114 / DEC-095 item 1 amendment: the colour warp's sample ──────
+
+    /// Three distinct seeded planes of `width × height`, plane `c` at
+    /// `planes[c]`.
+    fn radial_planes3(width: u32, height: u32) -> [Vec<u16>; 3] {
+        let n = u64::from(width * height);
+        [(7919u64, 1234u64), (104_729, 77), (15_485_863, 40_000)].map(|(k, b)| {
+            (0..n)
+                .map(|i| u16::try_from((i * k + b) % 60_000 + 17).unwrap())
+                .collect()
+        })
+    }
+
+    /// `warp` over every `RADIAL_PLANES` plane: at every pixel the source of
+    /// [`RadialMap::sample3`] is `source_coord`'s (NaN where it is NaN, the
+    /// same bits otherwise) and its three values are `warp_sample3`'s on
+    /// three distinct planes. Returns the pixels whose source was NaN.
+    fn check_sample3_against_warp_sample3(warp: &WarpRect) -> usize {
+        let same = |a: f64, b: f64| (a.is_nan() && b.is_nan()) || a.to_bits() == b.to_bits();
+        let mut nan = 0usize;
+        for (w, h) in RADIAL_PLANES {
+            let planes = radial_planes3(w, h);
+            let at = |xi: u32, yi: u32, c: usize| {
+                let i = usize::try_from(yi * w + xi).unwrap();
+                planes[c][i]
+            };
+            let map = RadialMap::new(warp, w, h);
+            for y in 0..h {
+                let row = map.row(y);
+                for x in 0..w {
+                    let (sx, sy) = map.source(row, x);
+                    let (ox, oy) = source_coord(warp, w, h, x, y).unwrap();
+                    assert!(
+                        same(sx, ox) && same(sy, oy),
+                        "{warp:?} {w}x{h} ({x}, {y}): ({sx}, {sy}) vs ({ox}, {oy})"
+                    );
+                    nan += usize::from(ox.is_nan() || oy.is_nan());
+                    assert_eq!(
+                        map.sample3(row, x, at),
+                        warp_sample3(warp, w, h, x, y, at).unwrap(),
+                        "{warp:?} {w}x{h} ({x}, {y})"
+                    );
+                }
+            }
+        }
+        nan
+    }
+
+    /// SPEC-114 AC1: the three-plane sample on the hoisted map is
+    /// `warp_sample3`, bit for bit, at every pixel of AC1's planes for every
+    /// warp of `radial_warps`.
+    #[test]
+    fn radial_sample3_is_warp_sample3_bit_for_bit() {
+        let warps = radial_warps();
+        for warp in &warps {
+            check_sample3_against_warp_sample3(warp);
+        }
+        assert_eq!(warps.len(), 7 * 6 * 3);
+    }
+
+    /// SPEC-114 AC2 (`closed-form-numeric-needs-extreme-magnitude-fixtures`):
+    /// AC1 over the extreme-magnitude sets and centres of
+    /// `verify_extreme_magnitude_warps_match_the_per_pixel_oracle`, where
+    /// sources are infinite or NaN, plus the ring fixtures' ill-conditioned
+    /// `W`s: `vanishing-cubic` (`kr3 = 1e-16` beside `kr2`) and
+    /// `hostile-huge` (`kr1 = 1e308`).
+    #[test]
+    fn radial_sample3_matches_at_extreme_magnitudes() {
+        let sets = [
+            [1e300, 1e300, -1e300, 1e300],
+            [f64::MAX, f64::MIN, 0.0, f64::MAX],
+            [f64::MAX, f64::MAX, 0.0, 0.0],
+            [1e6, -1e8, 1e10, -1e12],
+            [1e-300, 0.0, 0.0, 0.0],
+            [f64::MIN_POSITIVE, f64::MIN_POSITIVE, 0.0, 0.0],
+            [-3.0, 0.0, 0.0, 0.0],
+            [0.0, 0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0, 1e-320],
+            [1.0, -2.0, 2.0, 1e-16],
+            [1.0, 1e308, 0.0, 0.0],
+        ];
+        let centres = [(0.5, 0.5), (0.37, 0.61), (2.5, -1.0), (1e300, -1e300)];
+        let mut nan = 0usize;
+        for kr in sets {
+            for (cx, cy) in centres {
+                let warp = WarpRect {
+                    kr,
+                    kt: [0.0, 0.0],
+                    cx,
+                    cy,
+                    planes: 1,
+                };
+                nan += check_sample3_against_warp_sample3(&warp);
+            }
+        }
+        assert!(nan > 0, "no fixture reached a NaN source");
+    }
+
     #[test]
     fn warp_output_is_bit_identical_across_two_runs() {
         let warp = WarpRect {
@@ -2052,12 +2187,12 @@ mod tests {
         }
         assert_eq!(table_node(&g, 0.25), 1.0, "at the rim");
         assert_eq!(table_node(&g, 0.3), 1.0, "beyond the rim, held");
-        // A real green (Q3's): h(s_j) reproduces σ_j to the last bits.
+        // A real green (the CC0 Q2's): h(s_j) reproduces σ_j to the last bits.
         let g = [
-            0.999_265_877_659_388,
-            -0.054_056_477_178_819_784,
-            -0.081_045_705_643_041_78,
-            0.044_197_416_001_376_6,
+            0.999_251_106,
+            -0.047_206_985_980_232_964,
+            -0.098_559_910_071_302_5,
+            0.055_324_309_073_773_385,
         ];
         let rim = radial_scale(&g, 1.0);
         for j in [1usize, 100, 2048, 3000] {
@@ -2800,8 +2935,10 @@ mod tests {
     const AC1_RED: [f64; 4] = [1.08, -0.04, -0.05, 0.01];
     const AC1_BLUE: [f64; 4] = [0.94, -0.06, -0.04, 0.0];
 
-    /// The Leica Q2's, Q3's and SL3's sets (red, green, blue;
-    /// `tests/leica_colour.rs` `OPCODE_PINS`) and `ActiveArea`s.
+    /// The Leica Q2's sets (red, green, blue; `tests/leica_colour.rs`'s Q2
+    /// row; the Q2 is CC0) and `ActiveArea`, and a synthetic 60 MP geometry
+    /// whose sets bend the other way (`kr1 > 0`, `kr2 < 0`), chosen by hand
+    /// (`PATCH-008`: no set or size read from a file without a licence).
     fn leica_geometries() -> Vec<Geometry> {
         let q2 = [
             [
@@ -2823,50 +2960,29 @@ mod tests {
                 0.055257758618096245,
             ],
         ];
-        let q3 = [
+        let synthetic = [
             [
-                0.9996347155524453,
-                -0.05455320828191769,
-                -0.08112921079548925,
-                0.04461464522856981,
+                0.996173208455913,
+                0.0194126638702155,
+                -0.0231189045623779,
+                0.00160347221886541,
             ],
             [
-                0.999265877659388,
-                -0.054056477178819784,
-                -0.08104570564304178,
-                0.0441974160013766,
+                0.995528061734119,
+                0.0198473021165582,
+                -0.0235068719204331,
+                0.00147719538094263,
             ],
             [
-                0.999240053568403,
-                -0.05345818671371268,
-                -0.08040421688304702,
-                0.04313300087098262,
-            ],
-        ];
-        let sl3 = [
-            [
-                0.9947909946452878,
-                0.02081664155561191,
-                -0.024833699323286502,
-                0.001712725185655068,
-            ],
-            [
-                0.9944783937976746,
-                0.021191865020737728,
-                -0.024949742830202244,
-                0.0016391091050309678,
-            ],
-            [
-                0.9945095289729575,
-                0.021647657199074587,
-                -0.02497465736219387,
-                0.0014086172248721613,
+                0.995702446918331,
+                0.0203119856047728,
+                -0.0236894205172046,
+                0.00128466790311812,
             ],
         ];
         [
             ("Q2", q2, 8392, 5632),
-            ("Q3", q3, 9536, 6344),
-            ("SL3", sl3, 9536, 6344),
+            ("synthetic 60 MP", synthetic, 9600, 6400),
         ]
         .into_iter()
         .map(|(name, [r, g, b], w, h)| {
@@ -3129,10 +3245,10 @@ mod tests {
     fn verify_ca_fast_path_hostile_magnitudes() {
         let sets = |red: [f64; 4]| [Some(AC1_GREEN), Some(red), Some(AC1_BLUE)];
         let near_max = u32::MAX - 8;
-        let q3 = leica_geometries()
+        let q2 = leica_geometries()
             .into_iter()
-            .find(|g| g.name == "Q3")
-            .expect("Q3");
+            .find(|g| g.name == "Q2")
+            .expect("Q2");
         let mut geometries = vec![
             Geometry::new(
                 "overflowing ratio",
@@ -3178,17 +3294,17 @@ mod tests {
                 sets(AC1_RED),
             ),
             Geometry::new(
-                "Q3 off-centre",
-                q3.area,
+                "Q2 off-centre",
+                q2.area,
                 (0.13, 0.87),
-                [q3.green.into(), q3.red, q3.blue],
+                [q2.green.into(), q2.red, q2.blue],
             ),
         ];
         geometries.push(Geometry::new(
-            "Q3 corner centre",
-            q3.area,
+            "Q2 corner centre",
+            q2.area,
             (1.0, 0.0),
-            [q3.green.into(), q3.red, q3.blue],
+            [q2.green.into(), q2.red, q2.blue],
         ));
         let mut nan_k = 0usize;
         let s = geometries[0].shift();

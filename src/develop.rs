@@ -66,19 +66,22 @@
 //! `src` is a shared `&[u16]`, so the develop fixes a full-plane copy (P =
 //! `width * height` samples: a bad pixel's 3x3 neighbourhood may reach the
 //! padding outside `ActiveArea`). `OpcodeList3`'s non-identity
-//! `WarpRectilinear` resamples the whole normalized `ActiveArea` (A samples)
-//! into a second buffer of the same size. Once normalize has read the fixed
-//! plane, the copy is dead and the warp output reuses it, so the peak is
-//! **P + A** samples, not P + 2A.
+//! `WarpRectilinear` reads the normalized `ActiveArea` and is evaluated at
+//! each framed pixel straight into `dst`, with no second `ActiveArea` buffer
+//! and no separate framing pass (`SPEC-120`, `DEC-101`). With the fix, the
+//! `ActiveArea` is normalized in place in the fixed plane copy and the warp
+//! reads it there, so the scratch is **P**; with a warp alone it is the
+//! normalized `ActiveArea`, **A** samples (it was P + A and 2A before
+//! `SPEC-120`).
 //!
 //! [`scratch_len`] reports that need for a sensor and options (0 when neither
 //! opcode applies). [`develop_with_scratch_into`] takes it as one caller-owned
 //! slice and **performs no heap allocation at all**, error paths included.
 //! [`develop_into`] and [`develop_with_into`] run the same code with **one**
 //! internal allocation of exactly that length, and none when it is 0. On a
-//! Q2M frame that is one allocation of 189,415,424 bytes, where it was six
-//! allocations totalling 283,943,504 bytes before `SPEC-065`; output is
-//! unchanged.
+//! Q2M frame that is one allocation of 94,887,936 bytes, where it was
+//! 189,415,424 before `SPEC-120` and six allocations totalling 283,943,504
+//! bytes before `SPEC-065`; output is unchanged.
 //!
 //! **The developed mix's scratch — `SPEC-093`, `DEC-084` item 6, `SPEC-112`,
 //! `DEC-095`.** The mixer runs its rows through the banded demosaic traversal
@@ -91,10 +94,22 @@
 //! is `T + R + C`, with no full-frame intermediate. With one, the band mixes
 //! the `ActiveArea` into an `A`-sample buffer and the warp is evaluated at each
 //! framed pixel from it, straight into its oriented slot of `dst`, so the
-//! scratch is `A + T + R + C`, about half the mono develop's own `2A`.
+//! scratch is `A + T + R + C`, about the mono develop's own `A`.
 //! [`develop_with_scratch_into`] allocates nothing under the mix either;
 //! [`develop_with_into`] makes its one allocation of exactly [`scratch_len`]
 //! samples, never 0 under the mix.
+//!
+//! **Threads — `SPEC-121`, `DEC-102`.** [`develop_with_into_threaded`] and
+//! [`develop_with_scratch_into_threaded`] run the same develop over the
+//! caller's thread count on scoped threads (no pool), by bands of rows, with
+//! output bit-identical to [`develop_with_into`]'s for every count. The
+//! bad-pixel fix stays one pass on the calling thread; the normalise, the
+//! unwarped gather, the framed warp and the mix's strip pass are banded, the
+//! normalise (or the mix's strips) finished before the warp's bands start.
+//! The mono develop's scratch is [`scratch_len`]'s at every count; the mix's
+//! grows by one `T + R + C` band region per band, `A1 + B·(T + R + C)`, which
+//! [`scratch_len_threaded`] reports. From two threads both forms allocate
+//! band bookkeeping, never a buffer of samples.
 //!
 //! # Options — `SPEC-063`, `DEC-058`
 //!
@@ -1190,22 +1205,12 @@ const ORIENT_TILE: u32 = 64;
 /// already read along a source row; for them the tile is the whole output,
 /// which is exactly the plain row-major walk. Only the order changes, never a
 /// pixel's value, so the output is byte-identical either way.
+/// It walks output rows `rows` only (`SPEC-108`, `DEC-092`, `DEC-102` rule
+/// 3.4): the same tiles, starting at `rows.start` and clipped to `rows.end`,
+/// so one band of a threaded gather keeps the transposed walk's cache
+/// behaviour. Over `0..out_height` it is the whole output.
 #[inline]
 fn for_each_out_pixel(
-    orientation: u32,
-    out_width: u32,
-    out_height: u32,
-    visit: impl FnMut(u32, u32),
-) {
-    for_each_out_pixel_in_rows(orientation, out_width, 0..out_height, visit);
-}
-
-/// [`for_each_out_pixel`] over output rows `rows` only (`SPEC-108`,
-/// `DEC-092`): the same tiles, starting at `rows.start` and clipped to
-/// `rows.end`, so one band of a threaded gather keeps the transposed walk's
-/// cache behaviour. Over `0..out_height` it is [`for_each_out_pixel`].
-#[inline]
-fn for_each_out_pixel_in_rows(
     orientation: u32,
     out_width: u32,
     rows: core::ops::Range<u32>,
@@ -1234,6 +1239,17 @@ fn for_each_out_pixel_in_rows(
     }
 }
 
+/// A `u32` dimension as a `usize` (saturating on a 16-bit target).
+fn to_usize(v: u32) -> usize {
+    usize::try_from(v).unwrap_or(usize::MAX)
+}
+
+/// A band edge as a `u32` row: band edges never exceed the `u32` dimension
+/// they split, so the saturation is never reached.
+fn to_u32(v: usize) -> u32 {
+    u32::try_from(v).unwrap_or(u32::MAX)
+}
+
 /// The crop+orient+normalize pass — the fast, no-warp path: reads directly
 /// from the raw plane and writes the final oriented+cropped+normalized
 /// image straight into `dst` in one pass. Used when `OpcodeList3` is absent
@@ -1246,7 +1262,8 @@ fn crop_orient_normalize_for(
     levels: &StageTwo<'_>,
     src: &[u16],
     dst: &mut [u16],
-) {
+    threads: usize,
+) -> Result<(), Error> {
     // Branch once, outside the loops: `Uniform` with no `GainMap`
     // monomorphises to today's loop with a constant black (`SPEC-066` §4,
     // `SPEC-059`).
@@ -1256,22 +1273,22 @@ fn crop_orient_normalize_for(
     match (levels.blacks, gains.is_empty()) {
         (Blacks::Uniform(black), true) => {
             let level = |s, _, _| normalize(s, black, white);
-            crop_orient_normalize_into(sensor, geometry, level, src, dst);
+            crop_orient_normalize_bands(sensor, geometry, level, src, dst, threads)
         }
         (pattern @ Blacks::Pattern { range, .. }, true) => {
             let level = |s, x, y| normalize_range(s, pattern.at(x, y), range);
-            crop_orient_normalize_into(sensor, geometry, level, src, dst);
+            crop_orient_normalize_bands(sensor, geometry, level, src, dst, threads)
         }
         (Blacks::Uniform(black), false) => {
             let level = |s, x, y| gained(gains, (left, top), x, y, normalize(s, black, white));
-            crop_orient_normalize_into(sensor, geometry, level, src, dst);
+            crop_orient_normalize_bands(sensor, geometry, level, src, dst, threads)
         }
         (pattern @ Blacks::Pattern { range, .. }, false) => {
             let level = |s, x, y| {
                 let v = normalize_range(s, pattern.at(x, y), range);
                 gained(gains, (left, top), x, y, v)
             };
-            crop_orient_normalize_into(sensor, geometry, level, src, dst);
+            crop_orient_normalize_bands(sensor, geometry, level, src, dst, threads)
         }
     }
 }
@@ -1303,9 +1320,50 @@ fn gained(
     }
 }
 
+/// [`crop_orient_normalize_into`] over the whole output: on the calling
+/// thread at `threads <= 1`, else over `threads` bands of output rows, each a
+/// contiguous slice of `dst` (`DEC-102` rule 3.4). Every pixel is the same
+/// operations on the same operands in either form, so the bytes do not
+/// depend on `threads`.
+fn crop_orient_normalize_bands<L>(
+    sensor: &Sensor,
+    geometry: &Geometry,
+    level: L,
+    src: &[u16],
+    dst: &mut [u16],
+    threads: usize,
+) -> Result<(), Error>
+where
+    L: Fn(u16, u32, u32) -> u16 + Sync,
+{
+    let (out_width, out_height) = oriented_dimensions(
+        geometry.orientation,
+        geometry.crop_width,
+        geometry.crop_height,
+    );
+    if threads <= 1 {
+        crop_orient_normalize_into(sensor, geometry, level, src, dst, 0..out_height);
+        return Ok(());
+    }
+    crate::demosaic::run_row_bands(
+        dst,
+        to_usize(out_width),
+        to_usize(out_height),
+        threads,
+        |oy0, oy1, band| {
+            let rows = to_u32(oy0)..to_u32(oy1);
+            crop_orient_normalize_into(sensor, geometry, &level, src, band, rows);
+            Ok(())
+        },
+    )
+}
+
 /// The loop [`crop_orient_normalize_for`] runs; `level(sample, raw_x, raw_y)`
 /// is the photosite's stage-2 value (levels, then any `GainMap`), read on the
-/// raw plane's own coordinates.
+/// raw plane's own coordinates. It writes output rows `rows` into `dst`,
+/// whose first sample is row `rows.start`'s first: the band's offset is taken
+/// off the output row, once per row, so the one-band walk is the
+/// single-thread loop (`DEC-102` rule 3.4).
 ///
 /// It visits the output through [`for_each_out_pixel`]: in 64×64 tiles for
 /// Orientations 5–8, whose source reads run down a column, so each tile's 64
@@ -1317,58 +1375,55 @@ fn crop_orient_normalize_into(
     level: impl Fn(u16, u32, u32) -> u16,
     src: &[u16],
     dst: &mut [u16],
+    rows: core::ops::Range<u32>,
 ) {
-    let (out_width, out_height) = oriented_dimensions(
+    let (out_width, _) = oriented_dimensions(
         geometry.orientation,
         geometry.crop_width,
         geometry.crop_height,
     );
-    for_each_out_pixel(
-        geometry.orientation,
-        out_width,
-        out_height,
-        |out_x, out_y| {
-            let (crop_x, crop_y) = crop_source_coords(
-                geometry.orientation,
-                out_x,
-                out_y,
-                geometry.crop_width,
-                geometry.crop_height,
-            );
-            // Structurally in-bounds: `resolve_geometry` already proved
-            // `active_left + crop_origin_x + crop_width <= sensor.width`
-            // (and the `y` equivalent), and `crop_x < crop_width`,
-            // `crop_y < crop_height` by this loop's own ranges. The
-            // `unwrap_or`/`get().copied().unwrap_or(0)` fallbacks below are
-            // never actually reached — kept so this function has no
-            // panicking path at all, the same shape as `plane::pow2`.
-            let raw_x = geometry
-                .active_left
-                .checked_add(geometry.crop_origin_x)
-                .and_then(|v| v.checked_add(crop_x))
-                .unwrap_or(u32::MAX);
-            let raw_y = geometry
-                .active_top
-                .checked_add(geometry.crop_origin_y)
-                .and_then(|v| v.checked_add(crop_y))
-                .unwrap_or(u32::MAX);
-            let src_index = u64::from(raw_y)
-                .checked_mul(u64::from(sensor.width))
-                .and_then(|v| v.checked_add(u64::from(raw_x)))
-                .and_then(|v| usize::try_from(v).ok())
-                .unwrap_or(usize::MAX);
-            let sample = src.get(src_index).copied().unwrap_or(0);
+    let first_row = rows.start;
+    for_each_out_pixel(geometry.orientation, out_width, rows, |out_x, out_y| {
+        let (crop_x, crop_y) = crop_source_coords(
+            geometry.orientation,
+            out_x,
+            out_y,
+            geometry.crop_width,
+            geometry.crop_height,
+        );
+        // Structurally in-bounds: `resolve_geometry` already proved
+        // `active_left + crop_origin_x + crop_width <= sensor.width`
+        // (and the `y` equivalent), and `crop_x < crop_width`,
+        // `crop_y < crop_height` by this loop's own ranges. The
+        // `unwrap_or`/`get().copied().unwrap_or(0)` fallbacks below are
+        // never actually reached — kept so this function has no
+        // panicking path at all, the same shape as `plane::pow2`.
+        let raw_x = geometry
+            .active_left
+            .checked_add(geometry.crop_origin_x)
+            .and_then(|v| v.checked_add(crop_x))
+            .unwrap_or(u32::MAX);
+        let raw_y = geometry
+            .active_top
+            .checked_add(geometry.crop_origin_y)
+            .and_then(|v| v.checked_add(crop_y))
+            .unwrap_or(u32::MAX);
+        let src_index = u64::from(raw_y)
+            .checked_mul(u64::from(sensor.width))
+            .and_then(|v| v.checked_add(u64::from(raw_x)))
+            .and_then(|v| usize::try_from(v).ok())
+            .unwrap_or(usize::MAX);
+        let sample = src.get(src_index).copied().unwrap_or(0);
 
-            let out_index = u64::from(out_y)
-                .checked_mul(u64::from(out_width))
-                .and_then(|v| v.checked_add(u64::from(out_x)))
-                .and_then(|v| usize::try_from(v).ok())
-                .unwrap_or(usize::MAX);
-            if let Some(slot) = dst.get_mut(out_index) {
-                *slot = level(sample, raw_x, raw_y);
-            }
-        },
-    );
+        let out_index = u64::from(out_y.wrapping_sub(first_row))
+            .checked_mul(u64::from(out_width))
+            .and_then(|v| v.checked_add(u64::from(out_x)))
+            .and_then(|v| usize::try_from(v).ok())
+            .unwrap_or(usize::MAX);
+        if let Some(slot) = dst.get_mut(out_index) {
+            *slot = level(sample, raw_x, raw_y);
+        }
+    });
 }
 
 /// The warp path's first stage: normalize the `ActiveArea` window (and ONLY
@@ -1386,37 +1441,75 @@ fn normalize_active_area_for(
     levels: &StageTwo<'_>,
     src: &[u16],
     dst_active: &mut [u16],
-) {
+    threads: usize,
+) -> Result<(), Error> {
     let white = levels.white;
     let gains = &levels.gains;
     let (left, top) = (geometry.active_left, geometry.active_top);
     match (levels.blacks, gains.is_empty()) {
         (Blacks::Uniform(black), true) => {
             let level = |s, _, _| normalize(s, black, white);
-            normalize_active_area_into(sensor, geometry, level, src, dst_active);
+            normalize_active_area_bands(sensor, geometry, level, src, dst_active, threads)
         }
         (pattern @ Blacks::Pattern { range, .. }, true) => {
             let level = |s, x, y| normalize_range(s, pattern.at(x, y), range);
-            normalize_active_area_into(sensor, geometry, level, src, dst_active);
+            normalize_active_area_bands(sensor, geometry, level, src, dst_active, threads)
         }
         (Blacks::Uniform(black), false) => {
             let level = |s, x, y| gained(gains, (left, top), x, y, normalize(s, black, white));
-            normalize_active_area_into(sensor, geometry, level, src, dst_active);
+            normalize_active_area_bands(sensor, geometry, level, src, dst_active, threads)
         }
         (pattern @ Blacks::Pattern { range, .. }, false) => {
             let level = |s, x, y| {
                 let v = normalize_range(s, pattern.at(x, y), range);
                 gained(gains, (left, top), x, y, v)
             };
-            normalize_active_area_into(sensor, geometry, level, src, dst_active);
+            normalize_active_area_bands(sensor, geometry, level, src, dst_active, threads)
         }
     }
 }
 
-/// The loop [`normalize_active_area_for`] runs. The black is taken here, on raw
-/// coordinates, BEFORE the warp resamples: black subtraction is per
-/// photosite and does not commute with interpolation (`DEC-061` §4). So is
-/// the `GainMap`, at stage 2 (`DEC-069` §1).
+/// [`normalize_active_area_rows`] over every `ActiveArea` row: on the calling
+/// thread at `threads <= 1`, else over bands of `ActiveArea` rows, each a
+/// contiguous run of `dst_active` (`DEC-102` rule 3.2). The bands are joined
+/// before this returns, so the warp that follows reads a finished plane.
+fn normalize_active_area_bands<L>(
+    sensor: &Sensor,
+    geometry: &Geometry,
+    level: L,
+    src: &[u16],
+    dst_active: &mut [u16],
+    threads: usize,
+) -> Result<(), Error>
+where
+    L: Fn(u16, u32, u32) -> u16 + Sync,
+{
+    if threads <= 1 {
+        normalize_active_area_rows(
+            sensor,
+            geometry,
+            &level,
+            src,
+            dst_active,
+            0..geometry.active_height,
+        );
+        return Ok(());
+    }
+    let aw = to_usize(geometry.active_width);
+    crate::demosaic::run_row_bands(
+        dst_active,
+        aw,
+        to_usize(geometry.active_height),
+        threads,
+        |a0, a1, band| {
+            let rows = to_u32(a0)..to_u32(a1);
+            normalize_active_area_rows(sensor, geometry, &level, src, band, rows);
+            Ok(())
+        },
+    )
+}
+
+#[cfg(test)]
 fn normalize_active_area_into(
     sensor: &Sensor,
     geometry: &Geometry,
@@ -1424,7 +1517,32 @@ fn normalize_active_area_into(
     src: &[u16],
     dst_active: &mut [u16],
 ) {
-    for ay in 0..geometry.active_height {
+    normalize_active_area_rows(
+        sensor,
+        geometry,
+        &level,
+        src,
+        dst_active,
+        0..geometry.active_height,
+    );
+}
+
+/// The loop [`normalize_active_area_for`] runs, over `ActiveArea` rows `rows`
+/// into `dst_active`, whose first sample is row `rows.start`'s first (the
+/// offset is taken once per row). The black is taken here, on raw
+/// coordinates, BEFORE the warp resamples: black subtraction is per
+/// photosite and does not commute with interpolation (`DEC-061` §4). So is
+/// the `GainMap`, at stage 2 (`DEC-069` §1).
+fn normalize_active_area_rows(
+    sensor: &Sensor,
+    geometry: &Geometry,
+    level: &impl Fn(u16, u32, u32) -> u16,
+    src: &[u16],
+    dst_active: &mut [u16],
+    rows: core::ops::Range<u32>,
+) {
+    let first = rows.start;
+    for ay in rows {
         for ax in 0..geometry.active_width {
             // In-bounds by `resolve_geometry`'s own check
             // (`active_right <= sensor.width`, `active_bottom <=
@@ -1438,7 +1556,7 @@ fn normalize_active_area_into(
                 .unwrap_or(usize::MAX);
             let sample = src.get(src_index).copied().unwrap_or(0);
 
-            let active_index = u64::from(ay)
+            let active_index = u64::from(ay.wrapping_sub(first))
                 .checked_mul(u64::from(geometry.active_width))
                 .and_then(|v| v.checked_add(u64::from(ax)))
                 .and_then(|v| usize::try_from(v).ok())
@@ -1450,11 +1568,148 @@ fn normalize_active_area_into(
     }
 }
 
-/// The warp path's last stage: `DefaultCrop` extraction + `Orientation`,
-/// reading from an `ActiveArea`-sized buffer (already normalized, and
-/// already warped if a real `WarpRectilinear` was present) into `dst`,
-/// `out_width * out_height` samples. Assumes `active_src`/`dst` are already
-/// length-checked by the caller.
+/// [`normalize_active_area_for`] in place (`SPEC-120`, `DEC-101` item 3):
+/// `plane` is the fixed copy of the raw plane (`sensor.width ×
+/// sensor.height`), and each `ActiveArea` sample is normalized where it lies,
+/// by the same `level` closures on the same `(sample, raw_x, raw_y)`. Samples
+/// outside the `ActiveArea` stay raw; the framed warp never reads them.
+fn normalize_active_area_in_place_for(
+    sensor: &Sensor,
+    geometry: &Geometry,
+    levels: &StageTwo<'_>,
+    plane: &mut [u16],
+    threads: usize,
+) -> Result<(), Error> {
+    let white = levels.white;
+    let gains = &levels.gains;
+    let (left, top) = (geometry.active_left, geometry.active_top);
+    match (levels.blacks, gains.is_empty()) {
+        (Blacks::Uniform(black), true) => {
+            let level = |s, _, _| normalize(s, black, white);
+            normalize_active_area_in_place_bands(sensor, geometry, level, plane, threads)
+        }
+        (pattern @ Blacks::Pattern { range, .. }, true) => {
+            let level = |s, x, y| normalize_range(s, pattern.at(x, y), range);
+            normalize_active_area_in_place_bands(sensor, geometry, level, plane, threads)
+        }
+        (Blacks::Uniform(black), false) => {
+            let level = |s, x, y| gained(gains, (left, top), x, y, normalize(s, black, white));
+            normalize_active_area_in_place_bands(sensor, geometry, level, plane, threads)
+        }
+        (pattern @ Blacks::Pattern { range, .. }, false) => {
+            let level = |s, x, y| {
+                let v = normalize_range(s, pattern.at(x, y), range);
+                gained(gains, (left, top), x, y, v)
+            };
+            normalize_active_area_in_place_bands(sensor, geometry, level, plane, threads)
+        }
+    }
+}
+
+/// [`normalize_active_area_in_place_rows`] over every `ActiveArea` row: on the
+/// calling thread at `threads <= 1`, else over bands of `ActiveArea` rows,
+/// each a disjoint run of whole plane rows (`DEC-102` rule 3.2), joined
+/// before this returns.
+fn normalize_active_area_in_place_bands<L>(
+    sensor: &Sensor,
+    geometry: &Geometry,
+    level: L,
+    plane: &mut [u16],
+    threads: usize,
+) -> Result<(), Error>
+where
+    L: Fn(u16, u32, u32) -> u16 + Sync,
+{
+    if threads <= 1 {
+        normalize_active_area_in_place_rows(
+            sensor,
+            geometry,
+            &level,
+            plane,
+            0..geometry.active_height,
+            0,
+        );
+        return Ok(());
+    }
+    // Bands of `ActiveArea` rows, each a disjoint run of whole plane rows;
+    // a band's first sample is plane index `(top + a0)·W`.
+    let w = to_usize(sensor.width);
+    let top = to_usize(geometry.active_top);
+    let start = top.saturating_mul(w);
+    let rows = to_usize(geometry.active_height);
+    // In the plane by `resolve_geometry`'s own check (`active_bottom <=
+    // sensor.height`), so the empty fallback never runs.
+    let Some(area_rows) = plane.get_mut(start..start.saturating_add(rows.saturating_mul(w))) else {
+        return Ok(());
+    };
+    crate::demosaic::run_row_bands(area_rows, w, rows, threads, |a0, a1, band| {
+        let range = to_u32(a0)..to_u32(a1);
+        let first = top.saturating_add(a0).saturating_mul(w);
+        normalize_active_area_in_place_rows(sensor, geometry, &level, band, range, first);
+        Ok(())
+    })
+}
+
+#[cfg(test)]
+fn normalize_active_area_in_place(
+    sensor: &Sensor,
+    geometry: &Geometry,
+    level: impl Fn(u16, u32, u32) -> u16,
+    plane: &mut [u16],
+) {
+    normalize_active_area_in_place_rows(
+        sensor,
+        geometry,
+        &level,
+        plane,
+        0..geometry.active_height,
+        0,
+    );
+}
+
+/// The loop [`normalize_active_area_in_place_for`] runs, row by row, over
+/// `ActiveArea` rows `rows` of a plane slice whose first sample is plane index
+/// `first`: each sample is read and written at its own raw index, so the
+/// plane it leaves does not depend on the order (or banding) of the rows. The
+/// black and the `GainMap` are taken on raw coordinates before the warp, as
+/// in [`normalize_active_area_rows`] (`DEC-061` §4, `DEC-069` §1).
+fn normalize_active_area_in_place_rows(
+    sensor: &Sensor,
+    geometry: &Geometry,
+    level: &impl Fn(u16, u32, u32) -> u16,
+    plane: &mut [u16],
+    rows: core::ops::Range<u32>,
+    first: usize,
+) {
+    let width = usize::try_from(geometry.active_width).unwrap_or(usize::MAX);
+    for ay in rows {
+        // In-bounds by `resolve_geometry`'s own check (`active_right <=
+        // sensor.width`, `active_bottom <= sensor.height`); a row that is
+        // not is skipped, which keeps this function total.
+        let raw_y = geometry.active_top.saturating_add(ay);
+        let start = u64::from(raw_y)
+            .checked_mul(u64::from(sensor.width))
+            .and_then(|v| v.checked_add(u64::from(geometry.active_left)))
+            .and_then(|v| usize::try_from(v).ok())
+            .and_then(|v| v.checked_sub(first));
+        let row = start
+            .and_then(|start| Some(start..start.checked_add(width)?))
+            .and_then(|range| plane.get_mut(range));
+        let Some(row) = row else { continue };
+        for (ax, slot) in (0..geometry.active_width).zip(row.iter_mut()) {
+            let raw_x = geometry.active_left.saturating_add(ax);
+            *slot = level(*slot, raw_x, raw_y);
+        }
+    }
+}
+
+/// `DefaultCrop` extraction + `Orientation` from a compacted
+/// `ActiveArea`-sized buffer (stride `active_width`) into `dst`,
+/// `out_width * out_height` samples. The warp path's last stage until
+/// `SPEC-120` fused it into [`warp_framed_into`] (`DEC-101` item 1); kept as
+/// the framed warp's test oracle (the warp, then this gather). Assumes
+/// `active_src`/`dst` are already length-checked by the caller.
+#[cfg(test)]
 fn crop_and_orient_from_active_into(
     geometry: &Geometry,
     out_width: u32,
@@ -1465,7 +1720,7 @@ fn crop_and_orient_from_active_into(
     for_each_out_pixel(
         geometry.orientation,
         out_width,
-        out_height,
+        0..out_height,
         |out_x, out_y| {
             let (crop_x, crop_y) = crop_source_coords(
                 geometry.orientation,
@@ -1558,12 +1813,13 @@ fn crop_and_orient_from_active_into(
 /// At most **one** internal allocation, of exactly
 /// [`scratch_len`]`(sensor, &DevelopOptions::default())` samples, and none
 /// when that is 0 (no `FixBadPixelsConstant` and no non-identity
-/// `WarpRectilinear`). It holds the fixed copy of the raw plane and the
-/// warp's active-area buffers, P + A samples at most (module docs,
-/// "Allocation"). On a Q2M frame: one allocation of 189,415,424 bytes, where
-/// it was six totalling 283,943,504 before `SPEC-065`. A caller that wants to
-/// own that memory uses [`develop_with_scratch_into`], which allocates
-/// nothing.
+/// `WarpRectilinear`). It holds the fixed copy of the raw plane (P samples),
+/// or with a warp alone the normalized `ActiveArea` (A samples), so P at
+/// most (module docs, "Allocation"; `SPEC-120`, `DEC-101`). On a Q2M frame:
+/// one allocation of 94,887,936 bytes, where it was 189,415,424 before
+/// `SPEC-120` and six totalling 283,943,504 before `SPEC-065`. A caller
+/// that wants to own that memory uses [`develop_with_scratch_into`], which
+/// allocates nothing.
 ///
 /// # Errors
 ///
@@ -1646,7 +1902,128 @@ pub fn develop_with_into(
     dst: &mut [u16],
     options: &DevelopOptions,
 ) -> Result<(), Error> {
-    develop_core(sensor, src, dst, Scratch::Allocate, options)
+    develop_core(sensor, src, dst, Scratch::Allocate, options, 1)
+}
+
+/// [`develop_with_into`] over `threads` threads (`SPEC-121`, `DEC-102`):
+/// the same develop (the mono develop, the developed mix, every
+/// [`DevelopOptions`]), with output **bit-identical** to
+/// [`develop_with_into`]'s for every `threads`.
+///
+/// - **Threads.** `threads` is the caller's; there is no default and no pool.
+///   `0` and `1` are the single-thread develop: the same code, the same one
+///   allocation, nothing spawned. From `2` the passes run over bands of rows
+///   on `std::thread::scope` threads the call spawns and joins before it
+///   returns, the calling thread draining the same queue; a thread the OS
+///   refuses to spawn leaves its bands to the others, with the same output.
+///   No state is kept between calls.
+/// - **Bit-identity.** Every check runs on the calling thread before any
+///   thread is spawned or any sample written; the bands then partition the
+///   writes into disjoint slices, each sample computed by the same operations
+///   on the same operands as the single-thread develop, nothing reduced
+///   across bands. `OpcodeList1`'s `FixBadPixelsConstant` stays one pass on the
+///   calling thread (its result depends on its raster order), and the
+///   normalise finishes before any band of the warp starts.
+/// - **Allocations.** One allocation of exactly [`scratch_len_threaded`]
+///   samples (none when it is 0), plus, from `2` threads, the band
+///   bookkeeping: the band queue, the per-band row segments of a transposed
+///   unwarped mix and what `std::thread` allocates to spawn. It grows with
+///   `threads` and the output's height, never with its area.
+/// - **Choosing `threads`.** Pass about the available core count
+///   (`std::thread::available_parallelism`), not more (`SPEC-122`, `SPEC-121`
+///   FU-1). Under the developed mix the scratch holds one band region per
+///   band and the call spawns one thread for every band but one (the
+///   calling thread runs a band too), both growing with `threads` up to the
+///   strip pass's rows: on a 60 MP Leica Q3 about 122 MB
+///   of scratch at one thread, 884 MB at 1,000 and 4.96 GB at `usize::MAX`.
+///   Threads beyond the cores add that memory and their spawn cost and no
+///   speed. The mono develop's scratch does not grow with `threads`. The
+///   count is not capped for you.
+///
+/// # Errors
+///
+/// Exactly [`develop_with_into`]'s, in the same order, at every `threads`,
+/// with `dst` untouched.
+pub fn develop_with_into_threaded(
+    sensor: &Sensor,
+    src: &[u16],
+    dst: &mut [u16],
+    options: &DevelopOptions,
+    threads: usize,
+) -> Result<(), Error> {
+    develop_core(sensor, src, dst, Scratch::Allocate, options, threads)
+}
+
+/// [`develop_with_into_threaded`] into caller-owned scratch of **exactly**
+/// [`scratch_len_threaded`]`(sensor, options, threads)` samples (`SPEC-121`,
+/// `DEC-102`), as [`develop_with_scratch_into`] is [`develop_with_into`]'s.
+///
+/// - **Output** is [`develop_with_into`]'s for every `threads`; the scratch's
+///   contents on entry never matter.
+/// - **Allocations.** None at `threads <= 1` (`DEC-060` §2). From `2`
+///   threads no buffer of samples, only the band bookkeeping
+///   [`develop_with_into_threaded`] lists (`DEC-102` rule 5).
+/// - **Choosing `threads`.** About the available core count, as
+///   [`develop_with_into_threaded`] says: under the developed mix the
+///   scratch [`scratch_len_threaded`] asks for, and the threads spawned, grow
+///   with `threads` up to the strip pass's rows.
+///
+/// # Errors
+///
+/// Exactly [`develop_with_into`]'s, in the same order, plus
+/// [`Error::DevelopScratchWrongLength`] when `scratch.len()` is not exactly
+/// [`scratch_len_threaded`] for this `threads`, checked after both opcode lists
+/// are parsed and before anything is written to `dst` or `scratch`. Under the
+/// developed mix a single-thread length passed with `threads >= 2` is refused,
+/// not run on fewer bands.
+pub fn develop_with_scratch_into_threaded(
+    sensor: &Sensor,
+    src: &[u16],
+    dst: &mut [u16],
+    scratch: &mut [u16],
+    options: &DevelopOptions,
+    threads: usize,
+) -> Result<(), Error> {
+    develop_core(sensor, src, dst, Scratch::Caller(scratch), options, threads)
+}
+
+/// How many `u16` samples of scratch [`develop_with_scratch_into_threaded`]
+/// needs for this sensor, these options and `threads` (`SPEC-121`, `DEC-102`
+/// rule 4).
+///
+/// - The mono develop: [`scratch_len`] at every `threads` (no pass needs a
+///   band's own memory).
+/// - The developed mix: `A1` (the `ActiveArea`, `A` samples, with a
+///   non-identity warp; else 0) plus `B` band regions, each the single-thread
+///   band's `T + R + C` ([`scratch_len`]'s), with `B = max(1, min(threads,
+///   rows))`, `rows` the strip pass's rows (the `ActiveArea`'s height with a
+///   warp, the crop's without, under the options' framing).
+///
+/// So at `threads` `0` and `1` it is [`scratch_len`]. Under the developed
+/// mix it grows by one band region per thread up to the strip pass's rows
+/// (a 60 MP Leica Q3: about 122 MB at one thread, 884 MB at 1,000, 4.96 GB at
+/// `usize::MAX`), so pass about the available core count (`SPEC-122`,
+/// `SPEC-121` FU-1). Ask for it rather than computing it: like
+/// [`scratch_len`], a later version may need a different amount without the
+/// output changing.
+///
+/// # Errors
+///
+/// Exactly [`scratch_len`]'s, in the same order, at every `threads`; an
+/// overflowing length is [`Error::DevelopScratchWrongLength`]
+/// `{ expected: u64::MAX, actual: 0 }`.
+pub fn scratch_len_threaded(
+    sensor: &Sensor,
+    options: &DevelopOptions,
+    threads: usize,
+) -> Result<usize, Error> {
+    scratch_len_for(sensor, options, threads)
+}
+
+/// The developed mix's band count for `threads`: one band per thread, at most
+/// one per row of the strip pass, at least one.
+fn mix_bands(geometry: &Geometry, warp: bool, threads: usize) -> usize {
+    crate::demosaic::band_count(crate::color::mix_pass_rows(geometry, warp), threads)
 }
 
 /// How many `u16` samples of scratch [`develop_with_scratch_into`] needs for
@@ -1655,8 +2032,11 @@ pub fn develop_with_into(
 /// `0` when the develop needs no scratch (no `FixBadPixelsConstant` in
 /// `OpcodeList1` and no non-identity `WarpRectilinear` in `OpcodeList3` at
 /// [`DevelopOptions::warp_alpha`]); the caller may then pass an empty slice.
-/// Otherwise room for a fixed copy of the raw plane and/or the
-/// active-area-sized buffers the warp reads and writes.
+/// Otherwise room for a fixed copy of the raw plane (`P` samples, with
+/// `FixBadPixelsConstant`, warp or not), or for the normalized `ActiveArea`
+/// the warp reads (`A` samples, with a warp alone; `SPEC-120`, `DEC-101`
+/// item 4). The threaded scratch form takes [`scratch_len_threaded`]
+/// instead, which equals this at one thread (`SPEC-121`).
 ///
 /// It depends only on `(sensor, options)`, but **ask for it rather than
 /// hard-coding it**: a later irradiance version may need a different amount
@@ -1694,6 +2074,16 @@ pub fn develop_with_into(
 ///   when the length overflows (a hostile header whose plane is near
 ///   `u32::MAX` squared samples; no real plane is).
 pub fn scratch_len(sensor: &Sensor, options: &DevelopOptions) -> Result<usize, Error> {
+    scratch_len_for(sensor, options, 1)
+}
+
+/// [`scratch_len`] and [`scratch_len_threaded`]: the one body, the developed
+/// mix's band count taken from `threads` (1 for [`scratch_len`]).
+fn scratch_len_for(
+    sensor: &Sensor,
+    options: &DevelopOptions,
+    threads: usize,
+) -> Result<usize, Error> {
     validate_warp_alpha(options)?;
     let mix = validate_mix_weights(options)?;
     let geometry = apply_options(resolve_geometry(sensor)?, options);
@@ -1703,7 +2093,8 @@ pub fn scratch_len(sensor: &Sensor, options: &DevelopOptions) -> Result<usize, E
         // scratch, `DEC-086` item 7): `W`, then the CA halo.
         let warp = develop_warp(sensor, options.warp_alpha, true)?.is_some();
         let halo = crate::color::mix_ca_halo(sensor)?;
-        return mix_needed_scratch(sensor, &geometry, warp, halo, 0);
+        let bands = mix_bands(&geometry, warp, threads);
+        return mix_needed_scratch(sensor, &geometry, warp, halo, 0, bands);
     }
     let fix_bad_pixels = match &sensor.opcode_list_1 {
         Some(bytes) => crate::opcode::parse_fix_bad_pixels_constant(bytes)?.is_some(),
@@ -1747,7 +2138,7 @@ pub fn develop_with_scratch_into(
     scratch: &mut [u16],
     options: &DevelopOptions,
 ) -> Result<(), Error> {
-    develop_core(sensor, src, dst, Scratch::Caller(scratch), options)
+    develop_core(sensor, src, dst, Scratch::Caller(scratch), options, 1)
 }
 
 /// Where [`develop_core`] gets its scratch: the caller's slice
@@ -1765,9 +2156,11 @@ fn layout_len(plane: u64, active: u64, fix_bad_pixels: bool, warp: bool) -> Opti
     match (fix_bad_pixels, warp) {
         (false, false) => Some(0),
         (true, false) => Some(plane),
-        (false, true) => active.checked_mul(2),
-        // The warp output reuses the dead plane copy (`A <= P`).
-        (true, true) => plane.checked_add(active),
+        // `SPEC-120`, `DEC-101` item 4: the normalized `ActiveArea`, which
+        // the framed warp reads straight into `dst`.
+        (false, true) => Some(active),
+        // The plane copy, normalized in place and warped from at stride `W`.
+        (true, true) => Some(plane),
     }
 }
 
@@ -1834,9 +2227,11 @@ fn mix_needed_scratch(
     warp: bool,
     halo: Option<usize>,
     actual: usize,
+    bands: usize,
 ) -> Result<usize, Error> {
     let band = mix_strip_and_ring(sensor, geometry.active_width, halo)
-        .and_then(|(t, r, c)| t.checked_add(r)?.checked_add(c));
+        .and_then(|(t, r, c)| t.checked_add(r)?.checked_add(c))
+        .and_then(|b| b.checked_mul(u64::try_from(bands).ok()?));
     let active = u64::from(geometry.active_width).checked_mul(u64::from(geometry.active_height));
     let expected = band
         .zip(active)
@@ -1887,7 +2282,6 @@ struct Plan<'a> {
     /// `GainMap`s (`SPEC-059`); or the developed mix's (`SPEC-093`).
     levels: Stage<'a>,
     out_width: u32,
-    out_height: u32,
     /// `OpcodeList1`'s first `FixBadPixelsConstant` constant.
     fix_bad_pixels: Option<u32>,
     /// `OpcodeList3`'s first `WarpRectilinear`, lerped, non-identity.
@@ -1921,6 +2315,7 @@ fn develop_core(
     dst: &mut [u16],
     scratch: Scratch<'_>,
     options: &DevelopOptions,
+    threads: usize,
 ) -> Result<(), Error> {
     // Step 0 (`DEC-059` §2): `warp_alpha` is a pure argument check, so it is
     // reported before anything about the file, under every framing.
@@ -2061,7 +2456,6 @@ fn develop_core(
         geometry,
         levels,
         out_width,
-        out_height,
         fix_bad_pixels,
         warp,
     };
@@ -2069,28 +2463,33 @@ fn develop_core(
     // Step 9 (`DEC-060` §2): after both lists are parsed, before any write.
     match scratch {
         Scratch::Caller(scratch) => {
-            let needed = plan_scratch(sensor, &plan, scratch.len())?;
+            let needed = plan_scratch(sensor, &plan, scratch.len(), threads)?;
             if scratch.len() != needed {
                 return Err(Error::DevelopScratchWrongLength {
                     expected: u64::try_from(needed).unwrap_or(u64::MAX),
                     actual: scratch.len(),
                 });
             }
-            run_passes(sensor, &plan, src, dst, scratch)
+            run_passes(sensor, &plan, src, dst, scratch, threads)
         }
         Scratch::Allocate => {
-            let needed = plan_scratch(sensor, &plan, 0)?;
+            let needed = plan_scratch(sensor, &plan, 0, threads)?;
             // The one allocation `develop_with_into` makes (none when
             // `needed` is 0: an empty `vec!` does not allocate).
             let mut owned = vec![0u16; needed];
-            run_passes(sensor, &plan, src, dst, &mut owned)
+            run_passes(sensor, &plan, src, dst, &mut owned, threads)
         }
     }
 }
 
 /// The scratch `plan` needs: [`needed_scratch`], or the developed mix's
 /// [`mix_needed_scratch`].
-fn plan_scratch(sensor: &Sensor, plan: &Plan<'_>, actual: usize) -> Result<usize, Error> {
+fn plan_scratch(
+    sensor: &Sensor,
+    plan: &Plan<'_>,
+    actual: usize,
+    threads: usize,
+) -> Result<usize, Error> {
     match &plan.levels {
         Stage::Mono(_) => needed_scratch(
             sensor,
@@ -2105,6 +2504,7 @@ fn plan_scratch(sensor: &Sensor, plan: &Plan<'_>, actual: usize) -> Result<usize
             plan.warp.is_some(),
             shift.as_ref().map(crate::warp::ChromaticShift::halo),
             actual,
+            mix_bands(&plan.geometry, plan.warp.is_some(), threads),
         ),
     }
 }
@@ -2159,30 +2559,45 @@ fn copy_and_fix_bad_pixels(
 }
 
 /// Step 10: the passes, by case, over `scratch` laid out as `DEC-060` §3
-/// records (P = the raw plane, A = the active area, `A <= P`):
+/// records, as `DEC-101` item 4 amends it (P = the raw plane, A = the active
+/// area, `A <= P`):
 ///
-/// | fix | warp | scratch | plane copy | normalized | warped |
-/// |---|---|---|---|---|---|
-/// | no | no | 0 | | | |
-/// | yes | no | P | `[0, P)` | | |
-/// | no | yes | 2A | | `[0, A)` | `[A, 2A)` |
-/// | yes | yes | P + A | `[0, P)` | `[P, P + A)` | `[0, A)` |
+/// | fix | warp | scratch | plane copy | normalized |
+/// |---|---|---|---|---|
+/// | no | no | 0 | | |
+/// | yes | no | P | `[0, P)` | |
+/// | no | yes | A | | `[0, A)` |
+/// | yes | yes | P | `[0, P)` | in place, its `ActiveArea` |
 ///
-/// In the last case the warp writes over the plane copy, which is dead once
-/// normalize has read it into `[P, P + A)`. Every scratch sample is written
-/// before it is read.
+/// With a warp, [`warp_framed_into`] evaluates it at each framed pixel
+/// straight into `dst` (`DEC-101` item 1): from `[0, A)` at stride `aw`, or,
+/// with the fix, from the plane copy at stride `W`, its `ActiveArea`
+/// normalized where it lies (items 2 and 3). Every scratch sample the passes
+/// read is written first: the plane copy whole, then its `ActiveArea` in
+/// place; or `[0, A)` whole.
 fn run_passes(
     sensor: &Sensor,
     plan: &Plan<'_>,
     src: &[u16],
     dst: &mut [u16],
     scratch: &mut [u16],
+    threads: usize,
 ) -> Result<(), Error> {
     let geometry = &plan.geometry;
     let levels = match &plan.levels {
         Stage::Mono(levels) => levels,
         Stage::Mix { stage, row, shift } => {
-            return run_mix_passes(sensor, plan, stage, row, shift.as_ref(), src, dst, scratch);
+            return run_mix_passes(
+                sensor,
+                plan,
+                stage,
+                row,
+                shift.as_ref(),
+                src,
+                dst,
+                scratch,
+                threads,
+            );
         }
     };
     let active_len = u64::from(geometry.active_width)
@@ -2195,50 +2610,43 @@ fn run_passes(
 
     match (plan.fix_bad_pixels, &plan.warp) {
         (None, None) => {
-            crop_orient_normalize_for(sensor, geometry, levels, src, dst);
+            crop_orient_normalize_for(sensor, geometry, levels, src, dst, threads)?;
         }
         (Some(constant), None) => {
             copy_and_fix_bad_pixels(sensor, geometry, constant, src, scratch)?;
-            crop_orient_normalize_for(sensor, geometry, levels, scratch, dst);
+            crop_orient_normalize_for(sensor, geometry, levels, scratch, dst, threads)?;
         }
         (None, Some(warp)) => {
-            let (normalized, warped) = split_scratch(scratch, active_len)?;
-            normalize_active_area_for(sensor, geometry, levels, src, normalized);
-            crate::warp::apply_warp_into(
+            let (normalized, _) = split_scratch(scratch, active_len)?;
+            normalize_active_area_for(sensor, geometry, levels, src, normalized, threads)?;
+            let stride = to_usize(geometry.active_width);
+            // `normalized` is finished (its bands joined) before the warp's
+            // bands start: the warp's taps reach any `ActiveArea` row
+            // (`DEC-102` rule 3.2).
+            warp_framed_into(
                 warp,
-                geometry.active_width,
-                geometry.active_height,
-                normalized,
-                warped,
-            )?;
-            crop_and_orient_from_active_into(
                 geometry,
                 plan.out_width,
-                plan.out_height,
-                warped,
+                normalized,
+                stride,
                 dst,
-            );
+                threads,
+            )?;
         }
         (Some(constant), Some(warp)) => {
-            let (plane, normalized) = split_scratch(scratch, src.len())?;
+            let (plane, _) = split_scratch(scratch, src.len())?;
             copy_and_fix_bad_pixels(sensor, geometry, constant, src, plane)?;
-            normalize_active_area_for(sensor, geometry, levels, plane, normalized);
-            // The plane copy is dead now; its first A samples take the warp.
-            let (warped, _) = split_scratch(plane, active_len)?;
-            crate::warp::apply_warp_into(
-                warp,
-                geometry.active_width,
-                geometry.active_height,
-                normalized,
-                warped,
-            )?;
-            crop_and_orient_from_active_into(
-                geometry,
-                plan.out_width,
-                plan.out_height,
-                warped,
-                dst,
-            );
+            normalize_active_area_in_place_for(sensor, geometry, levels, plane, threads)?;
+            // The view starts at the `ActiveArea`'s top-left sample; its rows
+            // are the plane's, `W` apart. In the plane by `resolve_geometry`'s
+            // own check, so the empty fallback (every tap reads 0) never runs.
+            let stride = usize::try_from(sensor.width).unwrap_or(usize::MAX);
+            let origin = usize::try_from(geometry.active_top)
+                .unwrap_or(usize::MAX)
+                .saturating_mul(stride)
+                .saturating_add(usize::try_from(geometry.active_left).unwrap_or(usize::MAX));
+            let active = plane.get(origin..).unwrap_or(&[]);
+            warp_framed_into(warp, geometry, plan.out_width, active, stride, dst, threads)?;
         }
     }
 
@@ -2289,6 +2697,7 @@ fn run_mix_passes(
     src: &[u16],
     dst: &mut [u16],
     scratch: &mut [u16],
+    threads: usize,
 ) -> Result<(), Error> {
     let geometry = &plan.geometry;
     let (strips_len, ring_len, columns_len) =
@@ -2304,29 +2713,46 @@ fn run_mix_passes(
                 expected: u64::MAX,
                 actual: scratch.len(),
             })?;
-    let mix_ca = |ring, columns| {
-        shift.map(|shift| crate::color::MixCa {
-            shift,
-            ring,
-            columns,
-        })
-    };
-    match &plan.warp {
-        None => {
-            let (work, ring, columns) =
-                strips_and_ring(scratch, strips_len, ring_len, columns_len)?;
+    // The strip pass into `out` (`dst`, or `A1` with a warp): one band on the
+    // calling thread at `threads <= 1`, exactly as before `SPEC-121`; else
+    // `B` bands, each on its own `T + R + C` region of `rest` (`DEC-102`
+    // rules 3.5 and 4).
+    let strip_pass = |target, out: &mut [u16], rest: &mut [u16]| -> Result<(), Error> {
+        if threads <= 1 {
+            let (work, ring, columns) = strips_and_ring(rest, strips_len, ring_len, columns_len)?;
             crate::color::developed_mix_strips(
                 sensor,
                 src,
                 stage,
                 row,
                 geometry,
-                crate::color::MixTarget::Framed,
-                dst,
+                target,
+                out,
                 work,
-                mix_ca(ring, columns),
+                shift.map(|shift| crate::color::MixCa {
+                    shift,
+                    ring,
+                    columns,
+                }),
+            )
+        } else {
+            crate::color::developed_mix_bands(
+                sensor,
+                src,
+                stage,
+                row,
+                geometry,
+                target,
+                out,
+                rest,
+                (strips_len, ring_len, columns_len),
+                shift,
+                threads,
             )
         }
+    };
+    match &plan.warp {
+        None => strip_pass(crate::color::MixTarget::Framed, dst, scratch),
         Some(warp) => {
             let active_len = u64::from(geometry.active_width)
                 .checked_mul(u64::from(geometry.active_height))
@@ -2336,59 +2762,150 @@ fn run_mix_passes(
                     actual: dst.len(),
                 })?;
             let (active, rest) = split_scratch(scratch, active_len)?;
-            let (work, ring, columns) = strips_and_ring(rest, strips_len, ring_len, columns_len)?;
-            crate::color::developed_mix_strips(
-                sensor,
-                src,
-                stage,
-                row,
-                geometry,
-                crate::color::MixTarget::Active,
-                active,
-                work,
-                mix_ca(ring, columns),
-            )?;
-            warp_framed_into(warp, geometry, plan.out_width, plan.out_height, active, dst)
+            // The strip bands are joined before the warp's start: the warp's
+            // taps reach any `A1` row (`DEC-102` rule 3.6).
+            strip_pass(crate::color::MixTarget::Active, active, rest)?;
+            let stride = to_usize(geometry.active_width);
+            warp_framed_into(warp, geometry, plan.out_width, active, stride, dst, threads)
         }
     }
 }
 
-/// The developed mix's framed warp (`SPEC-112`, `DEC-095` item 2): `warp`
-/// over the whole `ActiveArea` (`active`, `active_width × active_height`, its
-/// geometry and optical centre as [`crate::warp::apply_warp_into`] takes
-/// them), evaluated only at the crop rectangle's pixels (`ActiveArea`
-/// coordinates `crop_origin + (x, y)`), each written straight to its oriented
-/// output slot of `dst` (`out_width × out_height`) by
-/// [`output_coords_from_crop`]'s map as an affine index walk, as
-/// `color::CropScatter` builds it (`DEC-043`).
+/// The framed warp (`SPEC-112`, `DEC-095` item 2; the mono develop's too
+/// since `SPEC-120`, `DEC-101` items 1 and 2): `warp` over the whole
+/// `ActiveArea` (`active_width × active_height`, its geometry and optical
+/// centre as [`crate::warp::apply_warp_into`] takes them), evaluated only at
+/// the crop rectangle's pixels (`ActiveArea` coordinates
+/// `crop_origin + (x, y)`), each written straight to its oriented output slot
+/// of `dst` (`out_width × out_height`) by [`output_coords_from_crop`]'s map
+/// as an affine index walk, as `color::CropScatter` builds it (`DEC-043`).
+///
+/// `active` starts at the `ActiveArea`'s top-left sample and row `y` of the
+/// `ActiveArea` is `active[y·stride ..]`: `stride` is `active_width` for a
+/// compacted `ActiveArea` buffer (the developed mix, and the mono develop
+/// without the fix), the raw plane's width for the fixed plane copy
+/// normalized in place. The taps are clamped into the `ActiveArea`, so no
+/// sample outside it is read.
 ///
 /// A pixel's warped value does not depend on which other pixels are evaluated
 /// or in what order, so `dst` is [`crate::warp::apply_warp_into`] into a
-/// second `ActiveArea` buffer followed by [`crop_and_orient_from_active_into`],
+/// second `ActiveArea` buffer followed by `crop_and_orient_from_active_into`,
 /// with the same refusals in the same order ([`crate::warp::radial_plan`]),
 /// none of them after a write to `dst`. An identity warp (never reached from
-/// [`develop_with_into`], which drops it) is that gather from `active` itself.
+/// [`develop_with_into`], which drops it) copies each crop pixel from the same
+/// strided view.
 fn warp_framed_into(
     warp: &crate::opcode::WarpRect,
     geometry: &Geometry,
     out_width: u32,
-    out_height: u32,
     active: &[u16],
+    stride: usize,
     dst: &mut [u16],
+    threads: usize,
 ) -> Result<(), Error> {
+    // Planned once, on the calling thread, before any band (`DEC-102` rule
+    // 3.3): every refusal it makes comes before a write to `dst`.
     let plan = crate::warp::radial_plan(warp, geometry.active_width, geometry.active_height)?;
-    let map = match plan {
-        crate::warp::RadialPlan::Map(map) => map,
-        crate::warp::RadialPlan::Identity => {
-            crop_and_orient_from_active_into(geometry, out_width, out_height, active, dst);
-            return Ok(());
+    match plan {
+        crate::warp::RadialPlan::Map(map) => {
+            let map = map.with_stride(stride);
+            framed_bands(
+                geometry,
+                out_width,
+                dst,
+                threads,
+                |active_y| map.row(active_y),
+                |row, active_x| map.sample(active, row, active_x),
+            )
         }
+        crate::warp::RadialPlan::Identity => framed_bands(
+            geometry,
+            out_width,
+            dst,
+            threads,
+            |active_y| to_usize(active_y).wrapping_mul(stride),
+            |row_start, active_x| {
+                active
+                    .get(row_start.wrapping_add(to_usize(active_x)))
+                    .copied()
+                    .unwrap_or(0)
+            },
+        ),
         // No `ActiveArea` pixel, so no crop pixel either.
-        crate::warp::RadialPlan::Empty => return Ok(()),
-    };
+        crate::warp::RadialPlan::Empty => Ok(()),
+    }
+}
+
+/// The crop columns and rows whose pixels land in output rows `oy0..oy1`
+/// (`DEC-102` rule 3.3, [`output_coords_from_crop`]'s map): under
+/// orientations 1 to 4 an output row is a crop row (3 and 4 flipped: crop
+/// rows `ch − oy1 .. ch − oy0`), so the band walks whole crop rows; under 5
+/// to 8 it is a crop column (5 and 6: columns `oy0 .. oy1`; 7 and 8: `cw −
+/// oy1 .. cw − oy0`), so the band walks every crop row over those columns.
+fn crop_ranges_of_out_rows(
+    geometry: &Geometry,
+    oy0: u32,
+    oy1: u32,
+) -> (core::ops::Range<u32>, core::ops::Range<u32>) {
+    let (cw, ch) = (geometry.crop_width, geometry.crop_height);
+    match geometry.orientation {
+        3 | 4 => (0..cw, ch.saturating_sub(oy1)..ch.saturating_sub(oy0)),
+        5 | 6 => (oy0..oy1, 0..ch),
+        7 | 8 => (cw.saturating_sub(oy1)..cw.saturating_sub(oy0), 0..ch),
+        // 1, 2, and anything `resolve_geometry` already maps to them.
+        _ => (0..cw, oy0..oy1),
+    }
+}
+
+/// [`framed_walk`] over the whole crop: on the calling thread at
+/// `threads <= 1`, else over bands of output rows, each a contiguous slice of
+/// `dst` walking the crop pixels [`crop_ranges_of_out_rows`] gives it, its
+/// affine index less the band's first output index.
+fn framed_bands<R: Copy>(
+    geometry: &Geometry,
+    out_width: u32,
+    dst: &mut [u16],
+    threads: usize,
+    row_of: impl Fn(u32) -> R + Sync,
+    value: impl Fn(R, u32) -> u16 + Sync,
+) -> Result<(), Error> {
+    let whole = (0..geometry.crop_width, 0..geometry.crop_height);
+    if threads <= 1 {
+        framed_walk(geometry, out_width, dst, whole, 0, &row_of, &value);
+        return Ok(());
+    }
+    let (_, out_height) = oriented_dimensions(
+        geometry.orientation,
+        geometry.crop_width,
+        geometry.crop_height,
+    );
+    let ow = to_usize(out_width);
+    crate::demosaic::run_row_bands(dst, ow, to_usize(out_height), threads, |oy0, oy1, band| {
+        let ranges = crop_ranges_of_out_rows(geometry, to_u32(oy0), to_u32(oy1));
+        // A band's first index is below `dst.len()`, so it fits.
+        let first = i64::try_from(oy0.saturating_mul(ow)).unwrap_or(i64::MAX);
+        framed_walk(geometry, out_width, band, ranges, first, &row_of, &value);
+        Ok(())
+    })
+}
+
+/// [`warp_framed_into`]'s walk over crop columns `xs` and rows `ys`: for each
+/// crop row, `row_of` its `ActiveArea` row once, then `value(row, active_x)`
+/// for each crop pixel, written to its oriented slot of `dst` by an affine
+/// index walk; `dst`'s first sample is output index `first`. Rows carry no
+/// state between them, so a band of crop rows or columns is the same walk
+/// (`SPEC-120`, `DEC-102` rule 3.3).
+fn framed_walk<R: Copy>(
+    geometry: &Geometry,
+    out_width: u32,
+    dst: &mut [u16],
+    (xs, ys): (core::ops::Range<u32>, core::ops::Range<u32>),
+    first: i64,
+    row_of: &impl Fn(u32) -> R,
+    value: &impl Fn(R, u32) -> u16,
+) {
     let (crop_width, crop_height) = (geometry.crop_width, geometry.crop_height);
     let orientation = geometry.orientation;
-    // The output index of crop pixel (x, y).
     let index_of = |crop_x: u32, crop_y: u32| -> i64 {
         let (out_x, out_y) =
             output_coords_from_crop(orientation, crop_x, crop_y, crop_width, crop_height);
@@ -2396,32 +2913,34 @@ fn warp_framed_into(
             .wrapping_mul(i64::from(out_width))
             .wrapping_add(i64::from(out_x))
     };
-    let base = index_of(0, 0);
+    let origin = index_of(0, 0);
+    let base = origin.wrapping_sub(first);
     // A one-pixel-wide (or -tall) crop never moves along that axis.
     let step_x = if crop_width > 1 {
-        index_of(1, 0).wrapping_sub(base)
+        index_of(1, 0).wrapping_sub(origin)
     } else {
         0
     };
     let step_y = if crop_height > 1 {
-        index_of(0, 1).wrapping_sub(base)
+        index_of(0, 1).wrapping_sub(origin)
     } else {
         0
     };
-    for crop_y in 0..crop_height {
+    for crop_y in ys {
         // In the `ActiveArea` by `resolve_geometry`'s own check (`crop_origin
         // + crop_size <= active_width/height`).
-        let row = map.row(geometry.crop_origin_y.saturating_add(crop_y));
-        let mut index = base.wrapping_add(i64::from(crop_y).wrapping_mul(step_y));
-        for crop_x in 0..crop_width {
-            let value = map.sample(active, row, geometry.crop_origin_x.saturating_add(crop_x));
+        let row = row_of(geometry.crop_origin_y.saturating_add(crop_y));
+        let mut index = base
+            .wrapping_add(i64::from(crop_y).wrapping_mul(step_y))
+            .wrapping_add(i64::from(xs.start).wrapping_mul(step_x));
+        for crop_x in xs.clone() {
+            let sample = value(row, geometry.crop_origin_x.saturating_add(crop_x));
             if let Some(slot) = usize::try_from(index).ok().and_then(|i| dst.get_mut(i)) {
-                *slot = value;
+                *slot = sample;
             }
             index = index.wrapping_add(step_x);
         }
     }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -2669,7 +3188,7 @@ mod tests {
         const H: u32 = 67;
         for orientation in 1..=8u32 {
             let mut order: Vec<(u32, u32)> = Vec::new();
-            for_each_out_pixel(orientation, W, H, |x, y| order.push((x, y)));
+            for_each_out_pixel(orientation, W, 0..H, |x, y| order.push((x, y)));
 
             let mut seen = vec![0u8; (W * H) as usize];
             for &(x, y) in &order {
@@ -3071,7 +3590,7 @@ mod tests {
                 let (wu, hu) = (u64::from(w), u64::from(h));
                 for warp in [false, true] {
                     for halo in halos {
-                        let new = mix_needed_scratch(&sensor, &geometry, warp, halo, 0).unwrap();
+                        let new = mix_needed_scratch(&sensor, &geometry, warp, halo, 0, 1).unwrap();
                         let new = u64::try_from(new).unwrap();
                         let hh = halo.map(|v| v as u64);
                         let (t, a) = (wu * (core::cmp::min(hu, 4) + 8), wu * hu);
@@ -3190,7 +3709,16 @@ mod tests {
                             let n = (out.0 * out.1) as usize;
                             let mut got = vec![SENTINEL; n];
                             let mut want = vec![0u16; n];
-                            warp_framed_into(warp, &g, out.0, out.1, &active, &mut got).unwrap();
+                            warp_framed_into(
+                                warp,
+                                &g,
+                                out.0,
+                                &active,
+                                g.active_width as usize,
+                                &mut got,
+                                1,
+                            )
+                            .unwrap();
                             warp_then_gather(warp, &g, out, &active, &mut want);
                             let case = format!(
                                 "{name} o{orientation} full {full} orient {apply_orientation} {warp:?}"
@@ -3204,6 +3732,284 @@ mod tests {
             }
         }
         assert_eq!(cases, 3 * 4 * 8 * 4);
+    }
+
+    /// SPEC-120 AC3 (`DEC-101` item 2): the framed warp reads its `ActiveArea`
+    /// from a plane-shaped buffer in place, at row stride `W` from the
+    /// `ActiveArea`'s top-left, which is how the mono develop with
+    /// `FixBadPixelsConstant` reads its fixed and normalised plane copy. For
+    /// planes with the `ActiveArea` inset on every side (so a stride of `aw`,
+    /// a missing row offset or a missing column offset reads the border, which
+    /// holds values no `ActiveArea` sample has), every orientation, both
+    /// framings, orientation applied or not, crops at odd origins and one less
+    /// than the area, four warps (the identity among them), the write equals
+    /// the warp then the gather over the compacted `ActiveArea`, and writes
+    /// every `dst` sample. With the stride equal to `aw` and no border it is
+    /// today's call.
+    #[test]
+    fn framed_warp_reads_the_active_area_in_place_at_the_plane_stride() {
+        const SENTINEL: u16 = 0xBEEF;
+        const BORDER: u16 = 0xFFF1;
+        let w = |kr: [f64; 4], cx: f64, cy: f64| crate::opcode::WarpRect {
+            kr,
+            kt: [0.0, 0.0],
+            cx,
+            cy,
+            planes: 1,
+        };
+        let warps = [
+            w(
+                [0.999251106, -0.0613765129, -0.0939155414, 0.0558820092],
+                0.5,
+                0.5,
+            ),
+            w([1.0, -0.35, 0.12, -0.04], 0.37, 0.61),
+            w([0.97, 0.21, 0.08, 0.03], 0.5, 0.5),
+            w([1.0, 0.0, 0.0, 0.0], 0.5, 0.5),
+        ];
+        // (plane width, plane height, left, top, aw, ah)
+        let planes = [
+            (31u32, 22u32, 3u32, 2u32, 23u32, 17u32),
+            (9, 8, 4, 3, 1, 4),
+            (9, 8, 2, 5, 6, 1),
+            (5, 5, 2, 2, 1, 1),
+            (23, 17, 0, 0, 23, 17),
+        ];
+        let mut cases = 0;
+        for (pw, ph, left, top, aw, ah) in planes {
+            let value = |x: u32, y: u32| -> u16 {
+                u16::try_from(((y * aw + x) * 7919 + 1234) % 60000 + 17).unwrap()
+            };
+            let active: Vec<u16> = (0..ah)
+                .flat_map(|y| (0..aw).map(move |x| (x, y)))
+                .map(|(x, y)| value(x, y))
+                .collect();
+            let mut plane = vec![BORDER; (pw * ph) as usize];
+            for y in 0..ah {
+                for x in 0..aw {
+                    plane[((top + y) * pw + left + x) as usize] = value(x, y);
+                }
+            }
+            let origin = (top * pw + left) as usize;
+            let crops = [
+                (
+                    1u32.min(aw - 1),
+                    1u32.min(ah - 1),
+                    aw - 1u32.min(aw - 1),
+                    ah - 1u32.min(ah - 1),
+                ),
+                (0, 0, aw, ah),
+            ];
+            for warp in &warps {
+                for (ox, oy, cw, ch) in crops {
+                    for orientation in 1..=8u32 {
+                        for full in [false, true] {
+                            for apply_orientation in [true, false] {
+                                let options = DevelopOptions {
+                                    framing: if full {
+                                        Framing::FullActiveArea
+                                    } else {
+                                        Framing::StandardCrop
+                                    },
+                                    apply_orientation,
+                                    ..DevelopOptions::default()
+                                };
+                                let geometry = Geometry {
+                                    active_left: left,
+                                    active_top: top,
+                                    active_width: aw,
+                                    active_height: ah,
+                                    crop_origin_x: ox,
+                                    crop_origin_y: oy,
+                                    crop_width: cw.max(1),
+                                    crop_height: ch.max(1),
+                                    orientation,
+                                };
+                                let g = apply_options(geometry, &options);
+                                let out =
+                                    oriented_dimensions(g.orientation, g.crop_width, g.crop_height);
+                                let n = (out.0 * out.1) as usize;
+                                let mut want = vec![0u16; n];
+                                warp_then_gather(warp, &g, out, &active, &mut want);
+                                let mut got = vec![SENTINEL; n];
+                                warp_framed_into(
+                                    warp,
+                                    &g,
+                                    out.0,
+                                    &plane[origin..],
+                                    pw as usize,
+                                    &mut got,
+                                    1,
+                                )
+                                .unwrap();
+                                let case = format!(
+                                    "{pw}x{ph} at ({left}, {top}) {aw}x{ah} crop ({ox}, {oy}) \
+                                     o{orientation} full {full} orient {apply_orientation} {warp:?}"
+                                );
+                                assert_eq!(got, want, "{case}");
+                                assert!(
+                                    !want.contains(&SENTINEL),
+                                    "{case}: oracle hit the sentinel"
+                                );
+                                assert!(!got.contains(&BORDER), "{case}: read the border");
+                                cases += 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(cases, 5 * 4 * 2 * 8 * 4);
+    }
+
+    /// SPEC-120 verify V-1 (`DEC-101` item 3): the in-place normalise leaves
+    /// each `ActiveArea` sample equal to [`normalize_active_area_into`]'s
+    /// compacted value and every other sample raw, with a level that depends
+    /// on the sample and both raw coordinates (so a row, column or coordinate
+    /// slip shows), on inset, one-column, one-row, one-pixel and borderless
+    /// areas. Run one `ActiveArea` row at a time in reverse order it leaves
+    /// the same plane (the row tiling the threaded develop will use), and on
+    /// an `ActiveArea` that runs past the plane (which `resolve_geometry`
+    /// refuses before the passes) it skips the rows outside without a panic.
+    #[test]
+    fn verify_in_place_normalise_equals_the_compacted_one_by_any_row_tiling() {
+        let level = |s: u16, x: u32, y: u32| {
+            s.wrapping_mul(3)
+                .wrapping_add(u16::try_from((x * 131 + y * 17) % 65_536).unwrap())
+        };
+        // (plane width, plane height, left, top, aw, ah)
+        let planes = [
+            (31u32, 22u32, 3u32, 2u32, 23u32, 17u32),
+            (9, 8, 4, 3, 1, 4),
+            (9, 8, 2, 5, 6, 1),
+            (5, 5, 2, 2, 1, 1),
+            (23, 17, 0, 0, 23, 17),
+            (6, 4, 0, 3, 6, 1),
+        ];
+        for (pw, ph, left, top, aw, ah) in planes {
+            let mut sensor = base_sensor();
+            sensor.width = pw;
+            sensor.height = ph;
+            let area = |top: u32, ah: u32| Geometry {
+                active_left: left,
+                active_top: top,
+                active_width: aw,
+                active_height: ah,
+                crop_origin_x: 0,
+                crop_origin_y: 0,
+                crop_width: aw,
+                crop_height: ah,
+                orientation: 1,
+            };
+            let src: Vec<u16> = (0..pw * ph)
+                .map(|i| u16::try_from((i * 7919 + 11) % 60_000).unwrap())
+                .collect();
+            let mut want = vec![0u16; (aw * ah) as usize];
+            normalize_active_area_into(&sensor, &area(top, ah), level, &src, &mut want);
+            let mut whole = src.clone();
+            normalize_active_area_in_place(&sensor, &area(top, ah), level, &mut whole);
+            for y in 0..ph {
+                for x in 0..pw {
+                    let inside = (left..left + aw).contains(&x) && (top..top + ah).contains(&y);
+                    let expected = if inside {
+                        want[((y - top) * aw + x - left) as usize]
+                    } else {
+                        src[(y * pw + x) as usize]
+                    };
+                    assert_eq!(
+                        whole[(y * pw + x) as usize],
+                        expected,
+                        "{pw}x{ph} area ({left}, {top}) {aw}x{ah} at ({x}, {y})"
+                    );
+                }
+            }
+            let mut banded = src.clone();
+            for y in (0..ah).rev() {
+                normalize_active_area_in_place(&sensor, &area(top + y, 1), level, &mut banded);
+            }
+            assert_eq!(banded, whole, "{pw}x{ph} area ({left}, {top}): row tiling");
+        }
+
+        // Past the plane: the last two rows and a hostile origin are skipped.
+        let mut sensor = base_sensor();
+        sensor.width = 5;
+        sensor.height = 4;
+        let src: Vec<u16> = (0..20).map(|i| 1000 + i).collect();
+        for (top, ah) in [(2u32, 4u32), (u32::MAX, 3)] {
+            let geometry = Geometry {
+                active_left: 1,
+                active_top: top,
+                active_width: 4,
+                active_height: ah,
+                crop_origin_x: 0,
+                crop_origin_y: 0,
+                crop_width: 4,
+                crop_height: ah,
+                orientation: 1,
+            };
+            let mut plane = src.clone();
+            normalize_active_area_in_place(&sensor, &geometry, level, &mut plane);
+            for (i, (&got, &raw)) in plane.iter().zip(&src).enumerate() {
+                let (x, y) = (i as u32 % 5, i as u32 / 5);
+                let inside = x >= 1 && top != u32::MAX && y >= top;
+                let expected = if inside { level(raw, x, y) } else { raw };
+                assert_eq!(got, expected, "top {top} at ({x}, {y})");
+            }
+        }
+    }
+
+    /// SPEC-120 verify V-2 (`DEC-101` item 2): the framed warp never panics
+    /// on a view shorter than its geometry and stride imply, or on a stride
+    /// whose row offsets overflow (`run_passes` passes neither: the geometry
+    /// checks keep the view whole, and its fallback is `&[]`). Each read
+    /// falls back to 0 and every `dst` sample is still written, under a
+    /// radial warp and the identity, both strided arms.
+    #[test]
+    fn verify_framed_warp_on_a_short_view_or_a_hostile_stride_writes_without_a_panic() {
+        const SENTINEL: u16 = 0xBEEF;
+        let geometry = Geometry {
+            active_left: 2,
+            active_top: 1,
+            active_width: 4,
+            active_height: 3,
+            crop_origin_x: 1,
+            crop_origin_y: 1,
+            crop_width: 3,
+            crop_height: 2,
+            orientation: 6,
+        };
+        let out = oriented_dimensions(6, 3, 2);
+        let warp = |kr: [f64; 4]| crate::opcode::WarpRect {
+            kr,
+            kt: [0.0, 0.0],
+            cx: 0.5,
+            cy: 0.5,
+            planes: 1,
+        };
+        let full = [900u16; 12];
+        for warp in [warp([0.97, 0.21, 0.08, 0.03]), warp([1.0, 0.0, 0.0, 0.0])] {
+            for (view, stride) in [
+                (&full[..0], 4usize),
+                (&full[..1], 4),
+                (&full[..7], 4),
+                (&full[..], usize::MAX),
+                (&full[..], usize::MAX / 2 + 1),
+                (&full[..], 0),
+            ] {
+                let mut dst = vec![SENTINEL; (out.0 * out.1) as usize];
+                warp_framed_into(&warp, &geometry, out.0, view, stride, &mut dst, 1).unwrap();
+                assert!(
+                    dst.iter().all(|&v| v != SENTINEL),
+                    "{warp:?} view {} stride {stride}: every slot written",
+                    view.len()
+                );
+                assert!(
+                    dst.iter().all(|&v| v <= 900),
+                    "{warp:?} view {} stride {stride}: only view samples or 0",
+                    view.len()
+                );
+            }
+        }
     }
 
     /// SPEC-112 AC3: the framed warp keeps `apply_warp_into`'s refusals and
@@ -3231,12 +4037,12 @@ mod tests {
         };
         let mut dst = vec![7u16; 12];
         assert!(matches!(
-            warp_framed_into(&bad, &geometry, 4, 3, &active, &mut dst),
+            warp_framed_into(&bad, &geometry, 4, &active, 4, &mut dst, 1),
             Err(Error::UnsupportedWarpTangentialTerms { .. })
         ));
         bad.cx = f64::NAN;
         assert!(matches!(
-            warp_framed_into(&bad, &geometry, 4, 3, &active, &mut dst),
+            warp_framed_into(&bad, &geometry, 4, &active, 4, &mut dst, 1),
             Err(Error::NonFiniteWarpCoefficients)
         ));
         assert_eq!(dst, vec![7u16; 12], "nothing written on refusal");
@@ -3305,8 +4111,16 @@ mod tests {
                                     let n = (out.0 * out.1) as usize;
                                     let mut got = vec![SENTINEL; n];
                                     let mut want = vec![0u16; n];
-                                    warp_framed_into(warp, &g, out.0, out.1, &active, &mut got)
-                                        .unwrap();
+                                    warp_framed_into(
+                                        warp,
+                                        &g,
+                                        out.0,
+                                        &active,
+                                        g.active_width as usize,
+                                        &mut got,
+                                        1,
+                                    )
+                                    .unwrap();
                                     warp_then_gather(warp, &g, out, &active, &mut want);
                                     assert_eq!(
                                         got, want,

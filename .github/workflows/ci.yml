@@ -36,8 +36,13 @@ jobs:
       # has never passed is a deleted job; the sibling case is a gate that has
       # never FAILED, which cannot be told from one that never ran. So the
       # red-proof runs in CI beside the gate it proves.
-      - name: cost-audit goes red on an unfilled stage orchestration_cost
+      - name: cost-audit goes red on an unfilled stage orchestration_cost or wrong totals
         run: ./scripts/cost-audit-red-proof.sh
+
+      # PATCH-006. handback-sync takes a patch, and a spec or patch already
+      # archived under done/; its red-proof syncs each in a temp copy.
+      - name: handback-sync syncs a patch and an archived spec
+        run: ./scripts/handback-sync-red-proof.sh
 
       # Opt-in by existence: passes quietly until you run `just decisions-index`
       # once and commit the result. After that it fails if the index falls
@@ -81,6 +86,17 @@ jobs:
       # 60 characters; this also covers hand-named files (DECs, docs).
       - name: name-length-check — no tracked name over 150 bytes
         run: ./scripts/name-length-check.sh
+
+      # PATCH-008. No value read from or derived from a Photography Blog (-PB)
+      # corpus file in the committed code and data: such values live only in the
+      # local pin file outside the repository. CI has no pin file, so only check 1
+      # runs here (a -PB path beside a pin-shaped literal); check 2 runs where the
+      # files are. The red-proof plants both kinds in a temp copy with a synthetic
+      # pin file and shows each refused by file and line, with a clean control.
+      - name: pb-guard — no -PB-derived value in the committed tree
+        run: python3 scripts/pb-guard.py
+      - name: pb-guard goes red on a planted -PB value
+        run: ./scripts/pb-guard-red-proof.sh
 
       # SPEC-023 red-proof (oracle-must-be-shown-red covers gates, SPEC-003/FU-14):
       # a gate that has never gone red cannot be told from one that never ran.
@@ -277,6 +293,23 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: ./scripts/package-targets-check.sh
 
+  # PATCH-005 (STAGE-042 finding 5). The package-surface job above is a gate, so
+  # its red-proof runs beside it. Until PATCH-005 the check read the archive
+  # from a hard-coded target/package/, so with CARGO_TARGET_DIR pointed
+  # elsewhere it reported a missing archive or inspected a stale one; it now
+  # packages into a fresh temp target dir of its own. This job runs the check
+  # over temp copies with CARGO_TARGET_DIR outside them: a clean crate passes,
+  # a stale bad archive planted under target/package is ignored (no false red),
+  # and a package that cannot build fails despite a stale good archive planted
+  # there (no false green). Mirrors `just package-targets-check-red-proof`.
+  package-surface-red-proof:
+    name: rust / package surface red-proof — inspects the archive it built (must fail red)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: ./scripts/package-targets-check-red-proof.sh
+
   # SPEC-018. The `warp_opcode` fuzz target's own smoke run — AGENTS.md §12
   # bar 2: a fuzz target arrives with the parser IN THE SAME PR, and runs.
   # No prior fuzz target (`ifd`/`plane`/`develop`) has a CI job of its own
@@ -351,6 +384,30 @@ jobs:
       - run: mkdir -p fuzz/corpus/ljpeg
       - run: cargo +nightly fuzz run ljpeg fuzz/corpus/ljpeg fuzz/seeds/ljpeg -- -max_total_time=60
 
+  # PATCH-006 (signal fuzz-targets-without-a-ci-smoke-job). The `develop` and
+  # `demosaic` targets ran only by hand, while SPEC-091 to SPEC-093 and
+  # SPEC-121/SPEC-122 added the colour develop, the mono mixer, the developed
+  # mix and the threaded develops to them. Each gets the same 60s smoke run.
+  fuzz-develop:
+    name: rust / fuzz smoke — develop (60s)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+      - run: cargo install cargo-fuzz --locked
+      - run: mkdir -p fuzz/corpus/develop
+      - run: cargo +nightly fuzz run develop fuzz/corpus/develop fuzz/seeds/develop -- -max_total_time=60
+
+  fuzz-demosaic:
+    name: rust / fuzz smoke — demosaic (60s)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+      - run: cargo install cargo-fuzz --locked
+      - run: mkdir -p fuzz/corpus/demosaic
+      - run: cargo +nightly fuzz run demosaic fuzz/corpus/demosaic fuzz/seeds/demosaic -- -max_total_time=60
+
   # SPEC-094 (SPEC-061 verify F3). The public DNG writer's `dng_write` target
   # ran only locally (`just fuzz-dng-write`); it gets the same 60s smoke run
   # as every other target. The fuzz crate turns the `write` feature on.
@@ -366,6 +423,8 @@ jobs:
 
   # SPEC-056: rustdoc with warnings denied (both feature surfaces). 0.2.0
   # shipped 19 private intra-doc links because no job built the docs.
+  # PATCH-007: the same surfaces again with private items documented, so a
+  # broken link in a private item's doc fails too (26 had rotted unseen).
   docs:
     name: rust / docs (rustdoc -D warnings)
     runs-on: ubuntu-latest

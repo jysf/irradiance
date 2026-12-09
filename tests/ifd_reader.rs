@@ -180,7 +180,7 @@ fn manifest_pairs() -> (Manifest, CorpusRoot) {
     // CFA Bayer planes), never a silently-unchecked file.
     for p in CFA_CHECKED_ELSEWHERE {
         assert!(
-            manifest.get(p).is_some(),
+            manifest.holds(p),
             "{p} is listed as checked-elsewhere but is not in the manifest"
         );
         assert!(
@@ -189,7 +189,7 @@ fn manifest_pairs() -> (Manifest, CorpusRoot) {
         );
     }
     assert_eq!(
-        EXPECTED.len() + CFA_CHECKED_ELSEWHERE.len(),
+        EXPECTED.len() + manifest.expected_count(CFA_CHECKED_ELSEWHERE),
         manifest.files.len(),
         "the manifest has entries this test says nothing about — a corpus file with no \
          expected container reading here must be one checked elsewhere (the CFA Bayer \

@@ -20,8 +20,9 @@ Instructions for any AI agent working in this repository. Read this file first, 
     ColorChecker ΔE oracle (SPEC-035), is blocked on capturing the chart.
   - `PROJ-005` (public DNG writer for onyx's Darkroom v1) is **shipped** (closed
     2026-11-25): STAGE-017 (the writer) and STAGE-032 (its release, 0.2.7).
-  - The live release is **irradiance 0.2.7** on crates.io (2026-11-25), the first with
-    the opt-in `write` feature.
+  - The live release is **irradiance 0.3.0** on crates.io (2026-12-09), PROJ-006's
+    spectral monochrome mixer and five filter presets; 0.2.7 (2026-11-25) was the first
+    with the opt-in `write` feature.
   - Each project's `brief.md` is the source of truth; check `status:` there.
 
 See `.repo-context.yaml` for structured metadata.
@@ -208,7 +209,7 @@ borrowed band as soon as it has one.
   adopting it needs a `DEC-*` like any other dependency.
 - **Linter / Formatter:** `cargo clippy` (0.1.97) and `cargo fmt` (rustfmt 1.9.0).
   `cargo-deny` (0.19.9) enforces the licence policy.
-- **Hosting:** crates.io, published since 0.1.0 (DEC-028); 0.2.7 is the live
+- **Hosting:** crates.io, published since 0.1.0 (DEC-028); 0.3.0 is the live
   version. Releases are two-phase release specs: the build preps, the maintainer
   tags and runs `cargo publish`. crustyimg can depend on a registry version; its
   `raw-develop` integration is tracked in crustyimg's own STAGE-056.
@@ -285,6 +286,8 @@ and `just doc-check-red-proof`; `SPEC-096` added `just wasm-check` and
 measurements, not gates); `SPEC-071` added `just fuzz-ljpeg` (the SOF-3
 decoder's fuzz target, `SPEC-038`, which until then had no recipe) and listed
 all seven of these in the block, which had fallen behind `app.just`;
+`PATCH-006` added `just fuzz-demosaic` (the demosaic target, `SPEC-032`, which had no
+recipe), `just handback-sync-red-proof`, and CI smoke jobs for `develop` and `demosaic`;
 `SPEC-072` moved `just test` onto the optimised `corpus` cargo profile
 (`test` plus opt-level 3, so assertions and overflow checks stay on; DEC-066),
 which runs the full corpus suite in about 2.5 minutes instead of about 37, and
@@ -517,6 +520,13 @@ cargo deny --manifest-path fuzz/Cargo.toml check licenses
 #              `cargo build --release --features irr`.
 ./scripts/package-targets-check.sh
 
+# package-targets-check-red-proof — the check packages into a temp target dir
+#              of its own and inspects that archive, never target/package/
+#              (PATCH-005): with CARGO_TARGET_DIR elsewhere, a clean crate
+#              passes, a planted stale archive is ignored, and an unbuildable
+#              package fails. Temp copies; working tree untouched.
+./scripts/package-targets-check-red-proof.sh
+
 # msrv       — compile the whole target set against EXACTLY the pinned 1.90.0.
 #              ⚠ The `~/.cargo/bin/` prefix is the THIRD instance of the
 #              `+toolchain` trap: a bare `cargo +1.90.0 check` fails with
@@ -553,9 +563,19 @@ PATH="$HOME/.cargo/bin:$PATH" ~/.cargo/bin/cargo +nightly fuzz run plane \
 #              Orientation's own fuzz target (SPEC-014): attacker-controlled
 #              crop origin, crop size, ActiveArea and orientation. Same
 #              +toolchain trap and seed/corpus split as `fuzz` above.
+#              CI runs it too, as `rust / fuzz smoke — develop (60s)` (PATCH-006).
 mkdir -p fuzz/corpus/develop
 PATH="$HOME/.cargo/bin:$PATH" ~/.cargo/bin/cargo +nightly fuzz run develop \
     fuzz/corpus/develop fuzz/seeds/develop -- -max_total_time=60
+
+# fuzz-demosaic — the Bayer demosaic's fuzz target (SPEC-032; recipe PATCH-006):
+#              parse, unpack, demosaic, then the colour develop whole and by
+#              row band, the mono mixer and the developed mix. Same +toolchain
+#              trap and seed/corpus split as `fuzz` above. CI runs it too, as
+#              `rust / fuzz smoke — demosaic (60s)` (PATCH-006).
+mkdir -p fuzz/corpus/demosaic
+PATH="$HOME/.cargo/bin:$PATH" ~/.cargo/bin/cargo +nightly fuzz run demosaic \
+    fuzz/corpus/demosaic fuzz/seeds/demosaic -- -max_total_time=60
 
 # fuzz-warp   — the OpcodeList byte-stream parser's own fuzz target
 #              (SPEC-018): real OpcodeList3 bytes are attacker-influenced
@@ -638,8 +658,19 @@ cargo run --release --all-features --example perf-bench
 #              crates.io baseline, the latest published version. Not
 #              `--baseline-rev`: a git baseline clones the whole repo, and tags
 #              cut before SPEC-074 hold names that crash that clone. Needs
-#              cargo-semver-checks installed. Not a CI gate.
+#              cargo-semver-checks installed. Not a CI gate. Downloads the
+#              baseline. `just semver-check release_type="minor"` runs it with
+#              the release type passed and the guard below.
 cargo semver-checks
+
+# semver-check-offline — the same check with no download (PATCH-008,
+#              PATCH-009): the baseline is the cached published crate, the
+#              release type is passed (`minor` default, `patch`; `major`
+#              refused, it checks nothing), both feature sets run, and each
+#              must report a positive number of checks. Needs a Cargo.lock
+#              whose packages are cached (the main checkout's). Raise
+#              `baseline` after each publish. The form a release cycle runs.
+just semver-check-offline baseline="0.2.7" release_type="minor"
 ```
 
 Oracle commands (run as **tools**, never linked) live in
@@ -831,9 +862,11 @@ number.
 
 ```bash
 just handback-sync SPEC-042         # transcribe reported cost → cost.sessions
+just handback-sync PATCH-006        # a patch's verify handback, the same way
 ```
 
-`handback-sync` is idempotent (it stamps `synced_at`) and **exits 1 if any
+`handback-sync` takes a spec or a patch, archived under `done/` or not. It is
+idempotent (it stamps `synced_at`) and **exits 1 if any
 handoff hasn't handed back cleanly**, naming which one and why. The orchestrator
 **never estimates a delegated cycle's cost** — an invented number is worse than
 no number, because it looks real in every downstream rollup.
@@ -1559,7 +1592,9 @@ template provenance (0.6.38), not the app's version (see `docs/versioning.md`).
 
 **Publishing is the maintainer's.** A release spec's build stops prep-complete; the
 maintainer merges the Phase-1 PR, confirms the manifest shows the new version, tags,
-and runs `cargo publish` (the release-spec template's Phase 2).
+and runs `cargo publish` (the release-spec template's Phase 2). Publish from a fresh worktree of
+the tagged SHA (or `cargo update` first): `Cargo.lock` is gitignored, so an old
+checkout's lock can pin yanked versions into the package (PATCH-009).
 
 ---
 

@@ -55,6 +55,22 @@ fn main() -> std::process::ExitCode {
         }
     }
 
+    // PATCH-008: the -PB files' entries and pins come only from the local pin
+    // file; say whether it was merged, since without it those files are not
+    // listed above at all.
+    if manifest.local {
+        println!(
+            "local-pins: present  {} — the -PB files' entries and pins are merged",
+            corpus::local_pins_path().display()
+        );
+    } else {
+        println!(
+            "local-pins: SKIP     {} absent — every test skips the -PB files by name. \
+             Recreate it with scripts/local-pins.py.",
+            corpus::local_pins_path().display()
+        );
+    }
+
     let total = manifest.files.len();
     let present = total - missing;
     for line in corpus::preflight_summary(

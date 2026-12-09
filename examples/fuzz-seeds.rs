@@ -353,9 +353,10 @@ fn plane_seeds() -> Vec<(&'static str, Vec<u8>)> {
         ),
         (
             // SPEC-053 (DEC-047): a Compression-7 DNG declaring 6 x 4 whose
-            // SOF-3 frame is the equal-area transpose (4 wide x 6 lines). The
-            // pre-decode shape binding refuses it with LjpegPlaneShapeMismatch
-            // where it used to decode to a mis-strided Ok.
+            // SOF-3 frame is the equal-count transpose (4 wide x 6 lines).
+            // Refused with LjpegPlaneShapeMismatch under DEC-047; since
+            // SPEC-119 (DEC-100) a strip binds only its sample count, so it
+            // decodes, in TIFF order. The bytes are unchanged.
             "compression7-transposed-frame",
             {
                 let samples: Vec<u16> = (0..24u32).map(|i| (i * 131 % 4096) as u16).collect();
@@ -388,18 +389,153 @@ fn plane_seeds() -> Vec<(&'static str, Vec<u8>)> {
             aliased_strips_seed(),
         ),
     ];
+    // SPEC-117 (DEC-098): a DNG 1.0 Compression-7 strip whose scan carries
+    // category-16 codes, so the plane target reaches the legacy arms of both
+    // entropy paths (no other seed is a DNG before 1.1 with a SOF-3 plane).
+    seeds.push(("compression7-dng10-category16", dng10_category16_seed()));
     // SPEC-097 (DEC-085): a SOF-3 precision below BitsPerSample now gets past
     // the precision check into the decode, on a strip and on a tile.
     seeds.extend(precision_below_bps_seeds());
     // SPEC-058: the tile path.
     seeds.extend(tiled_seeds());
+    // SPEC-119 (DEC-100): a reshaped strip, which decodes, and a reshaped
+    // tile, which is refused as unsupported.
+    seeds.extend(reshaped_frame_seeds());
     // SPEC-068: one seed per unit kind the differential must reach.
     seeds.extend(unit_seeds());
     seeds
 }
 
+/// `SPEC-119` (`DEC-100`): two hand-encoded SOF-3 frames, copied from
+/// `tests/ljpeg_reshaped_frames.rs` (encoded by hand from T.81 Annex H at
+/// SPEC-119's design, not by `encode_scan`, and from no corpus file,
+/// `DEC-003`), each in a 16-bit monochrome `LinearRaw` DNG from the SPEC-057
+/// test writer. R2: a 6 x 4 strip coded X = 6, Y = 2, Nf = 2, which decodes
+/// to `1000 + 100 * row + col`. T2: a 16 x 16 tile coded X = 32, Y = 8, Nf =
+/// 1, refused as `LjpegReshapedTileUnsupported`.
+fn reshaped_frame_seeds() -> Vec<(&'static str, Vec<u8>)> {
+    use dng_writer::{
+        write_dng, DngDescription, DngMeta, IfdLayout, Organisation, Payload, PlaneKind,
+    };
+    const R2_FRAME: [u8; 99] = [
+        0xff, 0xd8, 0xff, 0xc3, 0x00, 0x0e, 0x10, 0x00, 0x02, 0x00, 0x06, 0x02, 0x01, 0x11, 0x00,
+        0x02, 0x11, 0x00, 0xff, 0xc4, 0x00, 0x24, 0x00, 0x00, 0x00, 0x00, 0x00, 0x11, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05,
+        0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10, 0xff, 0xda, 0x00, 0x0a,
+        0x02, 0x01, 0x00, 0x02, 0x00, 0x01, 0x00, 0x00, 0x78, 0x3e, 0x77, 0x83, 0xe8, 0x14, 0x28,
+        0x50, 0xa3, 0xe0, 0x3e, 0x01, 0x42, 0x85, 0x0a, 0x46, 0x42, 0x32, 0x05, 0x0a, 0x14, 0x28,
+        0xf8, 0x0f, 0x80, 0x50, 0xa1, 0x42, 0xbf, 0xff, 0xd9,
+    ];
+    const T2_FRAME: [u8; 271] = [
+        0xff, 0xd8, 0xff, 0xc3, 0x00, 0x0b, 0x10, 0x00, 0x08, 0x00, 0x20, 0x01, 0x01, 0x11, 0x00,
+        0xff, 0xc4, 0x00, 0x24, 0x00, 0x00, 0x00, 0x00, 0x00, 0x11, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
+        0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10, 0xff, 0xda, 0x00, 0x08, 0x01, 0x01, 0x00,
+        0x01, 0x00, 0x00, 0x78, 0x3e, 0x70, 0xc3, 0x0c, 0x30, 0xc3, 0x0c, 0x30, 0xc3, 0x0c, 0x30,
+        0xc3, 0x0c, 0xf5, 0x43, 0x0c, 0x30, 0xc3, 0x0c, 0x30, 0xc3, 0x0c, 0x30, 0xc3, 0x0c, 0x34,
+        0x64, 0x06, 0x18, 0x61, 0x86, 0x18, 0x61, 0x86, 0x18, 0x61, 0x86, 0x18, 0x67, 0xaa, 0x18,
+        0x61, 0x86, 0x18, 0x61, 0x86, 0x18, 0x61, 0x86, 0x18, 0x61, 0xa3, 0x20, 0x30, 0xc3, 0x0c,
+        0x30, 0xc3, 0x0c, 0x30, 0xc3, 0x0c, 0x30, 0xc3, 0x3d, 0x50, 0xc3, 0x0c, 0x30, 0xc3, 0x0c,
+        0x30, 0xc3, 0x0c, 0x30, 0xc3, 0x0d, 0x19, 0x01, 0x86, 0x18, 0x61, 0x86, 0x18, 0x61, 0x86,
+        0x18, 0x61, 0x86, 0x19, 0xea, 0x86, 0x18, 0x61, 0x86, 0x18, 0x61, 0x86, 0x18, 0x61, 0x86,
+        0x18, 0x68, 0xc8, 0x0c, 0x30, 0xc3, 0x0c, 0x30, 0xc3, 0x0c, 0x30, 0xc3, 0x0c, 0x30, 0xcf,
+        0x54, 0x30, 0xc3, 0x0c, 0x30, 0xc3, 0x0c, 0x30, 0xc3, 0x0c, 0x30, 0xc3, 0x46, 0x40, 0x61,
+        0x86, 0x18, 0x61, 0x86, 0x18, 0x61, 0x86, 0x18, 0x61, 0x86, 0x7a, 0xa1, 0x86, 0x18, 0x61,
+        0x86, 0x18, 0x61, 0x86, 0x18, 0x61, 0x86, 0x1a, 0x32, 0x03, 0x0c, 0x30, 0xc3, 0x0c, 0x30,
+        0xc3, 0x0c, 0x30, 0xc3, 0x0c, 0x33, 0xd5, 0x0c, 0x30, 0xc3, 0x0c, 0x30, 0xc3, 0x0c, 0x30,
+        0xc3, 0x0c, 0x30, 0xd1, 0x90, 0x18, 0x61, 0x86, 0x18, 0x61, 0x86, 0x18, 0x61, 0x86, 0x18,
+        0x61, 0x9e, 0xa8, 0x61, 0x86, 0x18, 0x61, 0x86, 0x18, 0x61, 0x86, 0x18, 0x61, 0x87, 0xff,
+        0xd9,
+    ];
+    let dng = |(width, height): (u32, u32), organisation: Organisation, chunk: &[u8]| {
+        write_dng(&DngDescription {
+            order: tiff::Order::Little,
+            layout: IfdLayout::SensorInIfd0,
+            width,
+            height,
+            bits_per_sample: 16,
+            kind: PlaneKind::LinearRaw,
+            organisation,
+            payload: Payload::Encoded {
+                compression: 7,
+                chunks: vec![chunk.to_vec()],
+            },
+            meta: DngMeta::default(),
+            opcode_lists: [None, None, None],
+            extra_tags: Vec::new(),
+            fault: None,
+        })
+        .expect("reshaped-frame seed description is valid")
+    };
+    vec![
+        (
+            "compression7-reshaped-strip",
+            dng(
+                (6, 4),
+                Organisation::Strips { rows_per_strip: 4 },
+                &R2_FRAME,
+            ),
+        ),
+        (
+            "compression7-reshaped-tile",
+            dng(
+                (16, 16),
+                Organisation::Tiles {
+                    tile_width: 16,
+                    tile_length: 16,
+                    edge_fill: 0,
+                },
+                &T2_FRAME,
+            ),
+        ),
+    ]
+}
+
+/// `SPEC-117` (`DEC-098`): a VALID 4 x 2 monochrome `LinearRaw` DNG 1.0.0.0
+/// whose one Compression-7 strip is SPEC-117's hand-encoded B-LEGACY stream
+/// (16-bit, predictor 1, three category-16 codes each followed by the legacy
+/// `0x7FFF`), copied from `tests/ljpeg_category16.rs`, which decodes it to `0 5
+/// 32773 32770 / 32768 100 101 65535`. Encoded by hand from T.81 and the
+/// pre-1.1 rule, not by any encoder here and not from any corpus file
+/// (`DEC-003`).
+fn dng10_category16_seed() -> Vec<u8> {
+    #[rustfmt::skip]
+    const B_LEGACY: [u8; 71] = [
+        0xFF, 0xD8,
+        0xFF, 0xC3, 0x00, 0x0B, 0x10, 0x00, 0x02, 0x00, 0x04, 0x01, 0x01, 0x11, 0x00,
+        0xFF, 0xC4, 0x00, 0x1A, 0x00,
+        0x00, 0x02, 0x03, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x10, 0x0E, 0x01, 0x02, 0x03, 0x07, 0x0F,
+        0xFF, 0xDA, 0x00, 0x08, 0x01, 0x01, 0x00, 0x01, 0x00, 0x00,
+        0x1F, 0xFF, 0x00, 0xF5, 0x1F, 0xFF, 0x00, 0xE8, 0x3F, 0xFF, 0x00, 0xF8, 0x03, 0x1C, 0xF1,
+        0x9F,
+        0xFF, 0xD9,
+    ];
+    const DNG_VERSION: u16 = 50706;
+    const STREAM_AT: u32 = 256;
+    let order = tiff::Order::Little;
+    let mut entries = tiff::compression7_entries(order, 4, 2, 16);
+    entries.extend([
+        tiff::long(tiff::STRIP_OFFSETS, STREAM_AT),
+        tiff::long(tiff::STRIP_BYTE_COUNTS, B_LEGACY.len() as u32),
+        tiff::inline_bytes(DNG_VERSION, [1, 0, 0, 0], 4, order),
+    ]);
+    entries.sort_by_key(|e| e.tag); // TIFF 6.0 §2: ascending tag order
+    let mut data = tiff::tiff(order, 8, &[tiff::Ifd::new(8, entries, 0)]);
+    assert!(
+        data.len() <= STREAM_AT as usize,
+        "the IFD overran the stream"
+    );
+    data.resize(STREAM_AT as usize, 0);
+    data.extend_from_slice(&B_LEGACY);
+    data
+}
+
 /// `SPEC-068` (`DEC-063`): seeds for the plane target's units differential,
-/// one per unit kind. The target takes `max_band_rows = 1 + (last byte % 64)`,
+/// one per unit kind: strip bands with whole-byte rows, strip bands whose rows
+/// are not whole bytes (each row padded to a byte, `DEC-097`; there is no
+/// uncompressed whole-strip unit), and tile rows. The target takes
+/// `max_band_rows = 1 + (last byte % 64)`,
 /// so each seed ends in one byte past every strip or tile that picks its band.
 fn unit_seeds() -> Vec<(&'static str, Vec<u8>)> {
     use dng_writer::{write_dng, DngDescription, DngMeta, IfdLayout, Organisation, Payload};
@@ -414,10 +550,10 @@ fn unit_seeds() -> Vec<(&'static str, Vec<u8>)> {
     let mut banded = strips_seed(4, 7, 12, 3, &ramp(4 * 7, 12));
     banded.push(0x01);
     // A 12-bit 5 x 6 plane in strips of 2 rows: rows of 60 bits are NOT whole
-    // bytes, so each strip is one unit whatever the band (the trailing 0x00
-    // asks for bands of 1 row).
-    let mut whole_strips = strips_seed(5, 6, 12, 2, &ramp(5 * 6, 12));
-    whole_strips.push(0x00);
+    // bytes, so each row is padded to 8 bytes (DEC-097) and each strip still
+    // splits into bands (the trailing 0x00 asks for bands of 1 row).
+    let mut odd_bands = strips_seed(5, 6, 12, 2, &ramp(5 * 6, 12));
+    odd_bands.push(0x00);
     // An 8-bit 16 x 10 plane in 8 x 4 tiles: three tile rows, the last one
     // clipped to 2 rows.
     let mut tile_rows = write_dng(&DngDescription {
@@ -442,14 +578,14 @@ fn unit_seeds() -> Vec<(&'static str, Vec<u8>)> {
     tile_rows.push(0x02);
     vec![
         ("units-strip-bands-12bit-short-last", banded),
-        ("units-whole-strips-12bit-odd-width", whole_strips),
+        ("units-strip-bands-12bit-odd-width", odd_bands),
         ("units-tile-rows-partial-last", tile_rows),
     ]
 }
 
 /// A one-IFD, little-endian, uncompressed `width x height` plane at `bits`
-/// (12 here: an MSB-first bitstream per strip, each strip's last byte padded,
-/// `DEC-008`), cut into strips of `rows_per_strip` rows. The strip arrays live
+/// (12 here: an MSB-first bitstream per row, each row's last byte padded,
+/// `DEC-008`, `DEC-097`), cut into strips of `rows_per_strip` rows. The strip arrays live
 /// at 256 and 384; the payload starts at 512.
 fn strips_seed(width: u32, height: u32, bits: u32, rows_per_strip: u32, plane: &[u16]) -> Vec<u8> {
     let order = tiff::Order::Little;
@@ -469,9 +605,11 @@ fn strips_seed(width: u32, height: u32, bits: u32, rows_per_strip: u32, plane: &
         }
         out
     };
+    // Each row packed on its own (TIFF 6.0 §3); a strip is its rows
+    // concatenated.
     let strips: Vec<Vec<u8>> = plane
         .chunks((rows_per_strip * width) as usize)
-        .map(pack)
+        .map(|strip| strip.chunks(width as usize).flat_map(pack).collect())
         .collect();
     let count = strips.len() as u32;
     let mut entries = vec![
@@ -792,7 +930,132 @@ fn develop_seeds() -> Vec<(&'static str, Vec<u8>)> {
     seeds.push(("compression7-sof3", compression7_seed()));
     // SPEC-058: tiled planes, so develop is fuzzed past the tile unpack.
     seeds.extend(tiled_seeds());
+    // PATCH-007 (PATCH-006/V-3): a colour-calibrated CFA under option bit 6,
+    // so the developed mix runs to its strips. No seed above carries a colour
+    // matrix, so every mono-mix develop stopped at the calibration refusal.
+    let colour = colour_mix_seed();
+    for (name, byte) in [
+        ("mono-mix-colour-default", 0b100_0000u8),
+        ("mono-mix-colour-full-unoriented", 0b100_0011u8),
+    ] {
+        let mut seed = colour.clone();
+        seed.push(byte);
+        seeds.push((name, seed));
+    }
+    // PATCH-008 (signal no-fuzz-seed-reaches-the-mix-ca-arm): the same CFA with
+    // a three-plane WarpRectilinear whose red and blue sets differ from
+    // green's, so the developed mix takes its chromatic-aberration arm
+    // (`mix_strips_shifted`). Option bytes: the standard crop at warp_alpha 1
+    // and at 0.5 (bits 2-3 = 10), both with mono_mix (bit 6).
+    let ca = colour_ca_seed();
+    for (name, byte) in [
+        ("mono-mix-colour-ca-default", 0b100_0000u8),
+        ("mono-mix-colour-ca-alpha-half", 0b100_1000u8),
+    ] {
+        let mut seed = ca.clone();
+        seed.push(byte);
+        seeds.push((name, seed));
+    }
     seeds
+}
+
+/// PATCH-008 (signal `no-fuzz-seed-reaches-the-mix-ca-arm`): `colour_mix_seed`
+/// with a mandatory `OpcodeList3` `WarpRectilinear` of `N = 3`, one set per
+/// plane (red, green, blue), whose red and blue differ from green, so the
+/// developed mix runs its CA step (`DEC-088`, `mix_strips_shifted`). The sets
+/// are `tests/plane_warp.rs`'s synthetic `AC1_*` sets, as `src/warp.rs`'s
+/// tests use them; `cx = cy = 0.5`, `kt = 0`. No corpus file (`DEC-003`).
+fn colour_ca_seed() -> Vec<u8> {
+    let sets: [[f64; 4]; 3] = [
+        [1.08, -0.04, -0.05, 0.01],
+        [1.0, -0.05, -0.05, 0.0],
+        [0.94, -0.06, -0.04, 0.0],
+    ];
+    let mut params = 3u32.to_be_bytes().to_vec();
+    for kr in sets {
+        for v in kr.into_iter().chain([0.0, 0.0]) {
+            params.extend_from_slice(&v.to_be_bytes());
+        }
+    }
+    for v in [0.5f64, 0.5] {
+        params.extend_from_slice(&v.to_be_bytes());
+    }
+    let warp = opcode::opcode_list(&[opcode::raw_opcode(1, 0x0104_0000, 0, &params)]);
+    colour_seed(Some(warp))
+}
+
+/// PATCH-007 (PATCH-006/V-3): an 8×6 RGGB 16-bit CFA with an `ActiveArea`
+/// (rows 1..6, cols 1..7) and the colour calibration the developed mix needs
+/// (`ColorMatrix1`/`2`, `ForwardMatrix1`/`2`, both illuminants and
+/// `AsShotNeutral`; the synthetic numbers `tests/determinism.rs` uses). Before
+/// it, neither the `develop` nor the `demosaic` 60 s smoke reached
+/// `developed_mix_strips`: a panic planted there survived about 1.7M and 1.9M
+/// runs. Built with `tests/support/dng_writer.rs`; no corpus file (`DEC-003`).
+fn colour_mix_seed() -> Vec<u8> {
+    colour_seed(None)
+}
+
+/// [`colour_mix_seed`]'s CFA and calibration, with `list3` as its
+/// `OpcodeList3` (`None` for the plain seed, whose bytes are unchanged).
+fn colour_seed(list3: Option<Vec<u8>>) -> Vec<u8> {
+    use dng_writer::{
+        write_dng, DngDescription, DngMeta, IfdLayout, Organisation, Payload, PlaneKind,
+    };
+    let matrix = |rows: [[i32; 3]; 3]| -> Vec<(i32, i32)> {
+        rows.iter()
+            .flat_map(|row| row.iter().map(|&num| (num, 10_000)))
+            .collect()
+    };
+    let (width, height) = (8u32, 6u32);
+    write_dng(&DngDescription {
+        order: tiff::Order::Little,
+        layout: IfdLayout::SensorInIfd0,
+        width,
+        height,
+        bits_per_sample: 16,
+        kind: PlaneKind::Cfa {
+            repeat_dim: [2, 2],
+            pattern: vec![0, 1, 1, 2],
+            plane_color: vec![0, 1, 2],
+        },
+        organisation: Organisation::Strips {
+            rows_per_strip: height,
+        },
+        payload: Payload::Samples((0..48u16).map(|i| 1000 + i * 613).collect()),
+        meta: DngMeta {
+            black_level: Some(vec![512]),
+            white_level: Some(vec![65535]),
+            active_area: Some([1, 1, 6, 7]),
+            color_matrix_1: Some(matrix([
+                [8000, -2000, -500],
+                [-4000, 12000, 2000],
+                [-1000, 2500, 7000],
+            ])),
+            color_matrix_2: Some(matrix([
+                [7000, -1500, -500],
+                [-4500, 12500, 2000],
+                [-800, 2000, 6000],
+            ])),
+            forward_matrix_1: Some(matrix([
+                [6000, 3000, 642],
+                [2000, 7000, 1000],
+                [1000, 1000, 6249],
+            ])),
+            forward_matrix_2: Some(matrix([
+                [6500, 2500, 642],
+                [2500, 6800, 700],
+                [500, 1200, 6549],
+            ])),
+            calibration_illuminant_1: Some(17),
+            calibration_illuminant_2: Some(21),
+            as_shot_neutral: Some(vec![(9, 20), (1, 1), (31, 50)]),
+            ..DngMeta::default()
+        },
+        opcode_lists: [None, None, list3],
+        extra_tags: Vec::new(),
+        fault: None,
+    })
+    .expect("the colour mix seed description is valid")
 }
 
 /// `SPEC-063` seeds for the `develop` target's options byte: an 8×6 plane
@@ -1055,6 +1318,27 @@ fn demosaic_seeds() -> Vec<(&'static str, Vec<u8>)> {
         // SPEC-045: a valid Compression-7 (mono) plane — the public SOF-3
         // unpack runs in full, then the demosaic is a typed rejection.
         ("compression7-sof3", compression7_seed()),
+        // PATCH-007 (PATCH-006/V-3): a colour-calibrated CFA, so the
+        // target's mono-mix develops run to `developed_mix_strips`. The
+        // target reads its choices from the input's last 14 bytes (`pick(n)`
+        // is the n-th byte from the end), so the seed ends in 13 zeros and a
+        // 6: rows 0..6, every buffer exact, the luminance weights, option
+        // byte 0 (the standard crop, oriented, warp_alpha 1).
+        ("colour-cfa-calibrated", {
+            let mut seed = colour_mix_seed();
+            seed.extend_from_slice(&[0; 13]);
+            seed.push(6);
+            seed
+        }),
+        // PATCH-008 (signal no-fuzz-seed-reaches-the-mix-ca-arm): the same
+        // tail on the CA seed, so the mono-mix develops take
+        // `mix_strips_shifted`.
+        ("colour-cfa-calibrated-ca", {
+            let mut seed = colour_ca_seed();
+            seed.extend_from_slice(&[0; 13]);
+            seed.push(6);
+            seed
+        }),
     ]
     .into_iter()
     // SPEC-058: tiled Bayer planes, which unpack AND demosaic.
@@ -1268,7 +1552,8 @@ fn lj_encode_scan(diffs: &[i32], restart_interval: usize) -> Vec<u8> {
 /// The round-trip LJ92 encoder: final `u16` samples (row-major, `cols*rows`) in,
 /// a complete single-component SOF-3 stream out. Prediction mirrors
 /// `reconstruct` exactly, computing each difference in the point-transformed
-/// domain.
+/// domain. A restart interval must be whole rows (T.81 H.1.1, `DEC-096`), and
+/// the first row of each interval predicts from the left (H.1.2.1, `SPEC-115`).
 fn lj_encode(
     samples: &[u16],
     cols: usize,
@@ -1279,6 +1564,10 @@ fn lj_encode(
     restart_interval: usize,
 ) -> Vec<u8> {
     assert_eq!(samples.len(), cols * rows, "samples must be cols*rows");
+    assert!(
+        restart_interval.is_multiple_of(cols),
+        "T.81 H.1.1: a restart interval is whole rows (DEC-096)"
+    );
     let pt = point_transform;
     let v: Vec<i32> = samples.iter().map(|&s| i32::from(s >> pt)).collect();
     let initial = {
@@ -1292,14 +1581,15 @@ fn lj_encode(
     let mut diffs: Vec<i32> = Vec::with_capacity(samples.len());
     let mut idx = 0usize;
     let mut count = 0usize;
-    for r in 0..rows {
+    for _row in 0..rows {
         for c in 0..cols {
             if restart_interval > 0 && count == restart_interval {
                 count = 0;
             }
+            // The first row of the scan or of a restart interval: Ra.
             let px = if count == 0 {
                 initial
-            } else if r == 0 {
+            } else if count < cols {
                 v[idx - 1]
             } else if c == 0 {
                 v[idx - cols]
@@ -1367,6 +1657,9 @@ fn ljpeg_seeds() -> Vec<(&'static str, Vec<u8>)> {
         ("valid-pred7-p16", 4, 3, 16, 7, 0, 0),
         ("valid-pt2-p12", 4, 3, 12, 1, 2, 0),
         ("valid-restart-p8", 4, 4, 8, 1, 0, 4),
+        // SPEC-115: predictor 2 over two-row intervals, where the interval's
+        // first row (Ra) and the sample above (Rb) differ.
+        ("valid-restart-pred2-p8", 4, 4, 8, 2, 0, 8),
     ];
     for &(name, cols, rows, precision, predictor, pt, ri) in valid {
         let samples = lj_gen_samples(cols * rows, precision, pt, 0x1357 ^ u32::from(predictor));
@@ -1375,6 +1668,24 @@ fn ljpeg_seeds() -> Vec<(&'static str, Vec<u8>)> {
             lj_encode(&samples, cols, rows, precision, predictor, pt, ri),
         ));
     }
+
+    // Hostile (SPEC-115, DEC-096): `valid-restart-p8` with its `Ri` patched
+    // 4 -> 6, an interval that ends mid-row. parse_headers →
+    // LjpegRestartIntervalNotWholeRows { restart_interval: 6, mcus_per_row: 4 }.
+    seeds.push(("restart-not-whole-rows", {
+        let mut d = seeds
+            .iter()
+            .find(|(name, _)| *name == "valid-restart-p8")
+            .map(|(_, bytes)| bytes.clone())
+            .expect("valid-restart-p8 is built above");
+        let dri = d
+            .windows(2)
+            .position(|w| w == [0xFF, LJ_MARKER_DRI])
+            .expect("valid-restart-p8 carries a DRI");
+        assert_eq!(&d[dri + 4..dri + 6], &[0x00, 0x04], "Ri is 4");
+        d[dri + 5] = 0x06;
+        d
+    }));
 
     let (flat_bits, flat_huffval) = lj_flat_table_bytes();
 
@@ -1479,7 +1790,8 @@ fn write_seeds(
 /// (`tests/support/dng_write_fuzz.rs`): one per framing, one with each opcode
 /// list, and one per refusal that is cheap to reach; SPEC-081 adds one with
 /// every metadata field set and one per metadata refusal; SPEC-082 adds one
-/// with a preview (and one gray) and one per preview refusal.
+/// with a preview (and one gray) and one per preview refusal; SPEC-118 adds
+/// two opcode-version cases and two opcode refusals.
 fn dng_write_seeds() -> Vec<(&'static str, Vec<u8>)> {
     use dng_write_fuzz::{baseline, encode, with_all_metadata, with_preview, Case};
     let with = |f: &dyn Fn(&mut Case)| {
@@ -1501,6 +1813,11 @@ fn dng_write_seeds() -> Vec<(&'static str, Vec<u8>)> {
     let fix_bad_pixels_list =
         opcode::opcode_list(&[opcode::raw_opcode(5, 0x0103_0000, 0, &[0; 8])]);
     let optional = opcode::opcode_list(&[opcode::raw_opcode(99, 0x0103_0000, 1, &[1, 2, 3])]);
+    // A `WarpRectilinear2` (ID 14) of N = 1, 176 parameter bytes, declaring
+    // `version` with `flags`: 196 bytes, inside the one-byte list length.
+    let warp_2 = |version: u32, flags: u32| {
+        opcode::opcode_list(&[opcode::raw_opcode(14, version, flags, &[0; 176])])
+    };
     vec![
         (
             "full-sensor",
@@ -1577,6 +1894,26 @@ fn dng_write_seeds() -> Vec<(&'static str, Vec<u8>)> {
         (
             "refuse-empty-opcode-list",
             with(&|c| c.lists[1] = Some(Vec::new())),
+        ),
+        // SPEC-118: a mandatory WarpRectilinear2 (1.6.0.0) raises both
+        // versions; an optional opcode declaring 1.8.0.0 is copied and raises
+        // nothing; a mandatory one declaring 1.8.0.0 is refused; and a
+        // malformed list 3 is refused now that every list is walked.
+        (
+            "opcode-version-1-6",
+            with(&|c| c.lists[2] = Some(warp_2(0x0106_0000, 0))),
+        ),
+        (
+            "opcode-optional-1-8",
+            with(&|c| c.lists[2] = Some(warp_2(0x0108_0000, 1))),
+        ),
+        (
+            "refuse-opcode-version",
+            with(&|c| c.lists[2] = Some(warp_2(0x0108_0000, 0))),
+        ),
+        (
+            "refuse-malformed-list-3",
+            with(&|c| c.lists[2] = Some(vec![0xFF])),
         ),
         // SPEC-081 §6: every metadata field set, and one seed per new refusal.
         ("all-metadata", encode(&with_all_metadata())),

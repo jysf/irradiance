@@ -15,6 +15,11 @@
 //!    otherwise the active-area cut.
 //! 4. On `Ok` with a preview (`SPEC-082`), `previews()` yields exactly one
 //!    `Ok` preview whose bytes are the caller's JPEG; without one, none.
+//! 5. `SPEC-118`, `DEC-099`: on `Ok`, IFD0's `DNGVersion` and
+//!    `DNGBackwardVersion` equal what an independent walk of the opcode
+//!    headers (`dng_write_fuzz::version_rule`) gives; on
+//!    `Err(UnsupportedOpcodeVersion)`, that walk finds a mandatory opcode
+//!    above 1.7.1.0.
 //!
 //! Run with the rustup shim first on PATH (see `fuzz_targets/ifd.rs`):
 //!
@@ -30,6 +35,7 @@ use libfuzzer_sys::fuzz_target;
 use irradiance::dng::write::{write_into, written_len, Framing};
 use irradiance::ifd::{ActiveArea, Container};
 use irradiance::plane::unpack_into;
+use irradiance::Error;
 
 #[path = "../../tests/support/dng_write_fuzz.rs"]
 mod dng_write_fuzz;
@@ -41,9 +47,21 @@ fuzz_target!(|data: &[u8]| {
     let (w, h) = (case.width, case.height);
     let budget = usize::from(case.max_pixels);
 
+    let rule = dng_write_fuzz::version_rule([
+        options.opcode_list_1,
+        options.opcode_list_2,
+        options.opcode_list_3,
+    ]);
+
     let len = written_len(&case.samples, w, h, &options, budget);
     let len = match len {
         Err(e) => {
+            if let Error::UnsupportedOpcodeVersion { .. } = e {
+                assert!(
+                    rule.is_some_and(|r| r.too_new),
+                    "refused as too new, but the walk gives {rule:?}: {e:?}"
+                );
+            }
             // The same refusal from write_into, whatever dst holds.
             let mut dst = [0u8; 16];
             let again = write_into(&case.samples, w, h, &options, budget, &mut dst)
@@ -86,6 +104,22 @@ fuzz_target!(|data: &[u8]| {
         })
         .collect();
     assert_eq!(plane, expected, "the written samples read back unchanged");
+
+    let rule = rule.expect("a written file's opcode lists are well-formed");
+    assert!(!rule.too_new, "a mandatory opcode above 1.7.1.0 was written");
+    let ifd0 = container.ifds().first().expect("IFD0");
+    let tag = |t: u16| {
+        ifd0.entries()
+            .iter()
+            .find(|e| e.tag() == t)
+            .and_then(|e| container.payload(e).ok())
+            .map(<[u8]>::to_vec)
+    };
+    assert_eq!(
+        (tag(50706), tag(50707)),
+        (Some(rule.dng_version.to_vec()), Some(rule.backward.to_vec())),
+        "the version tags follow DEC-099"
+    );
 
     let previews: Vec<_> = container.previews().collect();
     match options.preview {

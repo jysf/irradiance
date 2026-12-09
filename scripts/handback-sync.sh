@@ -14,7 +14,14 @@
 # (same cycle + same tokens_total). The stamp alone let one cycle land twice when
 # the agent and the script both recorded it (irradiance `cost-field-has-two-owners`).
 #
-# Usage: handback-sync.sh SPEC-NNN [--json] [--dry-run]
+# A patch (PATCH-NNN) is synced the same way: its verify handoff carries
+# `spec_id: PATCH-NNN` and the patch uses the spec's cost schema (PATCH-006,
+# signal handback-sync-does-not-take-a-patch). A spec or patch already archived
+# under done/ is found too, so a handback that arrives after the archive, or
+# that a close finds unsynced, can still be transcribed (the STAGE-041 close
+# hit "Spec not found" for SPEC-122).
+#
+# Usage: handback-sync.sh SPEC-NNN|PATCH-NNN [--json] [--dry-run]
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/_lib.sh
@@ -28,20 +35,37 @@ for a in "$@"; do
     case "$a" in
         --dry-run) DRY_RUN=1 ;;
         --json) : ;;   # handled via has_json_flag
-        SPEC-*) SPEC_ID="$a" ;;
+        SPEC-*|PATCH-*) SPEC_ID="$a" ;;
         "") : ;;
         *) die "Unknown argument: $a
-Usage: just handback-sync SPEC-NNN [--json] [--dry-run]" ;;
+Usage: just handback-sync SPEC-NNN|PATCH-NNN [--json] [--dry-run]" ;;
     esac
 done
 JSON_OUT=$(has_json_flag "$@")
 
-[ -n "$SPEC_ID" ] || die "Usage: just handback-sync SPEC-NNN [--json] [--dry-run]"
+[ -n "$SPEC_ID" ] || die "Usage: just handback-sync SPEC-NNN|PATCH-NNN [--json] [--dry-run]"
+# The id goes into find -name patterns below, so a glob would match by
+# wildcard: "PATCH-00*" exited 0 with "no handoffs found" (PATCH-006/V-4).
+# Only SPEC or PATCH plus digits is an id. Matched on the whole string, not
+# line by line: grep passed "PATCH-007<newline>PATCH-1" because one of its
+# lines matched (PATCH-007 verify, V-1).
+ID_PATTERN='^(SPEC|PATCH)-[0-9]+$'
+[[ "$SPEC_ID" =~ $ID_PATTERN ]] \
+    || die "Not a spec or patch id: ${SPEC_ID} (expected SPEC-NNN or PATCH-NNN, digits only)"
 
+# find_spec skips done/ on purpose (its other callers must not act on a shipped
+# file); here an archived file is a legitimate target, so look there second.
 SPEC_FILE=$(find_spec "$SPEC_ID")
-[ -n "$SPEC_FILE" ] || die "Spec not found: ${SPEC_ID}"
+if [ -z "$SPEC_FILE" ]; then
+    SPEC_FILE=$(find "${REPO_ROOT}/projects" -type f -path '*/done/*' -name "${SPEC_ID}-*.md" \
+        -not -name '*-timeline.md' 2>/dev/null | sed -n 1p)
+fi
+[ -n "$SPEC_FILE" ] || die "Spec or patch not found: ${SPEC_ID}"
 
-PROJECT_DIR=$(dirname "$(dirname "$SPEC_FILE")")
+# The project directory, whether the file sits in specs/, patches/ or their
+# done/ folders: everything up to projects/PROJ-*.
+PROJECT_DIR=$(printf '%s\n' "$SPEC_FILE" | sed -E 's#(/projects/PROJ-[^/]+)/.*#\1#')
+[ -d "$PROJECT_DIR" ] || die "No project directory for ${SPEC_FILE}"
 HANDOFF_DIR="${PROJECT_DIR}/handoffs"
 
 sed_inplace() {

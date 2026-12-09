@@ -51,6 +51,26 @@ pub const DEFAULT_CORPUS_SUBDIR: &str = "tests/corpus/tier-b";
 /// Path of the committed manifest, relative to the crate root.
 pub const MANIFEST_SUBPATH: &str = "tests/corpus/manifest.toml";
 
+/// The local pin file's name, in the corpus root (`PATCH-008`). It holds every
+/// value read from or derived from a file with no stated licence (the
+/// Photography Blog `-PB` files): their manifest entries and their tier-B
+/// pins. It lives beside the files, outside the repository, and is **never
+/// committed**; `scripts/local-pins.py` recreates it.
+pub const LOCAL_PINS_FILE: &str = "irradiance-local-pins.toml";
+
+/// Environment variable that relocates the local pin file (a file path).
+pub const LOCAL_PINS_ENV: &str = "IRRADIANCE_LOCAL_PINS";
+
+/// The marker in a corpus path that names a file with no stated licence:
+/// every `-PB` directory. Such a file's manifest entry and pins come only from
+/// the local pin file; the committed tree carries its name and nothing else.
+pub const LOCAL_ONLY_MARKER: &str = "-PB/";
+
+/// Whether `path` names a local-only (`-PB`) corpus file.
+pub fn is_local_only(path: &str) -> bool {
+    path.contains(LOCAL_ONLY_MARKER)
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Corpus root
 // ─────────────────────────────────────────────────────────────────────────────
@@ -169,20 +189,102 @@ pub struct PreviewPin {
     pub length: u64,
 }
 
-/// The parsed `tests/corpus/manifest.toml`.
+/// The parsed `tests/corpus/manifest.toml`, with the local pin file's
+/// `[[file]]` entries appended when that file is present (`PATCH-008`).
 #[derive(Debug, Clone)]
 pub struct Manifest {
-    /// Every `[[file]]` entry, in manifest order.
+    /// Every `[[file]]` entry, in manifest order, then the local ones.
     pub files: Vec<CorpusFile>,
+    /// `true` when the local pin file was present and its entries merged.
+    pub local: bool,
 }
 
 impl Manifest {
-    /// Read and parse the committed manifest.
+    /// Read and parse the committed manifest, and merge the local pin file's
+    /// entries when it is present. The committed manifest may hold no
+    /// local-only (`-PB`) entry, and the pin file holds nothing else.
     pub fn load() -> Result<Manifest, String> {
+        let mut manifest = Manifest::load_committed()?;
+        if let Some(local) = LocalPins::load()? {
+            manifest.merge(&local)?;
+        }
+        Ok(manifest)
+    }
+
+    /// Append the local pin file's entries: each must be a local-only path
+    /// the manifest does not already hold.
+    pub fn merge(&mut self, local: &LocalPins) -> Result<(), String> {
+        for f in &local.manifest.files {
+            if !is_local_only(&f.path) {
+                return Err(format!(
+                    "{}: {} is not a local-only ({LOCAL_ONLY_MARKER}) path; only those \
+                     belong in the local pin file",
+                    local.path.display(),
+                    f.path
+                ));
+            }
+            if self.get(&f.path).is_some() {
+                return Err(format!("{}: listed twice", f.path));
+            }
+            self.files.push(f.clone());
+        }
+        self.local = true;
+        Ok(())
+    }
+
+    /// Whether a list that names `path` agrees with this manifest: it holds
+    /// the entry, or the entry is local-only and the local pin file is absent.
+    pub fn holds(&self, path: &str) -> bool {
+        self.get(path).is_some() || (is_local_only(path) && !self.local)
+    }
+
+    /// The committed manifest alone.
+    pub fn load_committed() -> Result<Manifest, String> {
         let path = crate_root().join(MANIFEST_SUBPATH);
         let text = std::fs::read_to_string(&path)
             .map_err(|e| format!("cannot read manifest {}: {e}", path.display()))?;
-        Manifest::parse(&text)
+        let manifest = Manifest::parse(&text)?;
+        manifest.refuse_local_only()?;
+        Ok(manifest)
+    }
+
+    /// An error naming the first local-only (`-PB`) entry, which the committed
+    /// manifest may not hold.
+    pub fn refuse_local_only(&self) -> Result<(), String> {
+        match self.files.iter().find(|f| is_local_only(&f.path)) {
+            Some(f) => Err(format!(
+                "{}: a local-only ({LOCAL_ONLY_MARKER}) entry in the committed manifest; \
+                 it belongs in the local pin file (PATCH-008)",
+                f.path
+            )),
+            None => Ok(()),
+        }
+    }
+
+    /// One entry a test needs, or `None` (skip, by name) when it is a
+    /// local-only file and the local pin file is absent. Any other missing
+    /// path is a test that names a file the manifest does not hold: a panic.
+    pub fn entry(&self, path: &str) -> Option<&CorpusFile> {
+        if let Some(f) = self.get(path) {
+            return Some(f);
+        }
+        if is_local_only(path) && !self.local {
+            eprintln!("SKIP {path} — local-only, and the local pin file is absent");
+            return None;
+        }
+        if is_local_only(path) {
+            panic!("{path} is local-only and missing from the local pin file");
+        }
+        panic!("{path} is not a [[file]] manifest entry");
+    }
+
+    /// Of `paths`, how many the loaded manifest should hold: all of them,
+    /// less the local-only ones when the local pin file is absent.
+    pub fn expected_count(&self, paths: &[&str]) -> usize {
+        paths
+            .iter()
+            .filter(|p| self.local || !is_local_only(p))
+            .count()
     }
 
     /// Parse manifest text. Separated from [`Manifest::load`] so the
@@ -205,7 +307,10 @@ impl Manifest {
         for (i, entry) in entries.iter().enumerate() {
             files.push(parse_file(entry, i)?);
         }
-        Ok(Manifest { files })
+        Ok(Manifest {
+            files,
+            local: false,
+        })
     }
 
     /// Look up one entry by its manifest path.
@@ -319,6 +424,205 @@ fn opt_int(table: &toml::Value, key: &str, at: &str) -> Result<Option<u64>, Stri
         Some(toml::Value::Integer(i)) => Err(format!("{at}: `{key}` is negative ({i})")),
         Some(_) => Err(format!("{at}: `{key}` is not an integer")),
     }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// The local pin file (PATCH-008)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// Where the local pin file is looked for: `$IRRADIANCE_LOCAL_PINS` if set and
+/// non-empty, else [`LOCAL_PINS_FILE`] in the corpus root.
+pub fn local_pins_path() -> PathBuf {
+    match std::env::var(LOCAL_PINS_ENV) {
+        Ok(v) if !v.trim().is_empty() => PathBuf::from(v),
+        _ => CorpusRoot::resolve().path.join(LOCAL_PINS_FILE),
+    }
+}
+
+/// The parsed local pin file: the local-only files' `[[file]]` entries, and
+/// one `[pins."<corpus path>".<section>]` table per test that pins a value
+/// on such a file.
+///
+/// The file is never committed (`PATCH-008`): the committed tree names a
+/// `-PB` file and reads its values from here, and a tier-B test on such a
+/// file skips, by name, when this file is absent.
+#[derive(Debug, Clone)]
+pub struct LocalPins {
+    /// Where it was read from.
+    pub path: PathBuf,
+    /// Its `[[file]]` entries.
+    pub manifest: Manifest,
+    doc: toml::Value,
+}
+
+impl LocalPins {
+    /// The local pin file, or `None` when it is absent. A file that is
+    /// present but unreadable or malformed is an error, never a skip.
+    pub fn load() -> Result<Option<LocalPins>, String> {
+        let path = local_pins_path();
+        if !path.is_file() {
+            return Ok(None);
+        }
+        let text = std::fs::read_to_string(&path)
+            .map_err(|e| format!("cannot read local pin file {}: {e}", path.display()))?;
+        LocalPins::parse(&text, path).map(Some)
+    }
+
+    /// Parse pin-file text (separated from [`LocalPins::load`] for tests).
+    pub fn parse(text: &str, path: PathBuf) -> Result<LocalPins, String> {
+        let doc: toml::Value = text
+            .parse()
+            .map_err(|e| format!("{}: not valid TOML: {e}", path.display()))?;
+        match doc.get("schema") {
+            Some(toml::Value::Integer(1)) => {}
+            other => {
+                return Err(format!(
+                    "{}: `schema` must be 1, got {other:?}",
+                    path.display()
+                ))
+            }
+        }
+        let manifest = Manifest::parse(text).map_err(|e| format!("{}: {e}", path.display()))?;
+        Ok(LocalPins {
+            path,
+            manifest,
+            doc,
+        })
+    }
+
+    /// The pin file when present, for a test that reads pins: `None` means
+    /// skip the local-only files. Panics on a malformed file.
+    pub fn get() -> Option<LocalPins> {
+        LocalPins::load().unwrap_or_else(|e| panic!("{e}"))
+    }
+
+    /// `[pins."<file>".<section>]`; panics, naming both, when it is absent.
+    pub fn section(&self, file: &str, section: &str) -> PinTable<'_> {
+        let table = self
+            .doc
+            .get("pins")
+            .and_then(|p| p.get(file))
+            .and_then(|f| f.get(section))
+            .unwrap_or_else(|| {
+                panic!(
+                    "{}: no [pins.\"{file}\".{section}] table (recreate it with \
+                     scripts/local-pins.py)",
+                    self.path.display()
+                )
+            });
+        PinTable {
+            at: format!("{} [pins.\"{file}\".{section}]", self.path.display()),
+            table,
+        }
+    }
+}
+
+/// One pin table, with typed accessors that panic naming the key.
+pub struct PinTable<'a> {
+    at: String,
+    table: &'a toml::Value,
+}
+
+impl PinTable<'_> {
+    fn value(&self, key: &str) -> &toml::Value {
+        self.table
+            .get(key)
+            .unwrap_or_else(|| panic!("{}: missing `{key}`", self.at))
+    }
+
+    /// A non-negative integer.
+    pub fn int(&self, key: &str) -> u64 {
+        match self.value(key) {
+            toml::Value::Integer(i) if *i >= 0 => *i as u64,
+            v => panic!("{}: `{key}` is not a non-negative integer: {v:?}", self.at),
+        }
+    }
+
+    /// A list of non-negative integers.
+    pub fn ints(&self, key: &str) -> Vec<u64> {
+        match self.value(key) {
+            toml::Value::Array(a) => a
+                .iter()
+                .map(|v| match v {
+                    toml::Value::Integer(i) if *i >= 0 => *i as u64,
+                    v => panic!("{}: `{key}` holds {v:?}", self.at),
+                })
+                .collect(),
+            v => panic!("{}: `{key}` is not an array: {v:?}", self.at),
+        }
+    }
+
+    /// A 64-bit digest, written as a hex string (`"0x..."`, underscores
+    /// allowed): TOML integers stop at `i64::MAX`.
+    pub fn hex(&self, key: &str) -> u64 {
+        match self.value(key) {
+            toml::Value::String(s) => parse_hex(s)
+                .unwrap_or_else(|| panic!("{}: `{key}` is not a hex u64: {s:?}", self.at)),
+            v => panic!("{}: `{key}` is not a hex string: {v:?}", self.at),
+        }
+    }
+
+    /// A list of hex digests.
+    pub fn hexes(&self, key: &str) -> Vec<u64> {
+        match self.value(key) {
+            toml::Value::Array(a) => {
+                a.iter()
+                    .map(|v| match v {
+                        toml::Value::String(s) => parse_hex(s)
+                            .unwrap_or_else(|| panic!("{}: `{key}` holds {s:?}", self.at)),
+                        v => panic!("{}: `{key}` holds {v:?}", self.at),
+                    })
+                    .collect()
+            }
+            v => panic!("{}: `{key}` is not an array: {v:?}", self.at),
+        }
+    }
+
+    /// A boolean.
+    pub fn bool(&self, key: &str) -> bool {
+        match self.value(key) {
+            toml::Value::Boolean(b) => *b,
+            v => panic!("{}: `{key}` is not a boolean: {v:?}", self.at),
+        }
+    }
+
+    /// Three `WarpRectilinear` `kr` sets (R, G, B), four `f64` each. TOML
+    /// floats are read with Rust's own `f64` parser, so a value written in
+    /// its shortest round-trip form comes back bit-exact.
+    pub fn sets(&self, key: &str) -> [[f64; 4]; 3] {
+        let rows = match self.value(key) {
+            toml::Value::Array(a) if a.len() == 3 => a,
+            v => panic!("{}: `{key}` is not three sets: {v:?}", self.at),
+        };
+        let mut out = [[0.0; 4]; 3];
+        for (i, row) in rows.iter().enumerate() {
+            let row = match row {
+                toml::Value::Array(r) if r.len() == 4 => r,
+                v => panic!("{}: `{key}` set {i} is not four floats: {v:?}", self.at),
+            };
+            for (j, v) in row.iter().enumerate() {
+                out[i][j] = match v {
+                    toml::Value::Float(f) => *f,
+                    v => panic!("{}: `{key}` set {i} holds {v:?}", self.at),
+                };
+            }
+        }
+        out
+    }
+}
+
+/// `"0x0123_abcd..."` or `"0123abcd..."` as a `u64`.
+fn parse_hex(s: &str) -> Option<u64> {
+    let digits: String = s
+        .trim()
+        .trim_start_matches("0x")
+        .chars()
+        .filter(|&c| c != '_')
+        .collect();
+    if digits.is_empty() || digits.len() > 16 {
+        return None;
+    }
+    u64::from_str_radix(&digits, 16).ok()
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

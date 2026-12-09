@@ -147,12 +147,17 @@ pub mod dng;
 /// publicly at `dng::write` when the `write` feature is on.
 mod write_types;
 
-/// The SOF-3 lossless-JPEG decoder (DNG `Compression 7`, ITU-T T.81 Annex H).
-/// Crate-internal (`pub(crate)`): the container wiring and the public surface
-/// are STAGE-010's call, not this module's. `SPEC-036` built its entropy
-/// front-end (marker/frame parse, the `0xFF`-destuffing JPEG bit reader, DC
-/// Huffman decode to per-sample differences); `SPEC-037` adds predictor
-/// reconstruction in the same module. Patent clearance + provenance: `DEC-035`.
+// The SOF-3 lossless-JPEG decoder (DNG `Compression 7`, ITU-T T.81 Annex H).
+// Crate-internal (`pub(crate)`): the container wiring and the public surface
+// are STAGE-010's call, not this module's. `SPEC-036` built its entropy
+// front-end (marker/frame parse, the `0xFF`-destuffing JPEG bit reader, DC
+// Huffman decode to per-sample differences); `SPEC-037` adds predictor
+// reconstruction in the same module. Patent clearance + provenance: `DEC-035`.
+//
+// A plain comment, not `///` (PATCH-007): an outer doc here merges with the
+// module's own `//!` docs, and rustdoc then resolves those docs' links from
+// the crate root, where `parse_headers`, `HuffTable` and the rest are not in
+// scope (14 unresolved links in the private-items doc build).
 mod ljpeg;
 
 /// The committed, generated sRGB OETF encode tables backing [`tone`]. Private:
@@ -194,6 +199,30 @@ use core::fmt;
 /// and runs the `NeutralToXY` illuminant weight to convergence. Colour output
 /// changes on every dual-illuminant file; mono output does not.
 ///
+/// `"9"`: SPEC-115 (`DEC-096`) corrects the first-row prediction of a
+/// lossless-JPEG restart interval: the first row of each interval predicts
+/// from the left, as T.81 H.1.2.1 says, where it predicted from the row above.
+/// The develop output changes only for a SOF-3 plane with a nonzero restart
+/// interval and a predictor from 2 to 7; no held file is one. A stream whose
+/// interval is not whole rows is now refused
+/// ([`Error::LjpegRestartIntervalNotWholeRows`]). This is STAGE-042's one bump.
+/// SPEC-116 (`DEC-097`) changes output under it too: an uncompressed 12- or
+/// 14-bit row that is not whole bytes now starts on a byte, as TIFF 6.0 says,
+/// which corrects a 14-bit plane whose width is one more than a multiple of 4
+/// in strips of 2 or 3 rows and accepts the planes the continuous reading
+/// refused; no held file is one. SPEC-117 (`DEC-098`) changes output under it
+/// too: a lossless-JPEG category-16 code in a DNG before 1.1 is read with the
+/// 16 extra bits Adobe's encoder wrote then, so such a plane, silently wrong or
+/// refused before, decodes as Adobe's SDK decodes it; no held file is one.
+/// SPEC-098 (`DEC-086`) changes colour output under it too, without a bump of
+/// its own: the colour develop now applies an optional first
+/// `FixBadPixelsConstant` in `OpcodeList1`, which 0.2.7 skipped, so such a
+/// file's colour output changes wherever a photosite inside the `ActiveArea`
+/// equals `Constant`; and a malformed optional `FixBadPixelsConstant`,
+/// `GainMap` or `WarpRectilinear` anywhere in `OpcodeList1`, which developed
+/// before, is now refused ([`Error::MalformedOpcodeParams`]). Mono output does
+/// not change; no held file is one.
+///
 /// **The developed mix** (`SPEC-093`, `DEC-084` item 8,
 /// [`develop::DevelopOptions::mono_mix`]) is fixed by the pair
 /// (`DEVELOP_VERSION`, [`color::MONO_MIX_VERSION`]) and the options, weights
@@ -201,7 +230,7 @@ use core::fmt;
 /// routing's output or to the opcode set it applies bumps this; a change to
 /// the mixer's own arithmetic bumps `MONO_MIX_VERSION`. `SPEC-093` added the
 /// option without a bump: no existing output changed.
-pub const DEVELOP_VERSION: &str = "8";
+pub const DEVELOP_VERSION: &str = "9";
 
 /// libFuzzer entry for the SOF-3 lossless-JPEG decoder (`ljpeg::decode_into`,
 /// one- or two-component — `SPEC-046`) — `SPEC-038`, `DEC-036`.
@@ -223,13 +252,17 @@ pub const DEVELOP_VERSION: &str = "8";
 /// held to the five-lint panic-free policy because it is compiled under
 /// `--all-features`.
 ///
-/// `SPEC-053` (`DEC-047`): on every header that parses it also runs the strip
-/// shape binding (`plane::check_strip_shape`) and returns whether the shape
-/// invariants held — the frame's own effective shape (`samples_per_line ×
-/// components` by `lines`) is accepted, its non-square transpose is rejected
-/// with [`Error::LjpegPlaneShapeMismatch`], and a `decode_into` `Ok` returns
-/// the same frame the pre-decode parse saw (so `Ok` implies the decoded shape
-/// is the buffer's intended shape). The sampling-factor guard
+/// `SPEC-053` (`DEC-047`, amended by `SPEC-119`, `DEC-100`): on every header
+/// that parses it also runs both frame bindings, the strip's sample-count
+/// check (`plane::check_strip_samples`) and the tile's shape check
+/// (`plane::check_tile_shape`), and returns whether their invariants held —
+/// the frame's own effective shape (`samples_per_line × components` by
+/// `lines`) passes both; its non-square transpose passes the strip check and
+/// the tile check refuses it with [`Error::LjpegReshapedTileUnsupported`]; a
+/// shape one line shorter is refused by both with
+/// [`Error::LjpegPlaneShapeMismatch`]; and a `decode_into` `Ok` returns the
+/// same frame the pre-decode parse saw (so `Ok` implies the decoded shape is
+/// the buffer's intended shape). The sampling-factor guard
 /// ([`Error::LjpegUnsupportedSampling`]) runs inside `parse_headers` on every
 /// input. `false` is an invariant violation the fuzz target turns into a
 /// crash; a rejected or oversized input is `true` (a typed error is success).
@@ -246,22 +279,44 @@ pub fn __fuzz_ljpeg(data: &[u8]) -> bool {
         return true;
     };
 
-    // The shape binding (`DEC-047`), on every parsed header: the frame's own
-    // effective shape must pass, and — when it is not square — its transpose
-    // (the equal-area wrong shape) must be refused with the typed error.
+    // The frame bindings (`DEC-100`), on every parsed header. A strip binds
+    // the sample count and a tile the shape, so: the frame's own effective
+    // shape passes both; when it is not square, its transpose (the same count
+    // in another shape) passes the strip check and is refused by the tile
+    // check as unsupported; and a shape one line shorter (a different count)
+    // is refused by both as a shape mismatch.
     let effective_width =
         u32::from(frame.samples_per_line).saturating_mul(u32::from(frame.components));
     let lines = u32::from(frame.lines);
-    if plane::check_strip_shape(&frame, effective_width, lines).is_err() {
+    if plane::check_strip_samples(&frame, effective_width, lines).is_err()
+        || plane::check_tile_shape(&frame, effective_width, lines).is_err()
+    {
         return false;
     }
     if effective_width != lines
-        && !matches!(
-            plane::check_strip_shape(&frame, lines, effective_width),
-            Err(Error::LjpegPlaneShapeMismatch { .. })
-        )
+        && (plane::check_strip_samples(&frame, lines, effective_width).is_err()
+            || !matches!(
+                plane::check_tile_shape(&frame, lines, effective_width),
+                Err(Error::LjpegReshapedTileUnsupported { .. })
+            ))
     {
         return false;
+    }
+    // One line shorter. A frame of zero lines has no shorter shape, and with a
+    // zero effective width every shape holds zero samples (the counts agree),
+    // so only a nonzero width and line count are checked.
+    if let Some(shorter) = lines.checked_sub(1) {
+        if effective_width != 0
+            && (!matches!(
+                plane::check_strip_samples(&frame, effective_width, shorter),
+                Err(Error::LjpegPlaneShapeMismatch { .. })
+            ) || !matches!(
+                plane::check_tile_shape(&frame, effective_width, shorter),
+                Err(Error::LjpegPlaneShapeMismatch { .. })
+            ))
+        {
+            return false;
+        }
     }
 
     // `Nf · X · Y`: the two-component column-interleave plane is `2·X` wide
@@ -601,19 +656,25 @@ pub enum Error {
         strips: usize,
     },
 
-    /// The layer-0 invariant does not hold: `width × height × bits_per_sample`
-    /// (in bits) does not equal `StripByteCounts × 8`. `AGENTS.md` §12 bar 3 —
+    /// The layer-0 invariant does not hold: a strip's packed size, its rows ×
+    /// `ceil(width × bits_per_sample / 8)` bytes (each row starts on a byte,
+    /// TIFF 6.0 §3, `DEC-097`), in bits, does not equal `StripByteCounts × 8`;
+    /// or the strips do not cover the plane. `AGENTS.md` §12 bar 3 —
     /// this check is free and needs no oracle tooling, but it does **not** catch
     /// a per-sample byte-swap: `SPIKE-002`'s byte-swapped plane had the right
     /// total length and passed it. `DEC-008`'s `max <= WhiteLevel` assertion
     /// caught that one; `DEC-029` retired the assertion (a sample above
     /// `WhiteLevel` is legal), so the byte-swap guard now rests on the bit-exact
-    /// oracle (`SPEC-025`). Both sides are carried in **bits**, matching
-    /// [`ifd::Sensor::packed_bits`].
+    /// oracle (`SPEC-025`). Both sides are carried in **bits**. For whole-byte
+    /// rows the padded size is [`ifd::Sensor::packed_bits`]'s unpadded product.
     PackedSizeMismatch {
-        /// `width × height × bits_per_sample`, in bits.
+        /// The padded size, in bits: `rows × ceil(width × bits_per_sample / 8)
+        /// × 8` for one strip (its own rows), or for the whole plane when the
+        /// strips do not cover it. A tile's is its full `TileWidth ×
+        /// TileLength × bits_per_sample`.
         expected_bits: u64,
-        /// `StripByteCounts × 8`, in bits.
+        /// `StripByteCounts × 8`, in bits; for the plane, the padded size of
+        /// the rows the strips covered.
         strip_bits: u64,
     },
 
@@ -1060,6 +1121,21 @@ pub enum Error {
         precision: u8,
     },
 
+    /// `SPEC-115` (`DEC-096`). The SOF-3 stream's restart interval `Ri` (the
+    /// DRI segment) is not zero and not a whole multiple of the MCUs in one
+    /// MCU-row. ITU-T T.81 H.1.1 requires a lossless restart interval to be "an
+    /// integer multiple of the number of MCU in an MCU-row" (H.2.1 applies it
+    /// to decoders, Table B.7 gives `n × MCUR`), and defines no prediction for
+    /// an interval that starts mid-row, so the stream is refused at header
+    /// parse, before any sample is written. With `H = V = 1` enforced, the MCUs
+    /// per row is the frame's `samples_per_line` for one and two components.
+    LjpegRestartIntervalNotWholeRows {
+        /// The `Ri` (restart interval, in MCUs) value found.
+        restart_interval: u16,
+        /// The MCUs in one MCU-row (`samples_per_line`) it must be a multiple of.
+        mcus_per_row: u16,
+    },
+
     /// `SPEC-036`. A DHT (define-Huffman-table) segment is internally
     /// inconsistent: its `BITS` counts do not sum to the `HUFFVAL` length the
     /// segment length allows, or the code lengths over-subscribe the 16-bit
@@ -1107,20 +1183,40 @@ pub enum Error {
         got: usize,
     },
 
-    /// `SPEC-053` (`DEC-047`). A `Compression = 7` strip's SOF-3 frame decodes
-    /// to a shape other than the strip's declared geometry. The frame's
-    /// effective plane width (`samples_per_line × components` — the
-    /// two-component column interleave is `2·X` wide) must equal the sensor's
-    /// `ImageWidth`, and its `lines` must equal the strip's row count. An
-    /// equal-area transpose would otherwise pass the
-    /// [`Error::LjpegPlaneWrongLength`] area check and be written with the
-    /// wrong row stride, so the shape — not just the area — is bound before
-    /// any sample is decoded.
+    /// `SPEC-053` (`DEC-047`, amended by `SPEC-119`, `DEC-100`). A
+    /// `Compression = 7` strip's or tile's SOF-3 frame does not hold the
+    /// unit's number of samples. The frame's count is its effective plane
+    /// width (`samples_per_line × components` — the two-component column
+    /// interleave is `2·X` wide) times its `lines`; a strip's is `ImageWidth`
+    /// times its row count, a tile's `TileWidth × TileLength`. Checked before
+    /// any sample is decoded. A strip frame with the right count decodes in
+    /// any shape (`DEC-100` item 1); a tile frame with the right count in
+    /// another shape is [`Error::LjpegReshapedTileUnsupported`].
     LjpegPlaneShapeMismatch {
-        /// The strip's declared width (`ImageWidth`).
+        /// The strip's declared width (`ImageWidth`), or the tile's
+        /// `TileWidth`.
         expected_width: u32,
-        /// The strip's declared row count.
+        /// The strip's declared row count, or the tile's `TileLength`.
         expected_height: u32,
+        /// The frame's effective width, `samples_per_line × components`.
+        decoded_width: u32,
+        /// The frame's `lines` (`Y`).
+        decoded_height: u32,
+    },
+
+    /// `SPEC-119` (`DEC-100` item 3). A `Compression = 7` tile's SOF-3 frame
+    /// holds the tile's sample count in another shape: its effective width
+    /// (`samples_per_line × components`) is not `TileWidth`, or its `lines`
+    /// is not `TileLength`. DNG 1.7.1 allows such a frame, but irradiance
+    /// reconstructs a tile straight into the plane through its tile window,
+    /// which needs the frame's lines to be the tile's rows, so it does not
+    /// decode one. Refused before any sample is decoded. A tile frame with a
+    /// different sample count is [`Error::LjpegPlaneShapeMismatch`] instead.
+    LjpegReshapedTileUnsupported {
+        /// The tile's declared width (`TileWidth`).
+        tile_width: u32,
+        /// The tile's declared length (`TileLength`).
+        tile_length: u32,
         /// The frame's effective width, `samples_per_line × components`.
         decoded_width: u32,
         /// The frame's `lines` (`Y`).
@@ -1155,10 +1251,15 @@ pub enum Error {
     },
 
     /// A **mandatory** opcode (DNG `Flags` bit 0 unset) whose header declares
-    /// a DNG specification version newer than this reader supports (1.7.1.0).
+    /// a DNG specification version newer than irradiance supports (1.7.1.0).
     /// DNG 1.7.0.0 p.105: a reader must not process an opcode version newer
     /// than it understands, so even a recognized ID is not applied — an
     /// optional one is skipped, a mandatory one is this error.
+    ///
+    /// Returned by the reader's develop and, since `DEC-099`, by the writer
+    /// (`irradiance::dng::write`), which cannot declare a `DNGBackwardVersion`
+    /// covering such an opcode. The writer reports the first one, in list
+    /// order 1, 2, 3.
     UnsupportedOpcodeVersion {
         /// The opcode ID.
         id: u32,
@@ -1511,8 +1612,8 @@ impl fmt::Display for Error {
             } => {
                 write!(
                     f,
-                    "width x height x bits_per_sample is {expected_bits} bits, but \
-                     StripByteCounts x 8 is {strip_bits} bits"
+                    "the packed size, each row padded to a byte, is {expected_bits} bits, \
+                     but StripByteCounts x 8 is {strip_bits} bits"
                 )
             }
             Error::StripBytesExceedFile { declared, file_len } => {
@@ -1645,7 +1746,7 @@ impl fmt::Display for Error {
                 let [a, b, c, d] = version.to_be_bytes();
                 write!(
                     f,
-                    "opcode {id} declares DNG version {a}.{b}.{c}.{d}, newer than this reader \
+                    "opcode {id} declares DNG version {a}.{b}.{c}.{d}, newer than irradiance \
                      supports, and is not marked optional (DNG Flags bit 0)"
                 )
             }
@@ -1800,6 +1901,15 @@ impl fmt::Display for Error {
                     "lossless JPEG: point transform {point_transform} is not below the sample precision {precision} (Pt < P)"
                 )
             }
+            Error::LjpegRestartIntervalNotWholeRows {
+                restart_interval,
+                mcus_per_row,
+            } => {
+                write!(
+                    f,
+                    "lossless JPEG: restart interval {restart_interval} is not a whole multiple of the {mcus_per_row} MCUs per row (T.81 H.1.1)"
+                )
+            }
             Error::LjpegInvalidHuffmanTable => f.write_str(
                 "lossless JPEG: malformed Huffman table (BITS/HUFFVAL length mismatch, a code \
                  that overruns 16 bits, or a symbol out of range)",
@@ -1830,9 +1940,23 @@ impl fmt::Display for Error {
             } => {
                 write!(
                     f,
-                    "lossless JPEG: strip frame decodes to {decoded_width}x{decoded_height} \
-                     (samples_per_line x components by lines), but the strip declares \
-                     {expected_width}x{expected_height}"
+                    "lossless JPEG: frame decodes to {decoded_width}x{decoded_height} \
+                     (samples_per_line x components by lines), but its strip or tile declares \
+                     {expected_width}x{expected_height}, a different number of samples"
+                )
+            }
+            Error::LjpegReshapedTileUnsupported {
+                tile_width,
+                tile_length,
+                decoded_width,
+                decoded_height,
+            } => {
+                write!(
+                    f,
+                    "lossless JPEG: tile frame decodes to {decoded_width}x{decoded_height} \
+                     (samples_per_line x components by lines), the {tile_width}x{tile_length} \
+                     tile's sample count in another shape; a reshaped tile frame is valid DNG \
+                     but unsupported"
                 )
             }
             Error::LjpegUnsupportedSampling { factor } => {
@@ -2074,6 +2198,9 @@ impl Error {
             | Error::LjpegUnsupportedPrecision { .. }
             | Error::LjpegUnsupportedPredictor { .. }
             | Error::LjpegUnsupportedSampling { .. }
+            // SPEC-119 (DEC-100 item 3): a valid DNG tile layout irradiance
+            // does not decode, not a broken file.
+            | Error::LjpegReshapedTileUnsupported { .. }
             | Error::UnsupportedOpcodeForFraming { .. } => ErrorKind::Unsupported,
 
             // Malformed, truncated, inconsistent or hostile bytes, including
@@ -2106,6 +2233,7 @@ impl Error {
             | Error::InvalidBlackLevelPattern { .. }
             | Error::MalformedOpcodeParams { .. }
             | Error::LjpegInvalidPointTransform { .. }
+            | Error::LjpegRestartIntervalNotWholeRows { .. }
             | Error::LjpegInvalidHuffmanTable
             | Error::LjpegMissingMarker { .. }
             | Error::LjpegUnexpectedMarker { .. }

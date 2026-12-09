@@ -141,7 +141,7 @@ pub enum WriteInputError {
     },
     /// An opcode list's headers cannot be walked: the declared count and the
     /// per-opcode parameter sizes do not add up to exactly the list's length.
-    /// Only `OpcodeList1` is walked, and only under a framing that cuts.
+    /// Every list is walked, under every framing (`DEC-099` §1).
     MalformedOpcodeList {
         /// 1, 2 or 3.
         list: u8,

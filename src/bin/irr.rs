@@ -237,9 +237,11 @@ fn cmd_ifd(args: &[&str]) -> ExitCode {
     );
     println!("malformed_tags  {:?}", sensor.malformed_tags);
 
-    // The layer-0 oracle, free and available before any tooling: a tightly
-    // packed plane with no row padding must reproduce StripByteCounts exactly
-    // (AGENTS.md §12 bar 3).
+    // The layer-0 oracle, free and available before any tooling: a plane whose
+    // rows are whole bytes must reproduce StripByteCounts exactly (AGENTS.md
+    // §12 bar 3). `packed_bits` is the unpadded product; a 12- or 14-bit row
+    // that is not whole bytes is padded to a byte (DEC-097), so such a plane
+    // shows "differs" here and `plane::validate` is the real check.
     match (sensor.packed_bits(), sensor.strip_byte_counts.first()) {
         (Ok(bits), Some(declared)) => {
             let expect = u64::from(*declared) * 8;

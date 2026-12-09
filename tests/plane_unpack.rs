@@ -42,8 +42,8 @@ use tiff::Order;
 /// `StripByteCounts` value — deliberately a separate field from
 /// `strip_bytes.len()` so a fixture can say "the file promises more bytes
 /// than it actually holds" (`hostile_strip_bounds_do_not_panic`) or "the
-/// declared count does not match width x height x bits"
-/// (`layer0_arithmetic_is_enforced`).
+/// declared count does not match the padded size, height x ceil(width x
+/// bits / 8) bytes" (`layer0_arithmetic_is_enforced`, `DEC-097`).
 struct Fixture<'a> {
     order: Order,
     width: u32,
@@ -247,16 +247,19 @@ fn a_plane_within_white_level_is_unchanged() {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// AC5 — layer-0: width x height x bits == StripByteCounts x 8
+// AC5 — layer-0: height x ceil(width x bits / 8) == StripByteCounts (DEC-097)
 // ─────────────────────────────────────────────────────────────────────────────
 
 #[test]
 fn layer0_arithmetic_is_enforced() {
-    // Tier A: a declared StripByteCounts that does not match width x height
-    // x bits, independent of whether the file even holds that many bytes.
+    // Tier A: a declared StripByteCounts that does not match the padded
+    // size (each row rounded up to a byte, DEC-097), independent of whether
+    // the file even holds that many bytes.
     let data = Fixture {
         order: Order::Little,
-        width: 5, // wrong: 5 x 2 x 14 = 140 bits, not 112
+        // wrong: 2 rows of 5 x 14 = 70 bits, each padded to 9 bytes (DEC-097),
+        // is 144 bits, not 112
+        width: 5,
         height: 2,
         bits: 14,
         strip_offset: 512,
@@ -269,16 +272,16 @@ fn layer0_arithmetic_is_enforced() {
     let sensor = container.sensor().expect("has a sensor plane");
     let mut dst = [0u16; 10];
     let err = unpack_into(&sensor, container.byte_order(), &data, &mut dst)
-        .expect_err("5 x 2 x 14 bits != 14 bytes x 8");
+        .expect_err("2 x ceil(5 x 14 / 8) x 8 bits != 14 bytes x 8");
     assert!(
         matches!(
             err,
             Error::PackedSizeMismatch {
-                expected_bits: 140,
+                expected_bits: 144,
                 strip_bits: 112,
             }
         ),
-        "expected PackedSizeMismatch{{140, 112}}, got {err:?}"
+        "expected PackedSizeMismatch{{144, 112}} (the padded size, DEC-097), got {err:?}"
     );
 
     // Tier B: the layer-0 invariant on the two DECODABLE real files —
@@ -324,7 +327,7 @@ fn hostile_strip_bounds_do_not_panic() {
         height: 2,
         bits: 14,
         strip_offset: 512,
-        strip_byte_count: 14, // consistent with width x height x bits...
+        strip_byte_count: 14, // consistent with the padded size, 2 rows x 7 bytes...
         strip_bytes: &[],     // ...but none of it is actually in the file
         white_level: None,
     }

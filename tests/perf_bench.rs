@@ -6,15 +6,16 @@ mod perf_bench;
 
 use perf_bench::*;
 
-/// The probe's macOS `/usr/bin/time -l` stderr for the Q3 colour develop
-/// (SPEC-107 design, 2026-11-28), with the child's own line ahead of it.
+/// A macOS `/usr/bin/time -l` stderr in the shape SPEC-107's design probe
+/// recorded (2026-11-28), with the child's own line ahead of it. The figures
+/// are synthetic (`PATCH-008`: the probe's were measured on a `-PB` file).
 const BSD_Q3_COLOUR: &str = "\
-        4.62 real         4.41 user         0.20 sys
-          1060208640  maximum resident set size
+        4.50 real         4.30 user         0.20 sys
+          1000000512  maximum resident set size
                    0  average shared memory size
                    0  average unshared data size
                    0  average unshared stack size
-              258864  page reclaims
+              250000  page reclaims
                    1  page faults
                    0  swaps
                    0  block input operations
@@ -23,44 +24,44 @@ const BSD_Q3_COLOUR: &str = "\
                    0  messages received
                    0  signals received
                    0  voluntary context switches
-                 460  involuntary context switches
-         58936842531  instructions retired
-         15468104373  cycles elapsed
-          1059800120  peak memory footprint
+                 400  involuntary context switches
+         50000000000  instructions retired
+         15000000000  cycles elapsed
+          999999488  peak memory footprint
 ";
 
-/// A GNU `time -v` block. 1035360 kB × 1024 = 1,060,208,640 B, and 1035360
+/// A GNU `time -v` block. 976563 kB × 1024 = 1,000,000,512 B, and 976563
 /// does not divide the bytes figure, so a missing × 1024 fails.
 const GNU_V: &str = "\
 \tCommand being timed: \"perf-bench --child x colour_u16 5 8\"
-\tUser time (seconds): 4.41
+\tUser time (seconds): 4.30
 \tSystem time (seconds): 0.20
 \tPercent of CPU this job got: 99%
-\tElapsed (wall clock) time (h:mm:ss or m:ss): 0:04.62
+\tElapsed (wall clock) time (h:mm:ss or m:ss): 0:04.50
 \tAverage resident set size (kbytes): 0
-\tMaximum resident set size (kbytes): 1035360
-\tMinor (reclaiming a frame) page faults: 258864
+\tMaximum resident set size (kbytes): 976563
+\tMinor (reclaiming a frame) page faults: 250000
 \tExit status: 0
 ";
 
 #[test]
 fn parses_bsd_time_l_peak_and_footprint() {
     let p = parse_time_output(BSD_Q3_COLOUR);
-    assert_eq!(p.rss, Some(1_060_208_640));
-    assert_eq!(p.footprint, Some(1_059_800_120));
+    assert_eq!(p.rss, Some(1_000_000_512));
+    assert_eq!(p.footprint, Some(999_999_488));
 }
 
 #[test]
 fn parses_gnu_time_v_kbytes_times_1024() {
     let p = parse_time_output(GNU_V);
-    assert_eq!(p.rss, Some(1_060_208_640));
+    assert_eq!(p.rss, Some(1_000_000_512));
     assert_eq!(p.footprint, None);
 }
 
 #[test]
 fn no_rss_line_is_none_not_zero() {
     let p = parse_time_output(
-        "        4.62 real         4.41 user         0.20 sys\nsome child noise\n",
+        "        4.50 real         4.30 user         0.20 sys\nsome child noise\n",
     );
     assert_eq!(p.rss, None);
     assert_eq!(p.footprint, None);
@@ -107,12 +108,12 @@ fn child_line_round_trips() {
         entry: "colour_u16".to_owned(),
         best_ns: 4_512_000_123,
         median_ns: 4_600_000_000,
-        digest: 0x3a82_2d18_12f1_9464,
-        dst_bytes: 362_978_304,
+        digest: 0x0123_4567_89ab_cdef,
+        dst_bytes: 300_000_000,
         scratch_bytes: 0,
     };
     let line = format_child_line(&c);
-    assert!(line.contains("digest=3a822d1812f19464"), "{line}");
+    assert!(line.contains("digest=0123456789abcdef"), "{line}");
     assert_eq!(parse_child_line(&line), Ok(c));
 
     let missing =
@@ -128,10 +129,10 @@ fn record(body: &str, entry: &str, footprint: Option<u64>, digest: u64) -> Recor
         applicable: true,
         best_ns: Some(4_512_000_123),
         median_ns: Some(4_600_000_000),
-        peak_rss_bytes: Some(1_060_208_640),
+        peak_rss_bytes: Some(1_000_000_512),
         peak_footprint_bytes: footprint,
-        load_peak_rss_bytes: Some(213_057_536),
-        dst_bytes: Some(362_978_304),
+        load_peak_rss_bytes: Some(200_000_000),
+        dst_bytes: Some(300_000_000),
         scratch_bytes: Some(0),
         digest: Some(digest),
     }
@@ -159,10 +160,10 @@ fn results(records: Vec<Record>) -> Results {
 #[test]
 fn results_toml_round_trips_and_omits_absent_fields() {
     let with = record(
-        "LEICA-Q3-PB/leica_q3_01.dng",
+        "SYNTHETIC-Q3/body.dng",
         "colour_u16",
-        Some(1_059_800_120),
-        0x3a82_2d18_12f1_9464,
+        Some(999_999_488),
+        0x0123_4567_89ab_cdef,
     );
     let without = record(
         "LEICA-Q2/L1000750.DNG",
@@ -233,7 +234,7 @@ fn baseline_mismatch_names_body_and_entry() {
 #[test]
 fn row_absent_from_baseline_is_new_not_a_mismatch() {
     let base = vec![record("LEICA-Q2/L1000750.DNG", "colour_u16", None, 1)];
-    let run = vec![record("LEICA-Q3-PB/leica_q3_01.dng", "colour_u16", None, 2)];
+    let run = vec![record("SYNTHETIC-Q3/body.dng", "colour_u16", None, 2)];
     assert_eq!(versus_baseline(&run[0], &base), Versus::New);
     assert!(baseline_mismatches(&run, &base).is_empty());
 }
@@ -252,6 +253,7 @@ fn entries_for_cfa_and_mono() {
         [
             "unpack",
             "develop",
+            "develop_threaded",
             "colour_u16",
             "colour_f32",
             "colour_u16_threaded",
@@ -261,13 +263,14 @@ fn entries_for_cfa_and_mono() {
             "mix_plane",
             "developed_mix",
             "developed_mix_scratch",
+            "developed_mix_threaded",
         ]
     );
     let mono = entries_for(false);
-    assert_eq!(mono.len(), 11);
+    assert_eq!(mono.len(), 13);
     let measured: Vec<&str> = mono.iter().filter(|e| e.1).map(|e| e.0).collect();
-    assert_eq!(measured, ["unpack", "develop"]);
-    assert_eq!(mono.iter().filter(|e| !e.1).count(), 9);
+    assert_eq!(measured, ["unpack", "develop", "develop_threaded"]);
+    assert_eq!(mono.iter().filter(|e| !e.1).count(), 10);
 }
 
 fn args(list: &[&str]) -> Vec<String> {
@@ -298,7 +301,7 @@ fn usage_rejects_zero_and_junk() {
         std::path::PathBuf::from("target/perf-bench/latest.toml")
     );
     assert_eq!(o.baseline, BaselineChoice::Default);
-    assert_eq!((o.body, o.entry), (None, None));
+    assert!(o.filters.is_empty(), "no filter sweeps every row");
     assert_eq!(parse_args(&args(&["--help"])), Ok(Command::Help));
     assert!(matches!(
         parse_args(&args(&["--no-baseline"])),
@@ -313,7 +316,7 @@ fn usage_rejects_zero_and_junk() {
 
 #[test]
 fn threaded_or_scratch_partner_mismatch_is_named() {
-    let body = "LEICA-Q3-PB/leica_q3_01.dng";
+    let body = "SYNTHETIC-Q3/body.dng";
     let mut run = vec![
         record(body, "colour_u16", None, 10),
         record(body, "colour_u16_threaded", None, 10),
@@ -352,13 +355,13 @@ fn child_args_are_positional_and_exact() {
     assert_eq!(
         parse_args(&args(&[
             "--child",
-            "LEICA-Q3-PB/leica_q3_01.dng",
+            "SYNTHETIC-Q3/body.dng",
             "colour_u16_threaded",
             "5",
             "8"
         ])),
         Ok(Command::Child(ChildArgs {
-            body: "LEICA-Q3-PB/leica_q3_01.dng".to_owned(),
+            body: "SYNTHETIC-Q3/body.dng".to_owned(),
             entry: "colour_u16_threaded".to_owned(),
             runs: 5,
             threads: 8,
@@ -398,8 +401,7 @@ fn each_flag_value_reaches_its_own_field() {
         o.baseline,
         BaselineChoice::Path(std::path::PathBuf::from("/tmp/base.toml"))
     );
-    assert_eq!(o.body.as_deref(), Some("Q3"));
-    assert_eq!(o.entry.as_deref(), Some("mix"));
+    assert_eq!(o.filters, vec![filter(Some("Q3"), Some("mix"))]);
 }
 
 #[test]
@@ -409,25 +411,20 @@ fn partners_compare_only_on_the_same_body() {
     let run = vec![
         record("LEICA-Q2/L1000750.DNG", "colour_u16", None, 10),
         record("LEICA-Q2/L1000750.DNG", "colour_u16_threaded", None, 10),
-        record("LEICA-Q3-PB/leica_q3_01.dng", "colour_u16", None, 20),
-        record(
-            "LEICA-Q3-PB/leica_q3_01.dng",
-            "colour_u16_threaded",
-            None,
-            20,
-        ),
+        record("SYNTHETIC-Q3/body.dng", "colour_u16", None, 20),
+        record("SYNTHETIC-Q3/body.dng", "colour_u16_threaded", None, 20),
     ];
     assert_eq!(partner_mismatches(&run), Vec::<Mismatch>::new());
 }
 
 #[test]
 fn delta_is_peak_minus_load_and_ratios_are_run_over_baseline() {
-    // The probe's Q3 colour row: 1,060,208,640 − 213,057,536.
-    let base = record("LEICA-Q3-PB/leica_q3_01.dng", "colour_u16", None, 1);
-    assert_eq!(base.delta_bytes(), Some(847_151_104));
+    // A synthetic colour row (PATCH-008): 1,000,000,512 − 200,000,000.
+    let base = record("SYNTHETIC-Q3/body.dng", "colour_u16", None, 1);
+    assert_eq!(base.delta_bytes(), Some(800_000_512));
     // The unpack row's delta can be negative; it stays signed.
     let mut unpack = base.clone();
-    unpack.peak_rss_bytes = Some(213_000_000);
+    unpack.peak_rss_bytes = Some(199_942_464);
     assert_eq!(unpack.delta_bytes(), Some(-57_536));
     unpack.load_peak_rss_bytes = None;
     assert_eq!(unpack.delta_bytes(), None);
@@ -479,17 +476,17 @@ available_parallelism = 14
 time_tool = "/usr/bin/time -l"
 
 [[result]]
-body = "LEICA-Q3-PB/leica_q3_01.dng"
+body = "SYNTHETIC-Q3/body.dng"
 entry = "colour_u16"
 applicable = true
 best_ns = 4512000123
 median_ns = 4600000000
-peak_rss_bytes = 1060208640
-peak_footprint_bytes = 1059800120
-load_peak_rss_bytes = 213057536
-dst_bytes = 362978304
+peak_rss_bytes = 1000000512
+peak_footprint_bytes = 999999488
+load_peak_rss_bytes = 200000000
+dst_bytes = 300000000
 scratch_bytes = 0
-digest = "3a822d1812f19464"
+digest = "0123456789abcdef"
 
 [[result]]
 body = "LEICA-Q2/L1000750.DNG"
@@ -497,9 +494,9 @@ entry = "colour_u16"
 applicable = true
 best_ns = 4512000123
 median_ns = 4600000000
-peak_rss_bytes = 1060208640
-load_peak_rss_bytes = 213057536
-dst_bytes = 362978304
+peak_rss_bytes = 1000000512
+load_peak_rss_bytes = 200000000
+dst_bytes = 300000000
 scratch_bytes = 0
 digest = "15fde0a3aad3b45e"
 
@@ -511,10 +508,10 @@ applicable = false
 
 fn todays_results() -> Results {
     let with = record(
-        "LEICA-Q3-PB/leica_q3_01.dng",
+        "SYNTHETIC-Q3/body.dng",
         "colour_u16",
-        Some(1_059_800_120),
-        0x3a82_2d18_12f1_9464,
+        Some(999_999_488),
+        0x0123_4567_89ab_cdef,
     );
     let without = record(
         "LEICA-Q2/L1000750.DNG",
@@ -547,20 +544,20 @@ fn a_default_sweep_writes_todays_toml() {
             entry: "colour_u16".to_owned(),
             best_ns: 4_512_000_123,
             median_ns: 4_600_000_000,
-            digest: 0x3a82_2d18_12f1_9464,
-            dst_bytes: 362_978_304,
+            digest: 0x0123_4567_89ab_cdef,
+            dst_bytes: 300_000_000,
             scratch_bytes: 0,
         },
         peak: OsPeak {
-            rss: Some(1_060_208_640),
-            footprint: Some(1_059_800_120),
+            rss: Some(1_000_000_512),
+            footprint: Some(999_999_488),
         },
     };
     assert_eq!(
         merge_children(
-            "LEICA-Q3-PB/leica_q3_01.dng",
+            "SYNTHETIC-Q3/body.dng",
             "colour_u16",
-            Some(213_057_536),
+            Some(200_000_000),
             &[c]
         ),
         Some(todays_results().records[0].clone())
@@ -862,8 +859,8 @@ fn rounds_fields_and_versus_tables_round_trip() {
             entry: "colour_u16".to_owned(),
             best_ns: best,
             median_ns: median,
-            digest: 0x3a82_2d18_12f1_9464,
-            dst_bytes: 362_978_304,
+            digest: 0x0123_4567_89ab_cdef,
+            dst_bytes: 300_000_000,
             scratch_bytes: 0,
         },
         peak: OsPeak {
@@ -872,9 +869,9 @@ fn rounds_fields_and_versus_tables_round_trip() {
         },
     };
     let merged = merge_children(
-        "LEICA-Q3-PB/leica_q3_01.dng",
+        "SYNTHETIC-Q3/body.dng",
         "colour_u16",
-        Some(213_057_536),
+        Some(200_000_000),
         &[
             child(4_100, 4_200, 1_060_000_000, Some(1_059_000_000)),
             child(4_000, 4_050, 1_050_000_000, None),
@@ -886,8 +883,8 @@ fn rounds_fields_and_versus_tables_round_trip() {
     assert_eq!(merged.median_ns, Some(4_050));
     assert_eq!(merged.peak_rss_bytes, Some(1_061_000_000));
     assert_eq!(merged.peak_footprint_bytes, Some(1_059_000_000));
-    assert_eq!(merged.load_peak_rss_bytes, Some(213_057_536));
-    assert_eq!(merged.digest, Some(0x3a82_2d18_12f1_9464));
+    assert_eq!(merged.load_peak_rss_bytes, Some(200_000_000));
+    assert_eq!(merged.digest, Some(0x0123_4567_89ab_cdef));
     assert_eq!(merge_children("B", "e", None, &[]), None);
 
     let mut r = todays_results();
@@ -899,7 +896,7 @@ fn rounds_fields_and_versus_tables_round_trip() {
             against: Some("../main-wt/target/release/examples/perf-bench".to_owned()),
             children: vec![
                 RowChildren {
-                    body: "LEICA-Q3-PB/leica_q3_01.dng".to_owned(),
+                    body: "SYNTHETIC-Q3/body.dng".to_owned(),
                     entry: "colour_u16".to_owned(),
                     child_best_ns: vec![4_100, 4_000, 5_000],
                     slow_children: vec![2],
@@ -913,7 +910,7 @@ fn rounds_fields_and_versus_tables_round_trip() {
             ],
             versus: vec![
                 versus_row(
-                    "LEICA-Q3-PB/leica_q3_01.dng",
+                    "SYNTHETIC-Q3/body.dng",
                     "colour_u16",
                     &[4_100, 4_000, 5_000],
                     &[4_000, 4_100, 4_050],
@@ -991,9 +988,12 @@ fn rounds_and_against_arguments() {
     assert!(o.rounds_mode());
     assert!(USAGE.contains("--rounds N") && USAGE.contains("--against PATH"));
 
-    // The example's check, before any child runs: an existing file only.
+    // The example's check, before any child runs: an existing executable
+    // file only (`SPEC-122` takes the executable half; see
+    // `spec122_an_against_that_is_not_executable_is_a_usage_error`).
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    assert_eq!(check_against(&root.join("Cargo.toml")), Ok(()));
+    let exe = std::env::current_exe().expect("the test binary's path");
+    assert_eq!(check_against(&exe), Ok(()));
     let missing = check_against(&root.join("no-such-perf-bench"));
     assert!(
         missing
@@ -1167,4 +1167,294 @@ fn both_binaries_start_from_paths_of_the_same_length() {
         );
         assert_eq!(this.parent(), that.parent(), "{dir}");
     }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SPEC-122: the harness's small edges (SPEC-113 FU-1 and FU-2, SPEC-114 F-3)
+// ─────────────────────────────────────────────────────────────────────────────
+
+fn filter(body: Option<&str>, entry: Option<&str>) -> RowFilter {
+    RowFilter {
+        body: body.map(str::to_owned),
+        entry: entry.map(str::to_owned),
+    }
+}
+
+/// FU-1: a file that exists but cannot be executed fails the pre-check, so
+/// the run stops with a usage error (exit 2) before any child, instead of
+/// spending this binary's children and then failing every `against` one.
+#[cfg(unix)]
+#[test]
+fn spec122_an_against_that_is_not_executable_is_a_usage_error() {
+    use std::os::unix::fs::PermissionsExt;
+    let path = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("spec122-against-{}", std::process::id()));
+    std::fs::write(&path, b"#!/bin/sh\nexit 0\n").expect("write the probe file");
+    for (mode, executable) in [
+        (0o644, false),
+        (0o600, false),
+        (0o755, true),
+        (0o700, true),
+        (0o711, true),
+        (0o744, true),
+        // No owner bit: only the group's or only the other's execute bit, so
+        // a mask of any one class alone fails one of these (the build's M2
+        // survived 711, which has the owner bit).
+        (0o610, true),
+        (0o601, true),
+    ] {
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode))
+            .expect("set the probe's mode");
+        let got = check_against(&path);
+        if executable {
+            assert_eq!(got, Ok(()), "mode {mode:o}");
+        } else {
+            assert!(
+                got.as_ref().is_err_and(
+                    |e| e.contains("not executable") && e.contains(&*path.to_string_lossy())
+                ),
+                "mode {mode:o}: {got:?}"
+            );
+        }
+    }
+    let _ = std::fs::remove_file(&path);
+    // The rule is any execute bit (owner, group or other); whether this user
+    // may run it is still the OS's answer at spawn. `Cargo.toml` has none.
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let manifest = check_against(&root.join("Cargo.toml"));
+    assert!(
+        manifest
+            .as_ref()
+            .is_err_and(|e| e.contains("not executable")),
+        "{manifest:?}"
+    );
+}
+
+/// FU-2: a row where only one binary has children names the binary that has
+/// none, and leaves the ratio and the disjoint test `n/a`; the other binary's
+/// figures are printed as usual.
+#[test]
+fn spec122_a_rounds_row_names_the_binary_without_children() {
+    let s = row_stat(&[412_300_000, 400_100_000, 420_000_000]).unwrap();
+    let a = row_stat(&[390_000_000, 410_000_000, 395_000_000]).unwrap();
+    // Both binaries: the SPEC-113 row, unchanged.
+    assert_eq!(
+        rounds_row("Q3", "colour_u16", true, Some((&s, 3)), Some(&a)),
+        "| Q3 | colour_u16 | 412.3 | 395.0 | 1.044 | 400.1-420.0 | 390.0-410.0 | false |  |  |"
+    );
+    // Only this binary: the `against` binary refused the row (an entry it
+    // does not know, say).
+    assert_eq!(
+        rounds_row("Q3", "develop_threaded", true, Some((&s, 3)), None),
+        "| Q3 | develop_threaded | 412.3 | no children | n/a | 400.1-420.0 |  | n/a |  |  |"
+    );
+    // Only the `against` binary.
+    assert_eq!(
+        rounds_row("Q3", "colour_u16", true, None, Some(&a)),
+        "| Q3 | colour_u16 | no children | 395.0 | n/a |  | 390.0-410.0 | n/a |  |  |"
+    );
+    // Neither.
+    assert_eq!(
+        rounds_row("Q3", "colour_u16", true, None, None),
+        "| Q3 | colour_u16 | no children | no children | n/a |  |  | n/a |  |  |"
+    );
+    // Without `--against`: the SPEC-113 rows, unchanged.
+    assert_eq!(
+        rounds_row("Q3", "colour_u16", false, Some((&s, 3)), None),
+        "| Q3 | colour_u16 | 412.3 | 400.1-420.0 | 3 |  |"
+    );
+    assert_eq!(
+        rounds_row("Q3", "colour_u16", false, None, None),
+        "| Q3 | colour_u16 | no children |  | 0 |  |"
+    );
+    // A slow child's index is printed in its binary's column.
+    let slow = row_stat(&[100_000_000, 101_000_000, 150_000_000]).unwrap();
+    assert_eq!(slow.slow, vec![2]);
+    let row = rounds_row("M11", "mix_plane", true, Some((&slow, 3)), None);
+    assert!(row.ends_with("| 2 |  |"), "{row}");
+    // Every row has the header's column count.
+    for row in [
+        rounds_row("Q3", "e", true, Some((&s, 3)), None),
+        rounds_row("Q3", "e", true, None, None),
+    ] {
+        assert_eq!(row.matches('|').count(), 11, "{row}");
+    }
+    for row in [
+        rounds_row("Q3", "e", false, Some((&s, 3)), None),
+        rounds_row("Q3", "e", false, None, None),
+    ] {
+        assert_eq!(row.matches('|').count(), 7, "{row}");
+    }
+}
+
+/// F-3: one run takes several `--body` / `--entry` pairs. Each flag fills the
+/// last pair's empty slot, else starts a new pair, so one pair reads as before
+/// in either order, and `--body A --entry x --body B --entry y` is two pairs.
+#[test]
+fn spec122_one_run_takes_several_body_entry_pairs() {
+    let run = |list: &[&str]| match parse_args(&args(list)) {
+        Ok(Command::Run(o)) => o,
+        other => panic!("{list:?}: {other:?}"),
+    };
+    assert_eq!(
+        run(&["--body", "Q3", "--entry", "colour_u16"]).filters,
+        vec![filter(Some("Q3"), Some("colour_u16"))]
+    );
+    assert_eq!(
+        run(&["--entry", "colour_u16", "--body", "Q3"]).filters,
+        vec![filter(Some("Q3"), Some("colour_u16"))],
+        "one pair in either order"
+    );
+    let o = run(&[
+        "--rounds",
+        "5",
+        "--body",
+        "Q3",
+        "--entry",
+        "colour_u16",
+        "--body",
+        "M11",
+        "--entry",
+        "mix_plane",
+        "--against",
+        "p",
+    ]);
+    assert_eq!(
+        o.filters,
+        vec![
+            filter(Some("Q3"), Some("colour_u16")),
+            filter(Some("M11"), Some("mix_plane")),
+        ]
+    );
+    assert_eq!((o.rounds, o.against.is_some()), (5, true));
+    assert_eq!(
+        run(&["--body", "Q3", "--body", "M11"]).filters,
+        vec![filter(Some("Q3"), None), filter(Some("M11"), None)]
+    );
+    assert_eq!(
+        run(&["--entry", "colour_u16", "--entry", "mix_plane"]).filters,
+        vec![
+            filter(None, Some("colour_u16")),
+            filter(None, Some("mix_plane"))
+        ]
+    );
+    assert_eq!(
+        run(&["--body", "Q3", "--entry", "a", "--entry", "b"]).filters,
+        vec![filter(Some("Q3"), Some("a")), filter(None, Some("b"))],
+        "a second entry starts a pair of its own, on every body"
+    );
+    assert!(parse_args(&args(&["--body", "Q3", "--entry"])).is_err());
+    assert!(USAGE.contains("--body S") && USAGE.contains("--entry S"));
+
+    // Which rows a list selects: a row is swept when any pair matches both
+    // halves (a substring each, an absent half matching everything).
+    let pairs = [
+        filter(Some("Q3"), Some("colour_u16")),
+        filter(Some("M11"), Some("mix_plane")),
+    ];
+    let q3 = "SYNTHETIC-Q3/body.dng";
+    let m11 = "LEICA-M11-PB/leica_m11_01.dng";
+    let pixel = "GOOGLE-PIXEL-7-PRO/PXL_20221204_063131635.dng";
+    assert!(selects(&pairs, q3, "colour_u16"));
+    assert!(selects(&pairs, q3, "colour_u16_threaded"), "a substring");
+    assert!(selects(&pairs, m11, "mix_plane"));
+    assert!(!selects(&pairs, q3, "mix_plane"), "pairs, not a product");
+    assert!(!selects(&pairs, m11, "colour_u16"), "pairs, not a product");
+    assert!(!selects(&pairs, pixel, "colour_u16"));
+    assert!(selects_body(&pairs, q3) && selects_body(&pairs, m11));
+    assert!(!selects_body(&pairs, pixel));
+    // No pair: every row, as a run without `--body` / `--entry` always was.
+    assert!(selects(&[], pixel, "unpack") && selects_body(&[], pixel));
+    // A half left out matches everything.
+    let any_entry = [filter(Some("Q3"), None)];
+    assert!(selects(&any_entry, q3, "unpack") && !selects(&any_entry, m11, "unpack"));
+    let any_body = [filter(None, Some("unpack"))];
+    assert!(selects(&any_body, pixel, "unpack") && !selects(&any_body, pixel, "develop"));
+    assert!(selects_body(&any_body, pixel));
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// PATCH-006: the link folder is padded differently for each round (SPEC-122/F-1)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// The widest slow window SPEC-122's verify measured in a child's absolute
+/// start-path length: M11 `mix_plane` ran about 1.59x at 99 to 107 characters
+/// and at speed at 95 and 111, so the window is under 16 characters wide.
+const SLOW_WINDOW: usize = 16;
+
+/// Every child of a rounds run starts from a link folder padded by its own
+/// amount, the same for both binaries, so no single absolute path length
+/// decides a row: a slow window can catch fewer than half of a run's rounds,
+/// and the median of the non-slow children stays outside it.
+#[test]
+fn patch006_each_round_starts_from_a_differently_padded_folder() {
+    let base = std::path::Path::new(
+        "/Users/someone/irradiance/target/release/examples/perf-bench-rounds-123",
+    );
+    for rounds in 1..=9u32 {
+        let mut lengths = Vec::new();
+        let mut replaced = Vec::new();
+        for (round, replacement) in (1..=rounds)
+            .map(|r| (r, false))
+            .chain((1..=MAX_REPLACEMENTS as u32).map(|k| (k, true)))
+        {
+            // One index per round (and per replacement), not per binary, so
+            // both binaries of a round share the padding.
+            let child = round_child(rounds, round, replacement);
+            let (this, that) = padded_spawn_links(base, child);
+            assert_ne!(this, that);
+            assert_eq!(
+                this.as_os_str().len(),
+                that.as_os_str().len(),
+                "{}",
+                this.display()
+            );
+            assert_eq!(this.parent(), that.parent());
+            assert!(this.starts_with(base), "{}", this.display());
+            if replacement {
+                replaced.push(this.as_os_str().len());
+            } else {
+                lengths.push(this.as_os_str().len());
+            }
+        }
+        // A replacement starts from a padding no round of the run used, so a
+        // child replaced for being slow is not re-run from the same length.
+        for r in &replaced {
+            assert!(
+                !lengths.contains(r),
+                "rounds {rounds}: replacement at {r}, rounds at {lengths:?}"
+            );
+        }
+        // Each round's start path has its own length ...
+        let mut distinct = lengths.clone();
+        distinct.sort_unstable();
+        distinct.dedup();
+        assert_eq!(
+            distinct.len(),
+            lengths.len(),
+            "rounds {rounds}: {lengths:?}"
+        );
+        // ... and from 3 rounds no slow window holds half of them, so the
+        // median of the non-slow children is never set inside one.
+        if rounds >= 3 {
+            let (lo, hi) = (distinct[0], distinct[distinct.len() - 1]);
+            for start in lo.saturating_sub(SLOW_WINDOW)..=hi {
+                let caught = lengths
+                    .iter()
+                    .filter(|&&l| (start..start + SLOW_WINDOW).contains(&l))
+                    .count();
+                assert!(
+                    caught <= (rounds as usize - 1) / 2,
+                    "rounds {rounds}: {caught} of {lengths:?} in [{start}, {})",
+                    start + SLOW_WINDOW
+                );
+            }
+        }
+    }
+    // The padding spans most of 64 characters, more than any window measured.
+    let pads: Vec<usize> = (0..5).map(link_pad).collect();
+    assert!(
+        pads.iter().max().unwrap() - pads.iter().min().unwrap() >= 48,
+        "{pads:?}"
+    );
 }

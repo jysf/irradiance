@@ -612,7 +612,11 @@ fn preview_fields_defaults_and_values() {
 /// The 21 previews the SPEC-062 probe found across the 11 held DNGs, plus the
 /// 7 SPEC-097 pinned on the colour Leica M10 (3) and M11 (4), plus the 9
 /// SPEC-098 pinned on the colour Leica Q2, Q3 and SL3 (3 each).
+///
+/// PATCH-008: the M11's 4 and the Q3's and SL3's 3 each (10) are the local pin
+/// file's, so the committed manifest pins 27.
 const PINNED_PREVIEWS: usize = 37;
+const LOCAL_PREVIEWS: usize = 10;
 
 #[test]
 fn corpus_previews_match_exiftool_pins() {
@@ -625,9 +629,11 @@ fn corpus_previews_match_exiftool_pins() {
         .filter_map(|f| f.previews.as_ref())
         .map(Vec::len)
         .sum();
+    let want = PINNED_PREVIEWS - if manifest.local { 0 } else { LOCAL_PREVIEWS };
     assert_eq!(
-        pinned, PINNED_PREVIEWS,
-        "the manifest pins {pinned} previews; SPEC-062's probe found {PINNED_PREVIEWS}"
+        pinned, want,
+        "the manifest pins {pinned} previews; SPEC-062's probe found {PINNED_PREVIEWS} \
+         ({LOCAL_PREVIEWS} of them in the local pin file)"
     );
 
     let mut matched = 0usize;

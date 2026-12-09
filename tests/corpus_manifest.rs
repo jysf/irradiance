@@ -10,7 +10,7 @@
 #[path = "support/corpus.rs"]
 mod corpus;
 
-use corpus::{sha256, CorpusFile, CorpusRoot, Manifest, Status};
+use corpus::{is_local_only, sha256, CorpusFile, CorpusRoot, LocalPins, Manifest, Status};
 use std::path::{Path, PathBuf};
 
 /// Entry count is asserted against a literal so that adding a manifest entry
@@ -24,7 +24,11 @@ use std::path::{Path, PathBuf};
 ///
 /// `14 → 17` (SPEC-098): the colour Leica Q2, Q3 and SL3, promoted once the
 /// colour entries apply their mandatory `FixBadPixelsConstant` (`DEC-086`).
-const MANIFEST_ENTRIES: usize = 17;
+///
+/// `17 → 14 + 3` (PATCH-008): the M11, Q3 and SL3 (`-PB`, no stated licence)
+/// moved to the local pin file, which `Manifest::load` merges when present.
+const MANIFEST_ENTRIES: usize = 14;
+const LOCAL_ENTRIES: usize = 3;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 1. the reader exists and reads all 17 manifest entries
@@ -36,7 +40,7 @@ fn corpus_manifest_parses() {
 
     assert_eq!(
         m.files.len(),
-        MANIFEST_ENTRIES,
+        MANIFEST_ENTRIES + if m.local { LOCAL_ENTRIES } else { 0 },
         "manifest entry count changed — update MANIFEST_ENTRIES and check whoever \
          consumes the new entry"
     );
@@ -440,7 +444,9 @@ fn manifest_preview_pins_parse() {
         assert!(!pins.is_empty(), "{}: empty preview pin list", f.path);
         total += pins.len();
     }
-    assert_eq!(total, 37);
+    // PATCH-008: the M11's 4 and the Q3's and SL3's 3 each are the local pin
+    // file's, 27 + 10.
+    assert_eq!(total, if m.local { 37 } else { 27 });
 
     // Spot check against the spec's probe table: the Q2M reference frame.
     let q2m = m
@@ -572,4 +578,160 @@ fn the_preflight_does_not_promise_what_it_cannot_see() {
             }
         }
     }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// PATCH-008 — the local pin file: the -PB files' entries and pins
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// A synthetic local-only path. Every value below is made up; the path is
+/// spelt once, here, so no `-PB` name sits beside them (`scripts/pb-guard.py`).
+const SYNTHETIC: &str = "SYNTHETIC-PB/plant.dng";
+
+/// A synthetic pin file: one `[[file]]` entry for `path`, and one pin table.
+fn synthetic_pins(path: &str) -> String {
+    format!(
+        r#"schema = 1
+
+[[file]]
+path            = "{path}"
+tier            = "b"
+bytes           = 12
+sha256          = "{sha}"
+licence         = "personal-evaluation-only"
+source          = "a test"
+
+  [file.oracle]
+  raw_checksum  = "{md5}"
+
+[pins."{path}".colour]
+developed = [6, 4]
+digest = "0x0123_4567_89ab_cdef"
+digests = ["0x1", "fedcba9876543210"]
+flag = true
+sets = [
+    [0.30000000000000004, -0.1, 1e-300, 0.0],
+    [1.0, 2.0, 3.0, 4.0],
+    [-0.0, 5e-324, 1.7976931348623157e308, 0.5],
+]
+"#,
+        sha = "ab".repeat(32),
+        md5 = "cd".repeat(16),
+    )
+}
+
+#[test]
+fn patch008_the_committed_manifest_holds_no_local_only_entry() {
+    let m = Manifest::load_committed().expect("the committed manifest parses");
+    assert!(!m.local);
+    assert_eq!(m.files.len(), MANIFEST_ENTRIES);
+    for f in &m.files {
+        assert!(
+            !is_local_only(&f.path),
+            "{}: a -PB entry is committed",
+            f.path
+        );
+    }
+    assert!(is_local_only(SYNTHETIC) && !is_local_only("LEICA-Q2/L1000750.DNG"));
+    // And the committed text names no -PB path in a [[file]] entry at all.
+    let text = std::fs::read_to_string(corpus::crate_root().join(corpus::MANIFEST_SUBPATH))
+        .expect("read the manifest");
+    let planted = text.replacen(
+        "path            = \"LEICA-Q2/L1000750.DNG\"",
+        &format!("path            = \"{SYNTHETIC}\""),
+        1,
+    );
+    assert_ne!(planted, text, "the plant changed the text");
+    let parsed = Manifest::parse(&planted).expect("the planted text still parses");
+    let err = parsed
+        .refuse_local_only()
+        .expect_err("a committed -PB entry is refused");
+    assert!(
+        err.contains(SYNTHETIC) && err.contains("committed manifest"),
+        "{err}"
+    );
+    m.refuse_local_only()
+        .expect("the real committed manifest passes");
+}
+
+#[test]
+fn patch008_a_pin_file_merges_its_local_only_entries() {
+    let pins = LocalPins::parse(&synthetic_pins(SYNTHETIC), PathBuf::from("pins.toml"))
+        .expect("the synthetic pin file parses");
+    let mut m = Manifest::load_committed().expect("the committed manifest parses");
+    // Absent: the local-only file is skipped by name, and lists that name it
+    // still agree with the manifest.
+    assert!(m.entry(SYNTHETIC).is_none());
+    assert!(m.holds(SYNTHETIC));
+    assert_eq!(m.expected_count(&[SYNTHETIC, "LEICA-Q2/L1000750.DNG"]), 1);
+    // Merged: it is an ordinary entry.
+    m.merge(&pins).expect("a local-only entry merges");
+    assert!(m.local);
+    assert_eq!(m.files.len(), MANIFEST_ENTRIES + 1);
+    let f = m.entry(SYNTHETIC).expect("merged");
+    assert_eq!((f.bytes, f.sha256.as_str()), (12, "ab".repeat(32).as_str()));
+    assert_eq!(m.expected_count(&[SYNTHETIC, "LEICA-Q2/L1000750.DNG"]), 2);
+    // Twice is refused.
+    let err = m.merge(&pins).expect_err("a second merge lists it twice");
+    assert!(err.contains("listed twice"), "{err}");
+}
+
+#[test]
+fn patch008_a_pin_file_may_hold_only_local_only_entries() {
+    let pins = LocalPins::parse(
+        &synthetic_pins("LEICA-Q2/L1000750.DNG"),
+        PathBuf::from("pins.toml"),
+    )
+    .expect("parses");
+    let mut m = Manifest::load_committed().expect("the committed manifest parses");
+    let err = m
+        .merge(&pins)
+        .expect_err("a committed path in the pin file");
+    assert!(
+        err.contains("LEICA-Q2/L1000750.DNG") && err.contains("not a local-only"),
+        "{err}"
+    );
+    // And a pin file without `schema = 1` is refused.
+    let err = LocalPins::parse(
+        &synthetic_pins(SYNTHETIC).replacen("schema = 1", "schema = 2", 1),
+        PathBuf::from("pins.toml"),
+    )
+    .expect_err("schema 2");
+    assert!(err.contains("schema"), "{err}");
+}
+
+#[test]
+fn patch008_pin_tables_read_values_exactly() {
+    let pins =
+        LocalPins::parse(&synthetic_pins(SYNTHETIC), PathBuf::from("pins.toml")).expect("parses");
+    let t = pins.section(SYNTHETIC, "colour");
+    assert_eq!(t.ints("developed"), vec![6, 4]);
+    assert_eq!(t.hex("digest"), 0x0123_4567_89ab_cdef);
+    assert_eq!(t.hexes("digests"), vec![1, 0xfedc_ba98_7654_3210]);
+    assert!(t.bool("flag"));
+    // Floats come back bit for bit, the awkward ones included.
+    let sets = t.sets("sets");
+    let want: [[f64; 4]; 3] = [
+        [0.1 + 0.2, -0.1, 1e-300, 0.0],
+        [1.0, 2.0, 3.0, 4.0],
+        [-0.0, f64::from_bits(1), f64::MAX, 0.5],
+    ];
+    for (got, want) in sets.iter().flatten().zip(want.iter().flatten()) {
+        assert_eq!(got.to_bits(), want.to_bits(), "{got} != {want}");
+    }
+}
+
+#[test]
+#[should_panic(expected = "no [pins.\"SYNTHETIC-PB/plant.dng\".missing] table")]
+fn patch008_a_missing_pin_table_names_itself() {
+    let pins =
+        LocalPins::parse(&synthetic_pins(SYNTHETIC), PathBuf::from("pins.toml")).expect("parses");
+    let _ = pins.section(SYNTHETIC, "missing");
+}
+
+#[test]
+#[should_panic(expected = "NOT/THERE.dng is not a [[file]] manifest entry")]
+fn patch008_a_missing_committed_entry_still_panics() {
+    let m = Manifest::load_committed().expect("the committed manifest parses");
+    let _ = m.entry("NOT/THERE.dng");
 }

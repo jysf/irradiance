@@ -57,7 +57,7 @@ build:
 test:
     cargo run --quiet --all-features --profile corpus --example corpus-status
     cargo test --all-features --profile corpus
-    cargo test --all-features --test develop_scratch_alloc --test plane_units_alloc --test previews_alloc --test dng_write_alloc --test colour_ring_alloc
+    cargo test --all-features --test develop_scratch_alloc --test plane_units_alloc --test previews_alloc --test dng_write_alloc --test colour_ring_alloc --test develop_threaded_alloc
 
 # The same suite, unoptimised: the `dev`/`test` profile, exactly what `just
 # test` ran before SPEC-072 and what CI's test job runs. For the rare case an
@@ -103,7 +103,9 @@ fmt-check:
 # --no-default-features surfaces (SPEC-056). 0.2.0 shipped 19 public docs linking
 # private items (rendered as plain text on docs.rs) because nothing built the
 # docs. Fix by rewording, never by #[allow] or --document-private-items. Prints
-# which rustdoc answered (PATCH-004). CI runs it as the `docs` job on @stable.
+# which rustdoc answered (PATCH-004). PATCH-007: then both surfaces again with
+# --document-private-items, so a broken link in a private item's doc fails too.
+# CI runs it as the `docs` job on @stable.
 # Rustdoc gate — `cargo doc` with -D warnings, both feature surfaces.
 doc-check:
     ./scripts/doc-check.sh
@@ -188,6 +190,14 @@ deny-red-proof:
 package-targets-check:
     ./scripts/package-targets-check.sh
 
+# PATCH-005 (STAGE-042 finding 5): proves package-targets-check inspects the
+# archive it built. Runs the check over temp copies with CARGO_TARGET_DIR
+# outside them — a clean crate passes, a stale bad archive planted under
+# target/package is ignored, and an unbuildable package fails despite a stale
+# good archive planted there. Working tree untouched. See the script's header.
+package-targets-check-red-proof:
+    ./scripts/package-targets-check-red-proof.sh
+
 # Prove the LIBRARY's panic-free lint policy actually rejects violating code —
 # one violation per policy lint, injected into a temp-dir copy of src/lib.rs,
 # so src/lib.rs's own #![deny(...)] is what must reject them. The UNMUTATED
@@ -207,6 +217,13 @@ lint-red-proof:
 # scripts/cost-audit-red-proof.sh's header for why the injection keeps the comment.
 cost-audit-red-proof:
     ./scripts/cost-audit-red-proof.sh
+
+# PATCH-006's red-proof for `just handback-sync`: in a temp copy, a patch
+# (archived and active) and a spec archived under specs/done/ each get their
+# verify handback synced, and a second run changes nothing. Red before
+# PATCH-006 ("Unknown argument: PATCH-005", "Spec not found: SPEC-122").
+handback-sync-red-proof:
+    ./scripts/handback-sync-red-proof.sh
 
 # SPEC-016's red-proof for the front-matter PARSE gate in `just validate`.
 # `just validate` reported "valid required front-matter" by GREPPING for keys —
@@ -249,14 +266,116 @@ gate-audit-red-proof:
 name-length-check:
     ./scripts/name-length-check.sh
 
+# PATCH-008: no value read from or derived from a Photography Blog (-PB) corpus
+# file in the committed code and data (src/, tests/, examples/, fuzz/, scripts/,
+# the manifests). Check 1, always and in CI: a -PB path with a pin-shaped literal
+# on its line or the 6 after. Check 2, where the local pin file is present (set
+# IRRADIANCE_CORPUS_DIR): no value of that file anywhere in scope. Prose in docs/,
+# projects/, the CHANGELOG and the README is out of scope. CI runs it in cost-data.
+# Fails on a -PB-derived value in the committed tree.
+pb-guard:
+    python3 scripts/pb-guard.py
+
+# PATCH-008: pb-guard's red-proof, on a temp copy with a synthetic pin file.
+pb-guard-red-proof:
+    ./scripts/pb-guard-red-proof.sh
+
+# PATCH-008: write the local pin file (the -PB files' manifest entries and
+# tier-B pins) into $IRRADIANCE_CORPUS_DIR, recreated from the public git
+# history that registered them. Never commit its output. `--force` replaces an
+# existing file; `--out FILE` writes elsewhere; see the script's header.
+# Recreates the local -PB pin file outside the repository.
+local-pins *args:
+    python3 scripts/local-pins.py {{args}}
+
 # SPEC-074 / DEC-067: the release semver check, against the crates.io baseline
 # (the latest published irradiance), NOT a git baseline. `--baseline-rev` clones
 # the whole repo, `projects/` included, and every tag cut before SPEC-074
 # (v0.2.2 included) still holds names long enough to crash that clone ("File
 # name too long"). The published crate packages no `projects/`. Not a CI gate:
 # docs/rust-ecosystem-and-semver-decisions.md §2.4 keeps that open.
-semver-check:
-    cargo semver-checks
+# This bare form resolves its baseline from crates.io, so it DOWNLOADS; a cycle
+# under the no-download rule uses `semver-check-offline` below instead.
+#
+# PATCH-009 fix-up (verify punch item P-2): the release type is passed here too,
+# with the same default and validation as `semver-check-offline` (see below for
+# why `minor`, and why the tool's own guess is wrong for a 0.x minor bump), and
+# the same guard: both feature sets run, and each must report a positive number
+# of checks. Both recipes share scripts/semver-checks-guarded.sh.
+# The release semver check against the crates.io baseline (downloads it).
+semver-check release_type="minor":
+    bash scripts/semver-checks-guarded.sh run semver-check "{{release_type}}"
+
+# PATCH-008 (signal semver-check-recipe-does-not-name-the-offline-baseline): the
+# same check with no download. The baseline is the published crate as cargo
+# already holds it, unpacked in the local registry cache:
+#   $CARGO_HOME/registry/src/index.crates.io-*/irradiance-<baseline>/
+# and it runs as
+#   CARGO_NET_OFFLINE=true cargo semver-checks --baseline-root <that directory> \
+#     --release-type <release_type>
+# twice: default features, then --all-features. `baseline` is the LAST PUBLISHED
+# version the release is checked against (raise it after each publish, once that
+# version is in the cache). It refuses, naming the path it looked for, when that
+# version is not in the cache (fetching it is the maintainer's call, never this
+# recipe's).
+#
+# PATCH-009 (signal semver-check-release-type-on-a-0x-minor-bump): the release type
+# is passed, never inferred. cargo-semver-checks reads a 0.x minor bump (0.2.7 to
+# 0.3.0) as a major change, runs 0 checks, and still prints "no semver update
+# required" and exits 0. `release_type` defaults to `minor`: check that the release
+# breaks nothing, which is this crate's policy for a 0.x minor bump. `patch` also
+# runs the minor-level lints. `major` is refused, since it checks nothing. As a
+# second guard, each feature set's run must report a positive number of checks
+# (PATCH-009 fix-up, verify punch item P-1: colour codes are stripped first, and
+# a missing or reworded summary line fails); scripts/semver-checks-guarded.sh.
+#
+# PATCH-009 (signal ignored-cargo-lock-breaks-a-fresh-offline-semver-check):
+# Cargo.lock is gitignored, so a fresh worktree has none, and an offline resolve
+# may pick a version that is in the registry index but not downloaded (serde_derive
+# 1.0.230 at 0.3.0), then fail with an HTTP request error. The recipe refuses up
+# front when there is no Cargo.lock, before cargo writes one, and names the main
+# checkout's lock to copy in; with a lock, `cargo fetch --offline` must find every
+# locked package in the cache first, or the recipe says which step failed.
+# The release semver check offline, against the cached published baseline.
+semver-check-offline baseline="0.2.7" release_type="minor":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    bash scripts/semver-checks-guarded.sh validate semver-check-offline "{{release_type}}"
+    cargo_home="${CARGO_HOME:-$HOME/.cargo}"
+    root=""
+    for d in "$cargo_home"/registry/src/index.crates.io-*/irradiance-{{baseline}}; do
+        if [ -f "$d/Cargo.toml" ]; then root="$d"; fi
+    done
+    if [ -z "$root" ]; then
+        echo "semver-check-offline: irradiance {{baseline}} is not in the local registry cache" >&2
+        echo "  (looked for $cargo_home/registry/src/index.crates.io-*/irradiance-{{baseline}}/Cargo.toml)" >&2
+        exit 1
+    fi
+    if [ ! -f Cargo.lock ]; then
+        echo "semver-check-offline: no Cargo.lock here (it is gitignored, so a fresh worktree has none)." >&2
+        echo "  An offline resolve can pick a package version that is not downloaded and fail." >&2
+        main_lock=""
+        common="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+        if [ -n "$common" ] && [ -f "$(dirname "$common")/Cargo.lock" ]; then
+            main_lock="$(dirname "$common")/Cargo.lock"
+        fi
+        if [ -n "$main_lock" ]; then
+            echo "  Copy the main checkout's lock in, then rerun:  cp '$main_lock' ." >&2
+        else
+            echo "  Copy a Cargo.lock from a checkout that builds offline, then rerun." >&2
+        fi
+        exit 1
+    fi
+    if ! CARGO_NET_OFFLINE=true cargo fetch --offline >/dev/null 2>&1; then
+        echo "semver-check-offline: Cargo.lock names a package that is not in the local cache;" >&2
+        echo "  cargo fetch --offline says:" >&2
+        CARGO_NET_OFFLINE=true cargo fetch --offline 2>&1 | sed 's/^/    /' >&2 || true
+        echo "  Use a Cargo.lock whose packages are all downloaded (the main checkout's)." >&2
+        exit 1
+    fi
+    echo "semver-check-offline: baseline $root, release type {{release_type}}"
+    CARGO_NET_OFFLINE=true bash scripts/semver-checks-guarded.sh run semver-check-offline \
+        "{{release_type}}" --baseline-root "$root"
 
 # Close the #[allow] escape hatch on the LIBRARY (SPEC-006).
 #
@@ -376,6 +495,16 @@ fuzz-develop seconds="60":
     mkdir -p fuzz/corpus/develop
     PATH="$HOME/.cargo/bin:$PATH" ~/.cargo/bin/cargo +nightly fuzz run develop \
         fuzz/corpus/develop fuzz/seeds/develop -- -max_total_time={{seconds}}
+
+# Run the DEMOSAIC fuzz target (SPEC-032; recipe PATCH-006): parse, unpack,
+# demosaic, the colour develop whole and by row band, the mono mixer and the
+# developed mix. Same `+toolchain` trap and two-corpus-dirs reasoning as `just
+# fuzz`/`just fuzz-plane` above; the `mkdir -p` matters because
+# `fuzz/corpus/demosaic` is gitignored and absent on a fresh checkout.
+fuzz-demosaic seconds="60":
+    mkdir -p fuzz/corpus/demosaic
+    PATH="$HOME/.cargo/bin:$PATH" ~/.cargo/bin/cargo +nightly fuzz run demosaic \
+        fuzz/corpus/demosaic fuzz/seeds/demosaic -- -max_total_time={{seconds}}
 
 # Run the WARP_OPCODE fuzz target (SPEC-018, AGENTS.md §12 bar 2) — the
 # OpcodeList byte-stream parser's own new input surface (real OpcodeList3

@@ -21,7 +21,7 @@ repo:
 created_at: 2026-11-30
 supersedes: null
 superseded_by: null
-status: accepted                   # the item 1 amendment for the colour warp proposed by SPEC-114's design (2026-12-01), accepted at its ship. The rest: at the SPEC-112 ship, 2026-12-01 (verify HANDOFF-226 approved it); jysf accepts by merging the ship PR
+status: accepted                   # the item 1 amendment for the colour warp proposed by SPEC-114's design (2026-12-01), accepted at the SPEC-114 ship, 2026-12-02 (verify HANDOFF-230 approved it). The rest: at the SPEC-112 ship, 2026-12-01 (verify HANDOFF-226 approved it); jysf accepts by merging the ship PR
 deciders: [claude, jysf]
 
 affected_scope:
@@ -57,7 +57,8 @@ output value, so every output byte is unchanged.
    does a checked `u64` multiply), and `bilinear_blend`. The mono develop calls
    `apply_warp_into`, so its warped rows get faster too, with its scratch unchanged.
    `warp_sample3` (the colour warp) is not changed here.
-   *Amendment proposed by SPEC-114's design (2026-12-01), accepted at its ship:* the
+   *Amendment proposed by SPEC-114's design (2026-12-01), accepted at the SPEC-114 ship
+   (2026-12-02):* the
    warped colour develop joins item 1. `develop_color_warped` builds the plane's
    `RadialMap` once per call, over the `ActiveArea` (`radial_plan(warp, aw, ah)`), before
    any band runs; the ring gather evaluates `row(y)` and `source(row, x)` at each output
@@ -79,6 +80,12 @@ output value, so every output byte is unchanged.
    `crop_and_orient_from_active_into`. `A2` and the gather pass go. This amends `DEC-084`
    item 5 ("the mono develop's own passes run unchanged") for the mix only; the mono
    develop keeps its passes.
+   *Amended by `DEC-101` (the SPEC-120 ship, 2026-12-04):* the mono develop no longer keeps
+   its passes. It runs this same framed warp (`warp_framed_into`, which now takes a row
+   stride: `aw` from a compacted `ActiveArea`, the plane width `W` from a plane copy
+   normalized in place), so its second `ActiveArea` buffer and its gather pass go too. The
+   "What does not change" line about the mono develop's `scratch_len` is superseded by
+   `DEC-101` item 4 (`A` with a warp alone, `P` with the fix and a warp).
 3. **One strip.** The mix's rows go through the band traversal as one band: rows
    `start..end` (the framed rows without a warp, the `ActiveArea` rows with one), and with
    the CA step rows `start − H .. end + H` clamped to the plane, one `CaDelay` keeping
@@ -89,6 +96,10 @@ output value, so every output byte is unchanged.
    same values. A hostile halo (`H` at the `ActiveArea` height, SPEC-100 FU-2) now develops
    the plane once instead of once per strip. This amends `DEC-084` item 5 ("in strips of
    512 rows").
+   *Amended by `DEC-102` (the SPEC-121 ship, 2026-12-05):* one band single-threaded; the
+   threaded entries run the strip pass in `B = max(1, min(threads, rows))` bands, each
+   with its own `T + R + C` scratch region and its own halo, so every mixed value is still
+   the whole plane's.
 4. **The CA step's column geometry lives in the mix's scratch.** When the CA step runs,
    the strip pass first writes, for each `ActiveArea` column `ax`, `dx·dx` with
    `dx = (ax − cx)/m` (`ChromaticShift::column`'s statements) into `C = 4·aw` samples of
@@ -202,6 +213,32 @@ Design PR 411, build PR 412 (merged as `402f5ed`), verify PR 413 (approved, merg
   0.829x; the untouched `mix_plane` 0.977x and 1.002x. A main-versus-branch sweep of 2,836
   lines a side: every digest and refusal identical, 172 `SCRATCHLEN` lines changed, each by
   the formula.
+
+## Accepted at the SPEC-114 ship (2026-12-02)
+
+Item 1's colour-warp amendment. Design PR 417 (shared with SPEC-113), build PR 423
+(merged as `744eb8f`), verify PR 424 (approved, merged as `fecaa8d`).
+
+- **The gather can no longer fail mid-band.** The build removed the gather's error branch
+  (and `RingSink`'s stored result): `RadialMap::sample3` cannot fail, and the only error the
+  old per-pixel path could raise (a tangential `W`) is refused by `resolve_colour_warp`
+  before any band, as before. `radial_plan` runs before any band, and its own errors are
+  unreachable from the colour develop (the opcode parse refuses a non-finite `W`, and
+  `is_identity` needs `kt = 0`). The verify judged this sound; its mutant that swallows the
+  plan's error survives as an equivalent, which is the evidence it is unreachable.
+- **One fixture gap, not a defect.** Removing `RadialMap::source`'s `m = 0` shortcut is red
+  on the `RadialMap` unit tests and the verify's probe, but green on every colour pin: no
+  colour pin has a one-pixel `ActiveArea`. A 1 x 1 and a one-pixel-wide ring fixture are a
+  STAGE-041 [XS] candidate.
+- **Measured.** Five alternating rounds against `main`'s binary (`just perf-bench --rounds 5
+  --against`, equal-length links), at the build and again at the verify: every Leica colour
+  row at 0.77x to 0.82x, every range disjoint (Q3 `colour_u16` about 4.0 s to 3.2 s,
+  0.774x at the verify; threaded 0.802x to 0.822x), against ceilings of 0.87x and 0.88x; the
+  Pixel 7 Pro and M11 guards 0.993x to 1.011x. Peaks within 1.0032x of
+  `reports/perf/spec-112-verify.toml` at the build (`reports/perf/spec-114.toml`) and 0.998x
+  to 1.006x per row in the verify's rounds. A main-versus-branch sweep of 256 lines a side
+  over 16 DNGs and the verify's 400 randomised develops (CFA phases, 1 x 1 areas, crops,
+  every orientation, T from 1 to 64): every line identical.
 
 ## Amends
 

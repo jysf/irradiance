@@ -1056,7 +1056,10 @@ fn developed_mix_contract_constants_are_the_computation() {
     // (c) The versions the pinned values below and in tests/determinism.rs
     // were recorded at. A new value of either needs a version bump.
     assert_eq!(MONO_MIX_VERSION, "1");
-    assert_eq!(DEVELOP_VERSION, "8");
+    assert_eq!(
+        DEVELOP_VERSION, "9",
+        "DEC-096 bumps DEVELOP_VERSION to 9; no pinned value moves"
+    );
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1158,7 +1161,10 @@ const HELD: [Held; 5] = [
 fn ac4_held_files_match_the_oracle_and_the_digests() {
     // The digests below were measured at these versions; a new value needs a
     // bump of one of them.
-    assert_eq!(DEVELOP_VERSION, "8");
+    assert_eq!(
+        DEVELOP_VERSION, "9",
+        "DEC-096 bumps DEVELOP_VERSION to 9; no digest moves"
+    );
     assert_eq!(MONO_MIX_VERSION, "1");
     let manifest = Manifest::load().expect("manifest");
     let root = CorpusRoot::resolve();
@@ -1230,13 +1236,14 @@ fn ac4_held_files_match_the_oracle_and_the_digests() {
             );
         }
         // Pixel 3a and 7 Pro: the mono develop's own warp scratch for mono_of
-        // is 2A; the mix's is A + T since SPEC-112 (it was the same 2A).
+        // is A since SPEC-120 (2A before it); the mix's is A + T since
+        // SPEC-112 (it was the same 2A).
         if held.file.starts_with("GOOGLE-PIXEL-3A") || held.file.starts_with("GOOGLE-PIXEL-7") {
             let o = DevelopOptions::default();
             let mono = scratch_len(&mono_of(&sensor), &o).unwrap();
             assert_same!(
                 scratch_len(&sensor, &with_mix(&o, LUMINANCE)),
-                Ok::<usize, Error>(mono / 2 + strip_t(sensor.width, sensor.height) as usize),
+                Ok::<usize, Error>(mono + strip_t(sensor.width, sensor.height) as usize),
                 "{}",
                 held.file
             );

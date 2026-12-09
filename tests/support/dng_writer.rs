@@ -275,10 +275,10 @@ pub enum WriteError {
     /// `Payload::Encoded` has a chunk count other than the strip/tile count.
     ChunkCountMismatch { expected: u32, actual: usize },
     /// A row (`width` for strips, `tile_width` for tiles) is not a whole
-    /// number of bytes. TIFF 6.0 (row padding), irradiance's reader
-    /// (`DEC-008`, one continuous stream per strip) and dnglab all disagree on
-    /// such rows (SPEC-057 design probe), so the writer refuses rather than
-    /// encode an unsettled rule.
+    /// number of bytes. The reader follows TIFF 6.0 and pads each strip row to
+    /// a byte (`DEC-097`), and refuses such tile rows. This writer simply does
+    /// not encode padded rows, so it refuses them; `tests/plane_row_padding.rs`
+    /// carries hand-packed fixtures instead.
     RowNotWholeBytes { row_samples: u32, bits: u32 },
     /// A zero dimension, `RowsPerStrip` or tile size.
     InvalidGeometry { what: &'static str },

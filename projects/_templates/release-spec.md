@@ -107,6 +107,15 @@ gated by a human/coordinator. Structure it so the reversible work lands first:
 - **Phase 1 — reversible prep (CI-gated PR):** CHANGELOG entry, version bump
   (`just next-version`), stage-backlog tick. Fully revertable — land it as a
   normal PR.
+  The semver check (a library) runs here, offline, against the last published
+  version: `just semver-check-offline baseline="<last published>"
+  release_type="minor"` (irradiance; the fetching `just semver-check
+  release_type="minor"` downloads its baseline). Pass the release type, never let
+  the tool infer it: it reads a 0.x minor bump as major, runs 0 checks and still
+  passes. `minor` (the default) is the policy for a 0.x minor bump, `patch` for a
+  patch release; `major` is refused. Both feature sets must report a positive
+  number of checks. Without a `Cargo.lock` the recipe refuses and names one to
+  copy in.
 - **Phase 2 — irreversible cut (human/coordinator-gated):** create the tag and
   publish to each channel, only after Phase 1 merges. The spec ships
   **"prep-complete, cut-deferred."** Before tagging, confirm the checked-out tree
@@ -123,6 +132,12 @@ gated by a human/coordinator. Structure it so the reversible work lands first:
   reason, any open PR that adds CHANGELOG entries must rebase them into the fresh
   `[Unreleased]` after the prep merges; otherwise git merges them cleanly under the
   released version's heading.
+  Publish from a fresh worktree of that SHA (`git worktree add --detach <dir> <sha>`).
+  irradiance's `Cargo.lock` is gitignored, so a long-lived checkout's lock can pin
+  versions since yanked (serde 1.0.229 at the 0.3.0 verify), and `cargo package`
+  packs that lock; a fresh worktree has none, so the publish resolves one anew.
+  From an existing checkout, run `cargo update` first instead. Either way, `cargo
+  package` must print no `yanked` warning before `cargo publish`.
 
 ## Release Pre-Flight
 

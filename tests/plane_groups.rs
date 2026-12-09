@@ -163,8 +163,9 @@ fn strip_dng(
 }
 
 /// An uncompressed strip plane of seeded samples: one strip when
-/// `rows_per_strip` is `None`, else strips of that many rows, each packed as
-/// its own byte-padded stream.
+/// `rows_per_strip` is `None`, else strips of that many rows. Each ROW is
+/// packed as its own byte-padded stream and a strip is its rows concatenated
+/// (TIFF 6.0 §3, `DEC-097`).
 fn strip_plane(
     (width, height): (u32, u32),
     bits: u32,
@@ -178,7 +179,12 @@ fn strip_plane(
     let rows = rows_per_strip.unwrap_or(height) as usize;
     let strips: Vec<Vec<u8>> = plane
         .chunks(rows * width as usize)
-        .map(|c| pack_msb(c, bits))
+        .map(|strip| {
+            strip
+                .chunks(width as usize)
+                .flat_map(|row| pack_msb(row, bits))
+                .collect()
+        })
         .collect();
     (
         strip_dng((width, height), bits, rows_per_strip, &strips),
@@ -242,9 +248,9 @@ fn packed_strips_round_trip_on_every_residue() {
 // ─────────────────────────────────────────────────────────────────────────────
 
 /// SPEC-068 units at `max_band_rows` 1 and 2, each decoded by
-/// `unpack_unit_into` into its own band of a poisoned plane. A band of a strip
-/// whose rows are whole bytes starts mid-strip, so its first group is not the
-/// strip's first group.
+/// `unpack_unit_into` into its own band of a poisoned plane. Every row starts on
+/// a byte (`DEC-097`), so a band of any width starts mid-strip, and its first
+/// group is not the strip's first group.
 #[test]
 fn packed_bands_round_trip_on_every_residue() {
     for bits in DEPTHS {

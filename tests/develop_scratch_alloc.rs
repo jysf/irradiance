@@ -517,6 +517,19 @@ fn develop_with_into_allocates_once() {
         "both: one allocation of scratch_len samples"
     );
 
+    // SPEC-120 (DEC-101 item 3): both is P and a warp alone is A samples.
+    assert_eq!(n, 80, "both: P");
+    let warp_only = case_sensor(false, true, 1);
+    let mut dst = vec![0u16; dst_len(&warp_only, &options)];
+    let (result, allocations, bytes) =
+        counted(|| develop_with_into(&warp_only, &src, &mut dst, &options).is_ok());
+    assert!(result);
+    assert_eq!(
+        (allocations, bytes),
+        (1, 42 * 2),
+        "warp only: one allocation of A samples"
+    );
+
     let neither = case_sensor(false, false, 1);
     let mut dst = vec![0u16; dst_len(&neither, &options)];
     let (result, allocations, _) =
@@ -532,8 +545,8 @@ fn develop_with_into_allocates_once() {
         assert!(result, "{path}: develops");
         assert_eq!(
             (allocations, bytes),
-            (1, 189_415_424),
-            "{path}: one allocation of P + A samples (6 / 283,943,504 before SPEC-065)"
+            (1, 94_887_936),
+            "{path}: one allocation of P samples (P + A = 189,415,424 bytes before SPEC-120; 6 / 283,943,504 before SPEC-065)"
         );
     }
 }
@@ -793,6 +806,46 @@ fn ac5_the_ca_mix_allocates_once_without() {
                 (1, 2 * n),
                 "{name} alpha {alpha}: one allocation of scratch_len samples"
             );
+        }
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// PATCH-009: the developed mix on the CC0 Leica colour files
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// PATCH-009 (signal `no-alloc-test-for-the-developed-mix-scratch-develop`):
+/// `develop_with_scratch_into` with `mono_mix` set allocates nothing on the CC0
+/// Leica colour files. The Q2 carries the `OpcodeList1` `FixBadPixelsConstant`
+/// and `OpcodeList3` `WarpRectilinear` the developed mix applies since 0.3.0
+/// (SPEC-098, SPEC-100); the M10 carries neither. The tier-A fixtures above
+/// carry no bad-photosite opcode, so the Q2 is the one count of the mix's
+/// bad-photosite lookup: an allocation planted where the colour path resolves a
+/// `FixBadPixelsConstant` fails this test and no other in this binary. Both
+/// framings, the warp off and fully on, orientation applied. Tier B: each file
+/// is skipped without the corpus. Each call's buffers are built before counting.
+#[test]
+fn the_developed_mix_allocates_nothing_on_the_cc0_leica_colour_files() {
+    for path in ["LEICA-M10/f5381888.dng", "LEICA-Q2/L1000750.DNG"] {
+        let Some((sensor, src)) = corpus_plane(path) else {
+            continue;
+        };
+        for framing in [Framing::StandardCrop, Framing::FullActiveArea] {
+            for alpha in [0.0, 1.0] {
+                let options =
+                    developed_mix::with_mix(&opts(framing, alpha, true), developed_mix::LUMINANCE);
+                let (label, sensor, src, mut dst, mut scratch, options) = prepare_mix(
+                    format!("{path} {framing:?} alpha {alpha}"),
+                    sensor.clone(),
+                    src.clone(),
+                    options,
+                );
+                let (result, allocations, bytes) = counted(|| {
+                    develop_with_scratch_into(&sensor, &src, &mut dst, &mut scratch, &options)
+                });
+                assert!(result.is_ok(), "{label}: {result:?}");
+                assert_eq!((allocations, bytes), (0, 0), "{label}: allocated");
+            }
         }
     }
 }

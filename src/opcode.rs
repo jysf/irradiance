@@ -352,8 +352,10 @@ const OPCODE_ID_WARP_RECTILINEAR: u32 = 1;
 /// spec, both agreeing on 4.
 const OPCODE_ID_FIX_BAD_PIXELS_CONSTANT: u32 = 4;
 
-/// `Flags` bit 0: "the opcode is considered optional" (p.101).
-const FLAG_OPTIONAL: u32 = 1;
+/// `Flags` bit 0: "the opcode is considered optional" (p.101). The writer
+/// shares it: only this bit keeps an opcode from raising the written
+/// `DNGBackwardVersion` (`DEC-099` §2).
+pub(crate) const FLAG_OPTIONAL: u32 = 1;
 
 /// Parse `WarpRectilinear`'s parameter block (already sliced to its own
 /// `DataSize` by the caller) into a [`WarpRect`].
@@ -766,7 +768,11 @@ fn grid_axis(f: f64, points: u32) -> (u32, u32, f64) {
 /// version is newer than it supports. Such an opcode is treated exactly like
 /// an unrecognized ID — skipped when optional, refused when mandatory
 /// ([`Error::UnsupportedOpcodeVersion`]) — whatever its `OpcodeID`.
-const MAX_SUPPORTED_OPCODE_VERSION: u32 = 0x0107_0100;
+///
+/// The writer shares this ceiling (`DEC-099` §4): it refuses to write a
+/// mandatory opcode declaring a newer version, with the same error, since it
+/// could not declare a `DNGBackwardVersion` that covers it.
+pub(crate) const MAX_SUPPORTED_OPCODE_VERSION: u32 = 0x0107_0100;
 
 /// One opcode's framing, its parameter block sliced but not interpreted.
 struct RawOpcode<'a> {

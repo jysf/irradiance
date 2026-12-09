@@ -209,9 +209,11 @@ fn fixtures() -> Vec<(&'static str, Vec<u8>, bool)> {
     let single = strips_dng(1, (8, 13), 16, None, &[le16(&ramp(8 * 13, 16))]);
     let multi_rows: Vec<Vec<u8>> = ramp(8 * 13, 16).chunks(8 * 4).map(le16).collect();
     let multi = strips_dng(1, (8, 13), 16, Some(4), &multi_rows);
-    // 8-bit, rows of 5 bytes, then 12-bit at width 5 (rows not whole bytes).
+    // 8-bit, rows of 5 bytes, then 12-bit at width 5: rows of 60 bits, each
+    // padded to 8 bytes (DEC-097), so the strip is 16 bytes and splits into
+    // bands like any other uncompressed strip.
     let eight = strips_dng(1, (5, 6), 8, Some(4), &[vec![7u8; 20], vec![9u8; 10]]);
-    let odd12 = strips_dng(1, (5, 2), 12, None, &[vec![0xA5u8; 15]]);
+    let odd12 = strips_dng(1, (5, 2), 12, None, &[vec![0xA5u8; 16]]);
     let tiles = tiled(16, Payload::Samples(ramp(21 * 13, 16)));
     let c7_plane = ramp(6 * 7, 12);
     let c7_strips: Vec<Vec<u8>> = c7_plane

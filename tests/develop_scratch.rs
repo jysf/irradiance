@@ -24,7 +24,7 @@ mod md5;
 #[path = "support/opcode.rs"]
 mod opcode_support;
 
-use corpus::{CorpusRoot, Manifest};
+use corpus::{CorpusRoot, LocalPins, Manifest};
 use irradiance::develop::{
     apply_fix_bad_pixels_constant, develop_with_into, develop_with_scratch_into,
     output_dimensions_with, scratch_len, DevelopOptions, Framing,
@@ -188,8 +188,9 @@ fn scratch_len_per_case_and_alpha() {
             for (case, at_one, at_zero) in [
                 (Case::Neither, 0, 0),
                 (Case::FbpOnly, P, P),
-                (Case::WarpOnly, 2 * A, 0),
-                (Case::Both, P + A, P),
+                // SPEC-120 (DEC-101 item 3): 2A and P + A before it.
+                (Case::WarpOnly, A, 0),
+                (Case::Both, P, P),
             ] {
                 let sensor = case_sensor(case, orientation);
                 for apply_orientation in [true, false] {
@@ -216,11 +217,21 @@ fn scratch_len_per_case_and_alpha() {
     ));
 }
 
-/// `AC10`: the length is computed with checked arithmetic. A plane of
-/// `u32::MAX`² samples fits `u64`, but P + A and 2A do not, so the overflow is
-/// reachable from `scratch_len` (which takes no buffer) on a hostile header.
+/// `AC10`, moved by `SPEC-120` (`DEC-101` item 3): the length is computed
+/// with checked arithmetic. A plane of `u32::MAX`² samples fits `u64`, and
+/// since `SPEC-120` so do both warp cases (`A` and `P`; `2A` and `P + A`
+/// overflowed before it), so `scratch_len` reports that length where `usize`
+/// holds it and `DevelopScratchWrongLength { expected: that length, actual: 0 }`
+/// where it does not (a 32-bit target), never `expected: u64::MAX`.
 #[test]
-fn scratch_len_overflow_is_typed() {
+fn scratch_len_on_a_hostile_header_is_checked() {
+    let big = u64::from(u32::MAX) * u64::from(u32::MAX);
+    let want = || {
+        usize::try_from(big).map_err(|_| Error::DevelopScratchWrongLength {
+            expected: big,
+            actual: 0,
+        })
+    };
     for case in [Case::WarpOnly, Case::Both] {
         let mut sensor = case_sensor(case, 1);
         sensor.width = u32::MAX;
@@ -230,16 +241,15 @@ fn scratch_len_overflow_is_typed() {
         sensor.default_crop_size = None;
         assert_eq!(
             dbg(scratch_len(&sensor, &DevelopOptions::default())),
-            dbg(Err::<usize, _>(Error::DevelopScratchWrongLength {
-                expected: u64::MAX,
-                actual: 0,
-            })),
+            dbg(want()),
             "{case:?}"
         );
     }
 }
 
-/// Tier B: the probe's figures (spec §1).
+/// Tier B: the probe's figures (spec §1), moved by `SPEC-120` (`DEC-101`
+/// item 3): with `FixBadPixelsConstant` and a warp the mono develop needs `P`
+/// (it was `P + A`), with a warp alone `A` (it was `2A`).
 #[test]
 fn scratch_len_on_held_files() {
     let q2m = [
@@ -260,8 +270,8 @@ fn scratch_len_on_held_files() {
         };
         assert_eq!(
             dbg(scratch_len(&sensor, &DevelopOptions::default())),
-            dbg(Ok::<usize, Error>(94_707_712)),
-            "{path}: P + A at default options"
+            dbg(Ok::<usize, Error>(47_443_968)),
+            "{path}: P at default options (P + A = 94,707,712 before SPEC-120)"
         );
         assert_eq!(
             dbg(scratch_len(
@@ -270,6 +280,59 @@ fn scratch_len_on_held_files() {
             )),
             dbg(Ok::<usize, Error>(47_443_968)),
             "{path}: P at α 0"
+        );
+    }
+    // SPEC-120: the colour files' mono develop. (path, default options,
+    // warp_alpha 0, the length before SPEC-120.)
+    // The Q3's and SL3's rows (FixBadPixelsConstant and a warp: P) are the
+    // local pin file's (`PATCH-008`), appended below when it is present.
+    let mut warped = vec![
+        // FixBadPixelsConstant and a warp: P.
+        ("LEICA-Q2/L1000750.DNG", 47_443_968, 47_443_968, 94_707_712),
+        // A warp alone: A.
+        (
+            "GOOGLE-PIXEL-7-PRO/PXL_20221204_063131635.dng",
+            11_350_968,
+            0,
+            22_701_936,
+        ),
+        (
+            "GOOGLE-PIXEL-3A/IMG_20190918_164153.dng",
+            12_192_768,
+            0,
+            24_385_536,
+        ),
+    ];
+    if let Some(local) = LocalPins::get() {
+        for path in [
+            "LEICA-Q3-PB/leica_q3_01.dng",
+            "LEICA-SL3-PB/leica_sl3_01.dng",
+        ] {
+            let t = local.section(path, "mono_scratch");
+            warped.push((
+                path,
+                t.int("default_options") as usize,
+                t.int("warp_alpha_zero") as usize,
+                t.int("before_spec120") as usize,
+            ));
+        }
+    }
+    for (path, at_one, at_zero, before) in warped {
+        let Some((sensor, _, _)) = corpus_sensor(path) else {
+            continue;
+        };
+        assert_eq!(
+            dbg(scratch_len(&sensor, &DevelopOptions::default())),
+            dbg(Ok::<usize, Error>(at_one)),
+            "{path}: default options ({before} before SPEC-120)"
+        );
+        assert_eq!(
+            dbg(scratch_len(
+                &sensor,
+                &opts(Framing::StandardCrop, 0.0, true)
+            )),
+            dbg(Ok::<usize, Error>(at_zero)),
+            "{path}: warp_alpha 0"
         );
     }
     for path in warp_free {
@@ -406,7 +469,8 @@ fn wrong_length_scratch_is_refused_before_any_write() {
     let sensor = case_sensor(Case::Both, 1);
     let src = plane(&sensor);
     let n = scratch_len(&sensor, &options).unwrap();
-    assert_eq!(n, P + A);
+    // SPEC-120 (DEC-101 item 3): P, where it was P + A.
+    assert_eq!(n, P);
     for len in [n - 1, n + 1, 0] {
         let mut scratch = vec![0x5A5Au16; len];
         let mut dst = vec![SENTINEL; dst_len(&sensor, &options)];
@@ -453,6 +517,48 @@ fn wrong_length_scratch_is_refused_before_any_write() {
     develop_with_scratch_into(&sensor, &src, &mut dst, &mut [], &options)
         .expect("an empty scratch develops when scratch_len is 0");
     assert_eq!(dst, reference(&sensor, &src, &options));
+}
+
+/// `SPEC-120` (`DEC-101` item 4, the exact-length contract kept): a caller
+/// that stored 0.2.7's lengths (`2A` with a warp alone, `P + A` with the fix
+/// too) is refused with the new length, before any write to `dst` or the
+/// scratch, under both framings; asking `scratch_len` again develops.
+#[test]
+fn a_scratch_of_the_released_length_is_refused_with_the_new_one() {
+    for (case, released, new) in [(Case::WarpOnly, 2 * A, A), (Case::Both, P + A, P)] {
+        for framing in [Framing::StandardCrop, Framing::FullActiveArea] {
+            let options = opts(framing, 1.0, true);
+            let sensor = case_sensor(case, 6);
+            let src = plane(&sensor);
+            assert_eq!(scratch_len(&sensor, &options).ok(), Some(new), "{case:?}");
+            let mut scratch = vec![0x5A5Au16; released];
+            let mut dst = vec![SENTINEL; dst_len(&sensor, &options)];
+            assert_eq!(
+                dbg(develop_with_scratch_into(
+                    &sensor,
+                    &src,
+                    &mut dst,
+                    &mut scratch,
+                    &options
+                )),
+                dbg(Err::<(), _>(Error::DevelopScratchWrongLength {
+                    expected: new as u64,
+                    actual: released,
+                })),
+                "{case:?} {framing:?}"
+            );
+            assert!(dst.iter().all(|&v| v == SENTINEL), "{case:?}: dst written");
+            assert!(
+                scratch.iter().all(|&v| v == 0x5A5A),
+                "{case:?}: scratch written"
+            );
+            assert_eq!(
+                with_scratch(&sensor, &src, &options, |_| 0x5A5A),
+                reference(&sensor, &src, &options),
+                "{case:?} {framing:?}: re-asked"
+            );
+        }
+    }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -756,10 +862,7 @@ fn scratch_error_display_names_both_lengths() {
 fn corpus_sensor(path: &str) -> Option<(Sensor, ByteOrder, Vec<u8>)> {
     let manifest = Manifest::load().expect("tests/corpus/manifest.toml must parse");
     let root = CorpusRoot::resolve();
-    let entry = manifest
-        .get(path)
-        .unwrap_or_else(|| panic!("{path} must be in the manifest"));
-    let file_path = entry.require(&root)?;
+    let file_path = manifest.entry(path)?.require(&root)?;
     let bytes = std::fs::read(&file_path).unwrap_or_else(|e| panic!("{path}: read: {e}"));
     let container = Container::parse(&bytes).unwrap_or_else(|e| panic!("{path}: {e}"));
     let sensor = container.sensor().unwrap_or_else(|e| panic!("{path}: {e}"));

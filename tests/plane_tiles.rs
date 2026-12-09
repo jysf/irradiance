@@ -615,8 +615,11 @@ fn tile_frame_shape_is_bound_to_the_tile() {
     // An 8x4 tile grid whose tiles are coded as EQUAL-AREA 4x8 frames: the
     // area check alone would accept it and mis-stride the plane. The per-tile
     // shape binding (DEC-047 applied to tiles, DEC-056 §3) refuses it before
-    // any sample is decoded. validate does not decode, so it accepts the table
-    // (its documented contract, the same as for strips).
+    // any sample is decoded. Since SPEC-119 (DEC-100 item 3) the refusal is
+    // LjpegReshapedTileUnsupported: such a tile is valid DNG, with the tile's
+    // sample count in another shape, which irradiance does not decode.
+    // validate does not decode, so it accepts the table (its documented
+    // contract, the same as for strips).
     let (w, h, tw, tl) = (16u32, 8u32, 8u32, 4u32);
     let input = samples(w, h, 12);
     // Encode each tile's 32 samples as a 4-wide, 8-tall frame.
@@ -650,9 +653,9 @@ fn tile_frame_shape_is_bound_to_the_tile() {
     assert!(
         matches!(
             err,
-            Error::LjpegPlaneShapeMismatch {
-                expected_width: 8,
-                expected_height: 4,
+            Error::LjpegReshapedTileUnsupported {
+                tile_width: 8,
+                tile_length: 4,
                 decoded_width: 4,
                 decoded_height: 8,
             }

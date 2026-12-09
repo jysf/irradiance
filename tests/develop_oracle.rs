@@ -591,7 +591,7 @@ fn inject_orientation_identity_fault(develop_rs: &Path) {
         .unwrap_or(src.len());
     let body = &src[fn_start..fn_end];
 
-    let needle = "let (crop_x, crop_y) = crop_source_coords(\n                geometry.orientation,\n                out_x,\n                out_y,\n                geometry.crop_width,\n                geometry.crop_height,\n            );";
+    let needle = "let (crop_x, crop_y) = crop_source_coords(\n            geometry.orientation,\n            out_x,\n            out_y,\n            geometry.crop_width,\n            geometry.crop_height,\n        );";
     let occurrences = body.matches(needle).count();
     assert_eq!(
         occurrences, 1,

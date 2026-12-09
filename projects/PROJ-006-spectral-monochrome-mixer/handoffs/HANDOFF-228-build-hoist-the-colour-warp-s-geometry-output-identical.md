@@ -18,7 +18,7 @@ handoff:
   from_role: architect
   to_role: implementer             # implementer | verifier
   created_at: 2026-12-01
-  status: pending                  # pending | accepted | completed | rejected
+  status: completed                # pending | accepted | completed | rejected
 
 task:
   spec_id: SPEC-114
@@ -46,19 +46,19 @@ repo:
 # write why in `notes` — then set `cost.metering_source: none` in
 # .repo-context.yaml so the gate stops asking. Do not invent a number.
 handback:
-  status: null                     # completed | blocked | rejected
-  agent: null                      # the model that ACTUALLY ran (message.model) —
+  status: completed                # completed | blocked | rejected
+  agent: claude-opus-5-5                      # the model that ACTUALLY ran (message.model) —
                                    #   to_agent above is a prediction from tier_map
   verdict: null                    # verify handoffs: approved | punch-list | rejected
-  basis: null                      # transcript | agent-result | slash-cost | api-usage | estimate
-  tokens_total: null               # REAL combined count — what cost-audit reads
-  estimated_usd: null              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
-  duration_minutes: null
-  branch: null
-  pr: null
-  completed_at: null               # YYYY-MM-DD
-  notes: null                      # if unusual; double-quote it — an unquoted " #" starts a YAML comment
-  synced_at: null                  # stamped by `just handback-sync` — do not edit
+  basis: transcript                # transcript | agent-result | slash-cost | api-usage | estimate
+  tokens_total: 15176854             # REAL combined count — what cost-audit reads
+  estimated_usd: 10.43               # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
+  duration_minutes: 100
+  branch: feat/spec-114-colour-warp-hoist
+  pr: https://github.com/jysf/irradiance/pull/423
+  completed_at: 2026-12-01               # YYYY-MM-DD
+  notes: "A FLOOR measured before the final commit over transcript 6f62581e-e562-4389-be1a-8f59aa25d6f8.jsonl (unique message.ids, all claude-opus-5-5, no subagents): input + cache creation (all 1-hour) + cache read + output, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The PR, the CI watch and the final report are not counted."  # if unusual; double-quote it — an unquoted " #" starts a YAML comment
+  synced_at: 2026-12-01
 ---
 
 # HANDOFF-228: Hoist the colour warp's geometry, output-identical
@@ -211,38 +211,120 @@ this — it transcribes it. The reflection questions are part of completion.*
 
 ### Execution notes
 
-- **Branch / PR:** [link]
-- **Completed at:** YYYY-MM-DD
-- **All acceptance criteria met?** yes/no (if no, explain)
-- **For `verify`:** the verdict — ✅ APPROVED (at commit SHA) / ⚠ PUNCH LIST / ❌ REJECTED
+- **Branch / PR:** `feat/spec-114-colour-warp-hoist`, https://github.com/jysf/irradiance/pull/423
+- **Completed at:** 2026-12-01
+- **All acceptance criteria met?** Yes, AC1 to AC8, with one pre-registered number broken in
+  the single sweep and explained below (AC7's 1.10x sanity bound on three M11 rows).
+
+**The change.** `develop_color_warped` calls `radial_plan(warp, aw, ah)` over the
+`ActiveArea` right after `resolve_geometry`, before the band plan and any band; `Map` goes on
+`RingStream` as `map: Option<RadialMap>` (`Identity` and `Empty` give `None`: the copy).
+`RingStream`'s `warp` and `identity` fields go. The gather's `sample` is
+`map.sample3(map.row(y), x, read)`, `row(y)` per pixel (not cached). The new
+`RadialMap::sample3` is `source` once, then `bilinear_sample_with` per plane `c = 0, 1, 2`, in
+`warp_sample3`'s order. `warp_sample3` is `#[cfg(test)]`; its doc, `read_row_bounds`' doc and
+`develop_color_warped`'s doc moved. Since the sample can no longer fail, the gather's
+per-pixel `Err` branch and `RingSink`'s `result` field (only ever set from that branch) went
+too; no other ring, band-plan or CA change.
+
+**Tests.** `radial_sample3_is_warp_sample3_bit_for_bit` (AC1: 126 warps x 6 planes, three
+distinct seeded planes, source by `to_bits`), `radial_sample3_matches_at_extreme_magnitudes`
+(AC2: the SPEC-112 verify's 9 sets x 4 centres plus `vanishing-cubic` and `hostile-huge`'s
+`kr`; NaN sources reached), `a_cropped_warped_colour_is_main_s_bytes` (AC3, two new fixtures
+with a `DefaultCrop` inside the `ActiveArea`, odd sizes, non-zero origins, off-centre optical
+centre, one with the CA step; pins computed on `main` 7f0b584 before the change, orientations
+1 to 8, T = 1, 2, 3, 8, 64, zero misses; none of the 13 ring fixtures had a crop smaller than
+its area), `a_tangential_colour_warp_is_refused_before_any_write` (AC4: `kt0` and `kt1`
+separately, T = 1 through the single-thread entries and T = 8, `u16` and `f32`, sentinel
+untouched). Both colour tests pass on `main`. `warped_colour_is_main_s_bytes` untouched and
+green.
+
+**Mutants** (scratch worktree copy, each reverted in a `finally`; worktree clean after; script
+`spec-114-build-mutants.py.txt` in the notes folder). All 9 red, none equivalent:
+1. `hypot` to `sqrt` in `RadialMap::new`: red on AC1, AC2 and `hoisted_source_is_source_coord_bit_for_bit`.
+2. map over the sensor plane: red on `warped_colour_is_main_s_bytes` and the cropped test.
+3. map over the crop: red on `a_cropped_warped_colour_is_main_s_bytes` only (the 13 ring fixtures pass).
+4. crop `y` without `crop_origin_y` (4a), crop `x` without `crop_origin_x` (4b): each red on the cropped test only.
+5. `dy` by the reciprocal: red on AC1, AC2 and SPEC-112's test.
+6. `f` in Horner form: red on AC1, AC2 and SPEC-112's test.
+7. `row` cached per output row (the outer step's first `y`): red on `warped_colour_is_main_s_bytes` and the cropped test.
+8. the three planes all read at plane 0: red on AC1 and AC2 (SPEC-112's single-plane test passes, as expected).
+9. the refusal moved after the bands (the `resolve_colour_warp` check for `W` removed, the map's `radial_plan` run after `run_bands`): red on AC4's sentinel.
+The identity-shortcut removal was not run (the spec calls it equivalent).
+
+**AC3 / tier B.** `IRRADIANCE_CORPUS_DIR=... just test`: 1,146 passed, 0 failed, 1 ignored.
+
+**AC5.** The design's sweep, `main` 7f0b584 against d583a08: 256 lines a side over 16 DNGs,
+byte-identical (160 digests, 96 refusals). `just perf-bench` at the defaults exited 0 against
+the baseline; all 57 applicable rows have the same digest as `spec-112-verify.toml`.
+
+**AC6.** Every applicable row's peak RSS is at most 1.0032x its `spec-112-verify.toml` row
+(largest: SL3 `colour_u16_threaded`); the Q3 `colour_u16` 593.1 MB (1.0016x).
+
+**AC7, rounds** (`perf-bench --rounds 5 --against <main 7f0b584's perf-bench> --no-baseline`,
+both binaries in equal-length scratch worktrees `main-wt` and `br-wt`, 5 children a binary a
+row; median ratio branch / `main`, [branch range] [main range]):
+- Q3 `colour_u16` 0.797 [3,193.4 to 3,209.1] [3,987.6 to 4,072.3]; `colour_f32` 0.807 [3,227.7 to 3,352.2] [4,032.7 to 4,155.6]
+- Q3 `colour_u16_threaded` 0.822 [451.8 to 481.3] [558.7 to 567.8]; `colour_f32_threaded` 0.809 [463.1 to 479.9] [570.7 to 595.3]
+- Q2 `colour_u16` 0.793 [2,473.1 to 2,527.2] [3,113.1 to 3,192.5]; `colour_f32` 0.799 [2,535.9 to 2,595.5] [3,173.0 to 3,214.0]
+- Q2 `colour_u16_threaded` 0.815 [365.0 to 368.6] [447.9 to 483.5]; `colour_f32_threaded` 0.821 [374.2 to 389.7] [457.4 to 458.8]
+- SL3 `colour_u16` 0.798 [3,229.1 to 3,255.0] [4,047.6 to 4,071.3]; `colour_f32` 0.808 [3,359.1 to 3,438.9] [4,167.9 to 4,287.8]
+- SL3 `colour_u16_threaded` 0.802 [428.3 to 430.8] [532.9 to 538.4]; `colour_f32_threaded` 0.809 [441.8 to 452.2] [547.2 to 565.5]
+- Pixel 7 Pro `colour_u16` 0.995, `colour_u16_threaded` 1.001, `colour_f32` 0.995, `colour_f32_threaded` 1.011 (ranges overlapping)
+- M11 `colour_u16` 0.999, `colour_u16_threaded` 1.000 (ranges overlapping)
+Every Leica range disjoint from `main`'s. All rows under their ceilings (0.87x, 0.88x,
+1.04x). One slow child: `main`'s Pixel `colour_f32_threaded` in round 4 (1.290x, 70.7 against
+54.8 ms), excluded and replaced. No digest mismatch. Load (1-minute) at each row set's start:
+7.7, 6.0, 5.1, 11.1, 5.1, 4.1, 4.0, 14.7, 10.6 (other sessions' jobs; none of mine ran).
+
+**AC7, the single sweep's bounds.** Q3 `colour_u16` 3,178.6 ms, 0.811x its
+`spec-112-verify.toml` row (bound 0.90x): pass. The 1.10x sanity bound **fails on three M11
+rows**: `srgb_plane_f32` 1.167x, `mix_plane` 1.193x, `developed_mix` 1.197x (no other row over
+it). The cause is machine load, not the change: the M11 has no warp, so its colour entries do not
+touch `RadialMap`; the sweep started at load 4.47 with the 5-minute average at 11.3, and other
+sessions' jobs pushed the load to 53 during these runs. Five alternating rounds against `main` on
+those rows (load 4.2 to 34 at their starts) give `srgb_plane_f32` 1.005, `mix_plane` 0.997,
+`developed_mix` 0.968 and `developed_mix_scratch` 1.002, all ranges overlapping. The bound is
+reported, not edited.
+
+**AC8.** `just test` (with the corpus) green, `lint-ci`, `fmt-check`, `doc-check`,
+`lint-no-allow`, `wasm-check`, `validate`, `cost-audit`, `decisions-audit` green; `demosaic`
+fuzz 631 s, 19,044,569 runs, no crash.
 
 ### Cost self-report
 
-Mirror what you put in the `handback:` front-matter, and say where the number
-came from. **This is the number that lands in the spec** — the orchestrator
-transcribes it via `just handback-sync`, it does not estimate it.
-
-- **Tokens (total):** <real number, or null + why>
-- **Estimated USD:** <number, or null>
-- **Duration (minutes):** <estimate>
-- **Source of the number:** `/cost` | API `usage` | harness report | none available
+- **Tokens (total):** 15,176,854 (a floor; see `notes`)
+- **Estimated 10.43:** 10.43
+- **Duration (minutes):** 100
+- **Source of the number:** the session transcript, deduplicated per `docs/cost-tracking.md`
 
 ### Drift and new artifacts
 
-- **New decisions emitted:**
-  - `DEC-NNN` — <title> (if any)
+- **New decisions emitted:** none (`DEC-095`'s item 1 amendment was written at design; it is
+  accepted at ship).
 - **Deviations from spec:**
-  - [list]
+  - `RingSink`'s `result` field and the gather's per-pixel error branch are removed: the
+    sample cannot fail now, so they were dead. `RingStream` loses `warp` and `identity` (the
+    map's `None` is the copy).
+  - AC4's test runs T = 1 through the single-thread entries.
 - **Follow-up work identified:**
-  - [any new specs that should be added to the stage's backlog]
+  - The 1.10x sanity bound against an earlier sweep's file is fragile when other sessions
+    load the machine: three untouched M11 rows broke it here and five rounds cleared them.
+    Worth an amendment to how a build judges it (rounds on any row over the bound before
+    reporting), as AC7's ceilings already do.
+  - `perf-bench` has no way to queue several `--body`/`--entry` sets in one rounds run; the
+    build ran nine invocations.
 
 ### Reflection (3 questions, short answers)
 
 1. **What was unclear in the spec or handoff that slowed you down?**
-   — <answer>
+   — Little. Mutant 3 needed a fixture the 13 ring pins lack, as the spec predicted; adding
+   it as a separate pinned test kept `warped_colour_is_main_s_bytes` untouched.
 
 2. **Was there a constraint or decision that should have been listed but wasn't?**
-   — <answer>
+   — That the sanity bound is judged on one sweep against a file from another day, with no
+   re-run rule, so load alone can break it.
 
 3. **If you did this task again, what would you do differently?**
-   — <answer>
+   — Wait for a longer quiet stretch (the 5-minute load, not the 1-minute) before the single
+   sweep.

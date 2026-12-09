@@ -18,8 +18,8 @@
 //! - **red-proof:** `|shift(green-only, SDK full) − shift(green-only, SDK green)|
 //!   ≥ 0.30 px`, so a reference that skipped the CA step fails the first bound.
 //!
-//! The patches never reach the SL3's bad columns (9528 to 9535, outside its
-//! crop), so `n` here applies no bad-pixel fix: `n = min(⌊max(raw − 512, 0)·65535
+//! The patches never reach the SL3's bad columns (at its right edge, outside
+//! its crop), so `n` here applies no bad-pixel fix: `n = min(⌊max(raw − 512, 0)·65535
 //! / (16383 − 512) + 0.5⌋, 65535)` on all three files.
 //!
 //! `SPEC-100` AC9 (`DEC-088`) adds the developed outputs: the colour develop's
@@ -174,9 +174,9 @@ fn ac8_red_and_blue_register_to_dng_validate_stage_3() {
     let mut ran = 0;
     let mut report = String::new();
     for (tag, path) in FILES {
-        let entry = manifest
-            .get(path)
-            .unwrap_or_else(|| panic!("{path} is not a [[file]] manifest entry"));
+        let Some(entry) = manifest.entry(path) else {
+            continue; // a -PB file, and the local pin file is absent
+        };
         let Some(file) = entry.require(&root) else {
             continue;
         };
@@ -386,9 +386,9 @@ fn ac9_the_developed_outputs_register_to_dng_validate_stage_3() {
     let mut ran = 0;
     let mut report = String::new();
     for (tag, path) in FILES {
-        let entry = manifest
-            .get(path)
-            .unwrap_or_else(|| panic!("{path} is not a [[file]] manifest entry"));
+        let Some(entry) = manifest.entry(path) else {
+            continue; // a -PB file, and the local pin file is absent
+        };
         let Some(file) = entry.require(&root) else {
             continue;
         };

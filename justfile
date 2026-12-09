@@ -117,7 +117,9 @@ new-handoff SPEC_ID CYCLE:
 # Transcribe agent-reported cost from a spec's handoffs into its cost.sessions.
 # The orchestrator never estimates: the agent that ran the cycle self-reports in
 # its handback: block and this copies it across. Idempotent (stamps synced_at).
-# Exits 1 if any handoff hasn't handed back cleanly. Usage: just handback-sync SPEC-NNN
+# Exits 1 if any handoff hasn't handed back cleanly. Takes a patch too, and a
+# spec or patch already archived under done/ (PATCH-006).
+# Usage: just handback-sync SPEC-NNN|PATCH-NNN
 handback-sync SPEC_ID *FLAGS:
     @./scripts/handback-sync.sh "{{SPEC_ID}}" {{FLAGS}}
 

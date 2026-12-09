@@ -147,11 +147,42 @@ Format: `- [status] STAGE-ID — one-line summary`
 
 - [x] STAGE-031 (shipped on 2026-11-27) — Colour to mono: SPEC-091 the white-balanced linear RGB step + working-space DEC (DEC-079), SPEC-092 the mixer at sensor geometry + the fade near clip (DEC-083), SPEC-093 the developed mix on `develop_with_into` (DEC-084)
 - [x] STAGE-034 (shipped on 2026-11-29) — Leica colour bodies reach the colour path: every onyx target body (Q2, Q3, SL3, M10, M11) reaches every colour and mixer entry, developed outputs included; SPEC-097 the M10 and M11 lossless-JPEG precision (DEC-085), SPEC-098 bad pixels on the CFA (DEC-086), SPEC-099 red and blue to green's geometry at sensor geometry (DEC-087), SPEC-100 the developed outputs (DEC-088)
-- [ ] (not yet framed) — Filter presets: five named weight sets ledgered as approximations, Q3 and M11 colour fixtures, judged on a colour Leica file
-- [ ] STAGE-041 (active; framed in PR 385; SPEC-107, the benchmark harness, shipped 2026-11-29 with DEC-091 and the committed baseline; SPEC-108 shipped 2026-11-29 with DEC-092, threading the warped colour develop in two banded phases, the Q3 at 8 threads from 4.3 s to about 0.61 s at the same peak; SPEC-109 shipped 2026-11-29 with DEC-093, a camera-row ring and a four-row green ring per band, the Q3 `u16` peak from 1,062 MB to 592 MB single-threaded and 660 MB at 8 threads at about 0.62 s, every output unchanged; SPEC-110 shipped 2026-11-30 with an amendment to DEC-087 item 4, the sensor-geometry CA step doing the same operations in the same order with less repeated work, the Q3 `srgb_plane_u16` and `mix_plane` from about 2.35 to 2.40 s to about 1.85 s single-threaded (0.76x to 0.80x on the Q2, Q3 and SL3), every output unchanged; SPEC-111 shipped 2026-11-30 with DEC-094, every other colour caller on the four-row green ring, about 121 MB off every 60 MP sensor-geometry plane and unwarped colour develop (Q3 `mix_plane` 458 to 337 MB, M11 `colour_u16` 710 to 589 MB) at the same time, every output unchanged, and the developed mix's `scratch_len` smaller without a warp; SPEC-112 shipped 2026-12-01 with DEC-095, the developed mix's warp hoisted and written straight into its frame in one band, the Q3 `developed_mix` from about 2.85 s to 2.20 s (0.78x; 0.64x of the baseline) and 577 to 457 MB, the mono develop's warped rows at about 0.65x, every output unchanged; SPEC-113 shipped 2026-12-01 with DEC-091 items 7 to 9, `just perf-bench --rounds N --against PATH` running alternating rounds of two binaries with slow-mode children flagged and re-run and each row's median ratio, ranges and a digest gate across both, its verify removing a bias of about 5 % from the binaries' path lengths, tooling only; next, SPEC-114, the colour warp's hoist (at build), judged on the new rounds mode; then the threaded developed and mono develop (onyx's DEC-129, asked for, not urgent), the mono develop's fused warp if the maintainer agrees (onyx has no objection) and the harness's two small edges; the threaded sensor-geometry entries are dropped) — Performance and memory: a benchmark harness for time and peak memory per entry, then output-identical optimisations of the colour, warp and mixer paths
-- [ ] (not yet framed) — The release: publish the mixer to crates.io, additions only, semver clean
+- [x] STAGE-042 (shipped on 2026-12-04) — Decoder correctness from the 7f0b584 review: all six findings fixed or refused typed, no held file's decoded output changed; SPEC-115 restart intervals predict from the interval's first row (DEC-096, bumps `DEVELOP_VERSION` to 9), SPEC-116 packed rows pad per TIFF row (DEC-097), SPEC-117 the pre-1.1 category-16 convention (DEC-098), SPEC-118 the writer's versions cover mandatory opcodes (DEC-099), PATCH-005 the package check inspects its own archive, SPEC-119 reshaped lossless-JPEG strips decode in TIFF order and reshaped tiles are refused (DEC-100); reshaped-tile support is the Q2 follow-up (signal `reshaped-ljpeg-tile-support`, M to L)
+- [x] STAGE-041 (shipped on 2026-12-07; framed in PR 385) — Performance and memory: a benchmark harness for time and peak memory per entry, then output-identical optimisations of the colour, warp and mixer paths. Eleven specs, every output identical: SPEC-107 the harness and baseline (DEC-091), SPEC-108 the threaded warped colour gather (DEC-092), SPEC-109 the camera-row and green rings (DEC-093), SPEC-110 the CA step (DEC-087 item 4), SPEC-111 the green ring for every colour caller (DEC-094), SPEC-112 the developed mix (DEC-095), SPEC-113 alternating rounds in the harness (DEC-091 items 7 to 9), SPEC-114 the colour warp's hoist (DEC-095 item 1), SPEC-120 the mono develop's fused warp (DEC-101), SPEC-121 the threaded developed mix and mono develop (DEC-102), SPEC-122 the harness edges, one-pixel colour pins and the threaded rustdoc and fuzz. On the Q3: the warped colour develop's peak 1,062 to 592 MB and its eight-thread time 4.3 s to about 0.5 s; the developed mix 3.4 s and 577 MB to about 2.2 s and 457 MB, 0.30 s at eight threads; the mono develop 944 ms to about 400 ms, 69 ms at eight threads. Stage cost 882.6M tokens / $672.77 (specs 756.6M / $532.71, orchestration 126.0M / $140.06, floors). Left for the maintainer: SPEC-122 F-1 (the rounds start-path window; a padded-link harness patch) with nits F-2 and F-3; the threaded sensor-geometry entries dropped
+- [x] STAGE-043 (shipped on 2026-12-08; framed in PR 479) — Filter presets as named weight sets: SPEC-123 `color::FilterPreset`, five frozen non-negative weight sets on linear sRGB (Yellow, Green, Orange, Red, Ortho) from BT.709 luminance times an ideal filter's passed band, ledgered class 1 as approximations, pinned and recomputed by a synthetic oracle (DEC-103); SPEC-124 judged them with committed tier-B checks on the CC0 M10 and Q2 and by eye on the -PB Q3 and M11, with no finding and no weight moved. Every existing output unchanged. Stage cost 110.7M tokens / $83.23 (specs 76.8M / $58.80, orchestration 33.9M / $24.43, floors). Left for the maintainer: whether the Q2's mild Red sky (`DEC-103` item 5, the cost of non-negative weights) is acceptable for 0.3.0; Open Question 5 (the -PB-derived digests in `tests/leica_colour.rs`) goes to the release stage
+- [x] STAGE-044 (shipped on 2026-12-08; framed in PR 489) — The 0.3.0 release: PATCH-008 moved every -PB-derived value out of `src/` and `tests/` into a generated local pin file and added `pb-guard` (with the three project-close signals); SPEC-125 prepped 0.3.0 (offline semver check 202 of 202 with default and all features, release notes naming every changed input and shrunk `scratch_len` since 0.2.7 under `DEVELOP_VERSION` 9, the package lanes), a cold verify approved it, and the maintainer tagged `v0.3.0` on `7ccb684` and published it to crates.io on 2026-12-09. Ships PROJ-006 only; the five presets frozen. Stage cost 152.5M tokens / $113.11 (specs and patch 115.0M / $81.82, orchestration 37.4M / $31.29, floors). Left for the maintainer: the clean-host `=0.3.0` build and the docs.rs check
 
-**Count:** 2 shipped / 0 active / 3 pending
+**Count:** 6 shipped / 0 active / 0 pending (every framed stage shipped; irradiance 0.3.0 is on crates.io)
+
+**Next (2026-12-08, at the STAGE-044 close):** the maintainer picks; candidates, not ranked:
+- a post-0.3.0 hygiene patch for the signals SPEC-125 recorded: V-2 to V-7
+  (`semver-check-release-type-on-a-0x-minor-bump`, `packaged-lock-pins-yanked-serde`,
+  `ignored-cargo-lock-breaks-a-fresh-offline-semver-check`,
+  `readme-examples-compiled-nowhere`, `develop-version-9-doc-omits-colour-bad-pixel-change`,
+  `no-alloc-test-for-the-developed-mix-scratch-develop`) and the lenient skip of a malformed
+  optional opcode (`colour-develop-could-skip-a-malformed-optional-opcode`);
+- the negative-weights stage (Later, below);
+- PROJ-002's SPEC-035 ColorChecker oracle, waiting on the maintainer's shot of the chart;
+- reshaped-tile support (signal `reshaped-ljpeg-tile-support`), waiting for a Q2 file that
+  needs it.
+
+With `v0.3.0` tagged, PROJ-007's SPEC-102 build merge is no longer held (STAGE-044 Open
+Question 4 (a)); when it merges is the maintainer's call. SPEC-122/F-1's padded-link harness
+patch, with F-2 and F-3, is still the maintainer's call. The maintainer's clean-host `=0.3.0`
+build and docs.rs check are open (SPEC-125 Pre-Flight items 3 and 5).
+
+### Later (planned after the release, not framed)
+
+- **Negative weights, then a film-red preset** (the maintainer's answer to STAGE-044's
+  Open Question 2, 2026-12-08). Its own stage after 0.3.0, in order:
+  - a DEC amending `DEC-083` that relaxes the weight check to admit negative weights,
+    with its proofs redone at the wider range;
+  - onyx consulted (it said in 2026-11 that v1 does not need negative weights);
+  - a film-red style preset as a new `FilterPreset` variant, and a judging pass.
+
+  Additive per `DEC-083`: today's mixer refuses a negative weight, so no accepted call's
+  output changes, and the five shipped presets keep their weights (`DEC-103`). No DEC,
+  spec or stage is written for it yet.
 
 ## onyx's answers (2026-11-23)
 
