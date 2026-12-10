@@ -68,10 +68,20 @@ cost:
       duration_minutes: 40
       recorded_at: 2026-12-09
       notes: "FLOOR, measured live before the last commits. Transcript of this build session only (76 deduplicated messages of claude-sonnet-5-5; input 152, cache creation 252,213, cache read 18,005,332, output 70,903). The rate is an ASSUMPTION: 3 USD in and 15 USD out per Mtok with the cache multipliers of docs/cost-tracking.md, because this repo records no list price for claude-sonnet-5-5. to_agent was corrected from the tier_map's claude-opus-5 to the model that ran. Ship should re-sum after the session ends."
+    - cycle: verify
+      handoff: HANDOFF-262
+      agent: claude-sonnet-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 13371303
+      estimated_usd: 5.86
+      duration_minutes: 32
+      recorded_at: 2026-12-09
+      notes: "Verify in a side session started by the PROJ-006 orchestrator. FLOOR measured before the verify commit and PR, over this session's transcript 88476958-3608-43e7-861f-9613e49de28d.jsonl (64 unique message.ids, largest output each, all claude-sonnet-5-5, no subagents): input 128 + cache-creation 209227 (all 1-hour) + cache-read 13117040 + output 44908. The rate is an ASSUMPTION (3 USD in, 15 USD out per Mtok, cache reads 0.1x, 1-hour writes 2x) because this repo records no list price for claude-sonnet-5-5. to_agent corrected from the tier_map's claude-opus-5 to the model that ran. Verdict approved at d0c2707, no ship-blocker, five follow-ups. Ship should re-sum."
   totals:
-    tokens_total: 18328600
-    estimated_usd: 7.41
-    session_count: 2
+    tokens_total: 31699903
+    estimated_usd: 13.27
+    session_count: 3
 ---
 
 # SPEC-126: The colour develop skips a malformed optional opcode
