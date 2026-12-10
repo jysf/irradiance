@@ -58,10 +58,20 @@ cost:
       estimated_usd: null
       recorded_at: 2026-12-09
       notes: "Main-loop design in a side session started by the PROJ-006 orchestrator (local_3dcd014f); not separately metered. The ship cycle re-sums this transcript if the stage wants a floor, as STAGE-043 and STAGE-044 did. The design ran the 0.2.7-versus-0.3.0 probe twice (79 cases in all) and read the SDK source."
+    - cycle: build
+      handoff: HANDOFF-261
+      agent: claude-sonnet-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 18328600
+      estimated_usd: 7.41
+      duration_minutes: 40
+      recorded_at: 2026-12-09
+      notes: "FLOOR, measured live before the last commits. Transcript of this build session only (76 deduplicated messages of claude-sonnet-5-5; input 152, cache creation 252,213, cache read 18,005,332, output 70,903). The rate is an ASSUMPTION: 3 USD in and 15 USD out per Mtok with the cache multipliers of docs/cost-tracking.md, because this repo records no list price for claude-sonnet-5-5. to_agent was corrected from the tier_map's claude-opus-5 to the model that ran. Ship should re-sum after the session ends."
   totals:
-    tokens_total: 0
-    estimated_usd: 0
-    session_count: 0
+    tokens_total: 18328600
+    estimated_usd: 7.41
+    session_count: 2
 ---
 
 # SPEC-126: The colour develop skips a malformed optional opcode
