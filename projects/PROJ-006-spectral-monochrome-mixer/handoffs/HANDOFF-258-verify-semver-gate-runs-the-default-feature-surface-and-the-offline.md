@@ -58,7 +58,7 @@ handback:
   pr: null
   completed_at: 2026-12-09   # YYYY-MM-DD
   notes: "tokens_total measured from this session transcript (14 deduplicated messages, largest output per message) before the final commit, so it is a hair low. estimated_usd is null: docs/cost-tracking.md has no Sonnet 5.5 rate and none is invented."   # if unusual; double-quote it — an unquoted " #" starts a YAML comment
-  synced_at: null                  # stamped by `just handback-sync` — do not edit
+  synced_at: 2026-12-09
 ---
 
 # HANDOFF-258: PATCH-011 verify, approved

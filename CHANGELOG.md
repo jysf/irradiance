@@ -10,6 +10,32 @@ the patch lane files fixes here (`[Unreleased] → Fixed`), and a release spec
 
 ### Fixed
 
+- **The 0.3.0 code-review findings in the library** (PATCH-010, PROJ-006). No valid
+  file's decoded pixels change, `DEVELOP_VERSION` stays `"9"` and `MONO_MIX_VERSION` `"1"`.
+  - `develop::scratch_len`, the caller-scratch check and the allocating develop now agree
+    on the largest scratch they accept (a `u16` array that fits `isize::MAX` bytes).
+    Before, a sizing request near 2^62 samples passed the sizing API and then panicked
+    in the allocating develop; it now returns `DevelopScratchWrongLength` before any
+    allocation.
+  - A mandatory `WarpRectilinear` with tangential terms under the mono `StandardCrop` is
+    refused before the first pass, not after the normalisation workers have written the
+    scratch.
+  - The lossless-JPEG decoder keeps the frame's component identifiers and validates the
+    scan's selectors. An unknown or repeated selector is the new
+    `Error::LjpegInvalidScanComponent` (`Corrupt`), and a scan in another order than the
+    frame is the new `Error::LjpegUnsupportedScanComponentOrder` (`Unsupported`). Such a
+    stream used to decode, silently, and a reordered one with its columns swapped.
+    `Error` is `#[non_exhaustive]`, so this is additive; a caller that matches every
+    `Error` variant must handle the two.
+  - The internal `irr ifd` layer-0 line uses the library's strip arithmetic and reports
+    "not applicable" for compressed and tiled planes. It printed "differs" for every
+    padded or multi-strip plane that decodes.
+- **The semver gate runs the default feature surface** (PATCH-011, PROJ-006). The first
+  run of `scripts/semver-checks-guarded.sh` passes `--default-features` explicitly. Before,
+  cargo-semver-checks' heuristic also enabled the opt-in `write` feature there, so an API
+  moved behind `write` was invisible to both runs. A red-proof shows the default run catching
+  it. `just semver-check-offline` defaults to baseline 0.3.0 (it was 0.2.7). Tooling only.
+
 - **Post-0.3.0 tooling and test signals** (PATCH-009, PROJ-006). Tooling, tests and
   documentation; no library behaviour, public API or pixel output changes, and
   `DEVELOP_VERSION` stays `"9"` and `MONO_MIX_VERSION` `"1"`.
