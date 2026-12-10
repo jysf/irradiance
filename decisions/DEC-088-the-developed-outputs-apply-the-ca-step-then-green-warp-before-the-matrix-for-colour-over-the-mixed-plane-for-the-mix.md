@@ -146,6 +146,12 @@ independent of `warp_alpha`.
      non-zero `kt`; `UnsupportedWarpFold`), then `UnsupportedWarpTangentialTerms` for `W`
      itself when its `kt` is not zero (the applied warp is radial only, `SPEC-018`). Every
      check runs before any write. With an optional first warp nothing new is read.
+     **Amended by `DEC-104` (the SPEC-126 design, 2026-12-09; it takes effect when SPEC-126
+     ships):** on every colour-family entry an optional first warp whose block cannot be
+     read (a size that does not match, a non-finite value, `N` other than 1 or 3) is
+     skipped, so the refusals above apply to a mandatory warp and to a read optional one
+     (`UnsupportedWarpTangentialTerms`, `UnsupportedWarpFold`); `sensor_geometry_warp`
+     returns `Ok(None)` for the skipped one.
    - **Developed mix**, `DEC-084` item 7 with one insertion: after the CFA, `DEC-087` item
      5's three, then `MissingColorCalibration` and `MixRowOutOfRange` as before. The
      `OpcodeList3` parse and, under `FullActiveArea`, the bounds rule (`DEC-059` §3) now

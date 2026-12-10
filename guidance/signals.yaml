@@ -3274,12 +3274,17 @@ signals:
     status: open
     disposition_at: project-close
     first_flagged: 2026-12-08
-    last_touched: 2026-12-08
+    last_touched: 2026-12-09
     raised_by: claude
     notes: |
       Recorded at the SPEC-125 ship as an idea, not a defect. If a real file carries a
       malformed optional opcode, a small spec could skip it with a recorded reason while still
       refusing a malformed mandatory one. Additive, so it fits a 0.3.x.
+      2026-12-09: the maintainer chose to fix it before the PROJ-006 close, aimed at 0.3.1,
+      because it is a regression against 0.2.7 (measured: 39 opcode-list cases on the v0.2.7
+      tag and main at ce79dba). Owned by SPEC-126 (STAGE-045) and DEC-104, designed in the
+      design PR. Disposition at the SPEC-126 ship: `spec: SPEC-126`, then close this signal at
+      the PROJ-006 close.
   - id: stage-status-stays-proposed-while-its-backlog-ships
     type: process-debt
     summary: "A stage's status can stay proposed from its frame to its close while every backlog item ships, because a patch does no stage bookkeeping and the first spec's design need not move it; nothing in just validate or just status flags a proposed stage whose backlog is done."
