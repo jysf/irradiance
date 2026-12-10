@@ -1706,7 +1706,7 @@ fn normalize_active_area_in_place_rows(
 /// `DefaultCrop` extraction + `Orientation` from a compacted
 /// `ActiveArea`-sized buffer (stride `active_width`) into `dst`,
 /// `out_width * out_height` samples. The warp path's last stage until
-/// `SPEC-120` fused it into [`warp_framed_into`] (`DEC-101` item 1); kept as
+/// `SPEC-120` fused it into `warp_framed_into` (`DEC-101` item 1); kept as
 /// the framed warp's test oracle (the warp, then this gather). Assumes
 /// `active_src`/`dst` are already length-checked by the caller.
 #[cfg(test)]
@@ -2071,8 +2071,12 @@ fn mix_bands(geometry: &Geometry, warp: bool, threads: usize) -> usize {
 /// - Whatever [`crate::opcode::parse_fix_bad_pixels_constant`] or
 ///   [`crate::opcode::parse_warp_rectilinear`] return for a present list.
 /// - [`Error::DevelopScratchWrongLength`] `{ expected: u64::MAX, actual: 0 }`
-///   when the length overflows (a hostile header whose plane is near
-///   `u32::MAX` squared samples; no real plane is).
+///   when the length overflows `u64`, and `{ expected: <the length>, actual: 0 }`
+///   when it fits `u64` but no `u16` buffer can hold it (more than
+///   `isize::MAX / 2` samples: 2^62 on a 64-bit target, 2^30 on a 32-bit one),
+///   so the same refusal comes from [`develop_with_into`] before it allocates
+///   rather than a capacity-overflow panic (a hostile header whose plane is
+///   near `u32::MAX` squared samples; no real plane is).
 pub fn scratch_len(sensor: &Sensor, options: &DevelopOptions) -> Result<usize, Error> {
     scratch_len_for(sensor, options, 1)
 }
@@ -2149,6 +2153,25 @@ enum Scratch<'a> {
     Allocate,
 }
 
+/// The most `u16` samples one scratch buffer can hold: `Vec<u16>` (and a
+/// slice) must fit `isize::MAX` bytes, which is `isize::MAX / 2` samples. On a
+/// 32-bit target (wasm32) that is 2^30 - 1, well below `usize::MAX`.
+const MAX_SCRATCH_SAMPLES: usize = isize::MAX as usize / core::mem::size_of::<u16>();
+
+/// A scratch length in samples as a `usize`, or
+/// [`Error::DevelopScratchWrongLength`] carrying `actual` when no `u16` buffer
+/// of that length can exist. `usize::try_from` alone is not enough: on a
+/// 64-bit target a length of 2^62 fits `usize` and `vec![0u16; n]` then panics
+/// with a capacity overflow, so [`scratch_len`], the caller-scratch check and
+/// the allocating develop all refuse here, before any allocation
+/// (`PATCH-010`).
+fn scratch_samples(expected: u64, actual: usize) -> Result<usize, Error> {
+    usize::try_from(expected)
+        .ok()
+        .filter(|&n| n <= MAX_SCRATCH_SAMPLES)
+        .ok_or(Error::DevelopScratchWrongLength { expected, actual })
+}
+
 /// `DEC-060` §3's scratch length for a plane of `plane` samples and an active
 /// area of `active`, or `None` on overflow. The layout it pays for is in
 /// [`run_passes`].
@@ -2183,7 +2206,7 @@ fn needed_scratch(
             expected: u64::MAX,
             actual,
         })?;
-    usize::try_from(expected).map_err(|_| Error::DevelopScratchWrongLength { expected, actual })
+    scratch_samples(expected, actual)
 }
 
 /// The developed mix's band work `T` (`SPEC-111`, `DEC-094` item 4: the same
@@ -2246,7 +2269,7 @@ fn mix_needed_scratch(
             expected: u64::MAX,
             actual,
         })?;
-    usize::try_from(expected).map_err(|_| Error::DevelopScratchWrongLength { expected, actual })
+    scratch_samples(expected, actual)
 }
 
 /// Stage 2 as the passes read it: the mono develop's levels and `GainMap`s, or
@@ -2470,16 +2493,41 @@ fn develop_core(
                     actual: scratch.len(),
                 });
             }
-            run_passes(sensor, &plan, src, dst, scratch, threads)
+            // Step 9b (`PATCH-010`): the radial warp's own refusals, still
+            // before any write or worker.
+            let radial = prepare_radial(&plan)?;
+            run_passes(sensor, &plan, radial, src, dst, scratch, threads)
         }
         Scratch::Allocate => {
             let needed = plan_scratch(sensor, &plan, 0, threads)?;
+            // Step 9b: before the allocation, so a refused warp costs none.
+            let radial = prepare_radial(&plan)?;
             // The one allocation `develop_with_into` makes (none when
             // `needed` is 0: an empty `vec!` does not allocate).
             let mut owned = vec![0u16; needed];
-            run_passes(sensor, &plan, src, dst, &mut owned, threads)
+            run_passes(sensor, &plan, radial, src, dst, &mut owned, threads)
         }
     }
+}
+
+/// The framed warp's [`crate::warp::radial_plan`] over the `ActiveArea`, or
+/// `None` without a warp (`PATCH-010`). Its refusals
+/// ([`Error::NonFiniteWarpCoefficients`],
+/// [`Error::UnsupportedWarpTangentialTerms`]) used to surface from
+/// `warp_framed_into`, after the normalization or strip workers had written
+/// the scratch; planned here they come before the first pass, and the passes
+/// reuse the plan.
+fn prepare_radial(plan: &Plan<'_>) -> Result<Option<crate::warp::RadialPlan>, Error> {
+    plan.warp
+        .as_ref()
+        .map(|warp| {
+            crate::warp::radial_plan(
+                warp,
+                plan.geometry.active_width,
+                plan.geometry.active_height,
+            )
+        })
+        .transpose()
 }
 
 /// The scratch `plan` needs: [`needed_scratch`], or the developed mix's
@@ -2569,7 +2617,7 @@ fn copy_and_fix_bad_pixels(
 /// | no | yes | A | | `[0, A)` |
 /// | yes | yes | P | `[0, P)` | in place, its `ActiveArea` |
 ///
-/// With a warp, [`warp_framed_into`] evaluates it at each framed pixel
+/// With a warp, `warp_framed_into` evaluates it at each framed pixel
 /// straight into `dst` (`DEC-101` item 1): from `[0, A)` at stride `aw`, or,
 /// with the fix, from the plane copy at stride `W`, its `ActiveArea`
 /// normalized where it lies (items 2 and 3). Every scratch sample the passes
@@ -2578,6 +2626,7 @@ fn copy_and_fix_bad_pixels(
 fn run_passes(
     sensor: &Sensor,
     plan: &Plan<'_>,
+    radial: Option<crate::warp::RadialPlan>,
     src: &[u16],
     dst: &mut [u16],
     scratch: &mut [u16],
@@ -2593,6 +2642,7 @@ fn run_passes(
                 stage,
                 row,
                 shift.as_ref(),
+                radial,
                 src,
                 dst,
                 scratch,
@@ -2616,15 +2666,15 @@ fn run_passes(
             copy_and_fix_bad_pixels(sensor, geometry, constant, src, scratch)?;
             crop_orient_normalize_for(sensor, geometry, levels, scratch, dst, threads)?;
         }
-        (None, Some(warp)) => {
+        (None, Some(_)) => {
             let (normalized, _) = split_scratch(scratch, active_len)?;
             normalize_active_area_for(sensor, geometry, levels, src, normalized, threads)?;
             let stride = to_usize(geometry.active_width);
             // `normalized` is finished (its bands joined) before the warp's
             // bands start: the warp's taps reach any `ActiveArea` row
             // (`DEC-102` rule 3.2).
-            warp_framed_into(
-                warp,
+            warp_framed_planned(
+                radial,
                 geometry,
                 plan.out_width,
                 normalized,
@@ -2633,7 +2683,7 @@ fn run_passes(
                 threads,
             )?;
         }
-        (Some(constant), Some(warp)) => {
+        (Some(constant), Some(_)) => {
             let (plane, _) = split_scratch(scratch, src.len())?;
             copy_and_fix_bad_pixels(sensor, geometry, constant, src, plane)?;
             normalize_active_area_in_place_for(sensor, geometry, levels, plane, threads)?;
@@ -2646,7 +2696,15 @@ fn run_passes(
                 .saturating_mul(stride)
                 .saturating_add(usize::try_from(geometry.active_left).unwrap_or(usize::MAX));
             let active = plane.get(origin..).unwrap_or(&[]);
-            warp_framed_into(warp, geometry, plan.out_width, active, stride, dst, threads)?;
+            warp_framed_planned(
+                radial,
+                geometry,
+                plan.out_width,
+                active,
+                stride,
+                dst,
+                threads,
+            )?;
         }
     }
 
@@ -2685,7 +2743,7 @@ fn strips_and_ring(
 ///
 /// Without a non-identity warp the band mixes the framed rows straight into
 /// `dst`. With one it mixes the `ActiveArea` into `A1`, and then
-/// [`warp_framed_into`] evaluates the warp at each framed pixel from `A1`,
+/// `warp_framed_into` evaluates the warp at each framed pixel from `A1`,
 /// straight into its oriented slot of `dst` (`DEC-095` item 2).
 #[allow(clippy::too_many_arguments)]
 fn run_mix_passes(
@@ -2694,6 +2752,7 @@ fn run_mix_passes(
     stage: &crate::color::MixStageTwo<'_>,
     row: &[i32; 3],
     shift: Option<&crate::warp::ChromaticShift>,
+    radial: Option<crate::warp::RadialPlan>,
     src: &[u16],
     dst: &mut [u16],
     scratch: &mut [u16],
@@ -2753,7 +2812,7 @@ fn run_mix_passes(
     };
     match &plan.warp {
         None => strip_pass(crate::color::MixTarget::Framed, dst, scratch),
-        Some(warp) => {
+        Some(_) => {
             let active_len = u64::from(geometry.active_width)
                 .checked_mul(u64::from(geometry.active_height))
                 .and_then(|v| usize::try_from(v).ok())
@@ -2766,7 +2825,15 @@ fn run_mix_passes(
             // taps reach any `A1` row (`DEC-102` rule 3.6).
             strip_pass(crate::color::MixTarget::Active, active, rest)?;
             let stride = to_usize(geometry.active_width);
-            warp_framed_into(warp, geometry, plan.out_width, active, stride, dst, threads)
+            warp_framed_planned(
+                radial,
+                geometry,
+                plan.out_width,
+                active,
+                stride,
+                dst,
+                threads,
+            )
         }
     }
 }
@@ -2794,6 +2861,7 @@ fn run_mix_passes(
 /// none of them after a write to `dst`. An identity warp (never reached from
 /// [`develop_with_into`], which drops it) copies each crop pixel from the same
 /// strided view.
+#[cfg(test)]
 fn warp_framed_into(
     warp: &crate::opcode::WarpRect,
     geometry: &Geometry,
@@ -2806,6 +2874,37 @@ fn warp_framed_into(
     // Planned once, on the calling thread, before any band (`DEC-102` rule
     // 3.3): every refusal it makes comes before a write to `dst`.
     let plan = crate::warp::radial_plan(warp, geometry.active_width, geometry.active_height)?;
+    warp_framed_planned(
+        Some(plan),
+        geometry,
+        out_width,
+        active,
+        stride,
+        dst,
+        threads,
+    )
+}
+
+/// `warp_framed_into` with the plan already made: the develop plans it in
+/// [`prepare_radial`], before the first pass, and hands it down (`PATCH-010`).
+/// `None` is "no warp": nothing to evaluate, `dst` untouched; the passes only
+/// reach this with the plan of the warp they hold.
+fn warp_framed_planned(
+    plan: Option<crate::warp::RadialPlan>,
+    geometry: &Geometry,
+    out_width: u32,
+    active: &[u16],
+    stride: usize,
+    dst: &mut [u16],
+    threads: usize,
+) -> Result<(), Error> {
+    let Some(plan) = plan else {
+        // Every caller holds a warp, so `prepare_radial` returned `Some`. A
+        // caller that breaks that would skip the warp silently in release;
+        // make it loud in debug and test builds.
+        debug_assert!(false, "warp_framed_planned called without a radial plan");
+        return Ok(());
+    };
     match plan {
         crate::warp::RadialPlan::Map(map) => {
             let map = map.with_stride(stride);
@@ -2889,7 +2988,7 @@ fn framed_bands<R: Copy>(
     })
 }
 
-/// [`warp_framed_into`]'s walk over crop columns `xs` and rows `ys`: for each
+/// `warp_framed_into`'s walk over crop columns `xs` and rows `ys`: for each
 /// crop row, `row_of` its `ActiveArea` row once, then `value(row, active_x)`
 /// for each crop pixel, written to its oriented slot of `dst` by an affine
 /// index walk; `dst`'s first sample is output index `first`. Rows carry no
@@ -3610,6 +3709,177 @@ mod tests {
             }
         }
         assert!(below > 1000, "{below} warped cases below SPEC-111's");
+    }
+
+    // ── PATCH-010 finding 1: a scratch length `vec![0u16; n]` can allocate ──
+
+    /// The most `u16` samples a `Vec` can hold: its byte size must fit
+    /// `isize::MAX`. Written from the std rule, not from the crate's own
+    /// constant, so the tests below do not just echo the code under test.
+    fn std_max_u16_samples() -> u64 {
+        (isize::MAX as u64) / 2
+    }
+
+    /// Sensor and geometry with a plane (and an active area) of exactly
+    /// `w * h` samples, no crop or active-area tags.
+    fn huge_plane(w: u32, h: u32) -> (Sensor, Geometry) {
+        let mut sensor = base_sensor();
+        sensor.width = w;
+        sensor.height = h;
+        let geometry = resolve_geometry(&sensor).unwrap();
+        (sensor, geometry)
+    }
+
+    /// Nothing here allocates: the sizing functions only do arithmetic, so the
+    /// largest representable array and the first unrepresentable length are
+    /// both asked about without making either.
+    #[test]
+    fn mono_scratch_len_refuses_what_vec_cannot_allocate() {
+        // 2^62 - 1 = (2^31 - 1)(2^31 + 1) is isize::MAX / 2 on a 64-bit
+        // target, the largest u16 array; 2^62 = 2^31 * 2^31 is one past it.
+        let max = std_max_u16_samples();
+        if usize::BITS == 64 {
+            let (sensor, geometry) = huge_plane((1 << 31) - 1, (1 << 31) + 1);
+            assert_eq!(
+                needed_scratch(&sensor, &geometry, true, false, 0).unwrap() as u64,
+                max
+            );
+            let (sensor, geometry) = huge_plane(1 << 31, 1 << 31);
+            assert!(matches!(
+                needed_scratch(&sensor, &geometry, true, false, 7),
+                Err(Error::DevelopScratchWrongLength {
+                    expected,
+                    actual: 7
+                }) if expected == max + 1
+            ));
+        }
+    }
+
+    #[test]
+    fn mix_scratch_len_refuses_what_vec_cannot_allocate() {
+        // One band of a 1 x 1 sensor needs T = 1 * (min(1, 4) + 8) = 9
+        // samples and no ring (no halo), so `bands` scales the length: the
+        // largest array is `max / 9` bands, one more is 9 samples past it.
+        let (sensor, geometry) = huge_plane(1, 1);
+        let max = std_max_u16_samples();
+        let fits = usize::try_from(max / 9).unwrap();
+        let ok = mix_needed_scratch(&sensor, &geometry, false, None, 0, fits).unwrap();
+        assert_eq!(ok as u64, fits as u64 * 9);
+        assert!(ok as u64 <= max);
+        assert!(matches!(
+            mix_needed_scratch(&sensor, &geometry, false, None, 0, fits + 1),
+            Err(Error::DevelopScratchWrongLength { expected, actual: 0 }) if expected > max
+        ));
+    }
+
+    /// The sizing API and the allocating develop agree because both go through
+    /// the one conversion; pin it at its edge on every pointer width, from the
+    /// width's own `isize::MAX`.
+    #[test]
+    fn scratch_samples_edge_is_the_vec_capacity_limit() {
+        let max = std_max_u16_samples();
+        assert_eq!(scratch_samples(max, 0).unwrap() as u64, max);
+        assert!(matches!(
+            scratch_samples(max + 1, 3),
+            Err(Error::DevelopScratchWrongLength { expected, actual: 3 }) if expected == max + 1
+        ));
+        assert!(scratch_samples(0, 0).is_ok());
+        assert!(scratch_samples(u64::MAX, 0).is_err());
+    }
+
+    /// Compile-checked only off a 32-bit host: the literal edge for wasm32
+    /// (`isize::MAX` = 2^31 - 1, so 2^30 - 1 samples). It runs when the test
+    /// binary runs on a 32-bit target.
+    #[cfg(target_pointer_width = "32")]
+    #[test]
+    fn scratch_samples_edge_on_32_bit() {
+        assert_eq!(scratch_samples((1 << 30) - 1, 0).unwrap(), (1 << 30) - 1);
+        assert!(scratch_samples(1 << 30, 0).is_err());
+    }
+
+    // ── PATCH-010 finding 2: the radial warp is planned before any pass ─────
+
+    /// An `OpcodeList3` holding one mandatory radial `WarpRectilinear` with the
+    /// tangential terms `kt` (which the applied warp refuses when non-zero).
+    fn mandatory_warp_with_kt(kt: [f64; 2]) -> Vec<u8> {
+        let mut params = 1u32.to_be_bytes().to_vec();
+        for v in [1.0f64, -0.08, 0.0, 0.0, kt[0], kt[1], 0.5, 0.5] {
+            params.extend_from_slice(&v.to_be_bytes());
+        }
+        let mut list = 1u32.to_be_bytes().to_vec();
+        // Flags 0: mandatory.
+        for v in [1u32, 0x0104_0000, 0, params.len() as u32] {
+            list.extend_from_slice(&v.to_be_bytes());
+        }
+        list.extend_from_slice(&params);
+        list
+    }
+
+    /// Under the mono `StandardCrop` the tangential refusal used to come from
+    /// the warp pass, after the normalization workers had written the scratch.
+    /// An unchanged `dst` cannot tell the two apart; a sentinel-filled scratch
+    /// can: refused before the first pass, no sample of it is touched.
+    #[test]
+    fn mono_radial_refusal_precedes_the_first_pass() {
+        const SENTINEL: u16 = 0xBEEF;
+        let mut sensor = base_sensor();
+        sensor.opcode_lists = [false, false, true];
+        sensor.opcode_list_3 = Some(mandatory_warp_with_kt([0.01, 0.0]));
+        let options = DevelopOptions::default();
+        let len = scratch_len(&sensor, &options).unwrap();
+        assert_eq!(len, 12, "the normalized ActiveArea");
+        let src = vec![1000u16; 12];
+        for threads in [1usize, 2, 3] {
+            let mut dst = vec![7u16; 12];
+            let mut scratch = vec![SENTINEL; len];
+            let result = develop_with_scratch_into_threaded(
+                &sensor,
+                &src,
+                &mut dst,
+                &mut scratch,
+                &options,
+                threads,
+            );
+            assert!(
+                matches!(result, Err(Error::UnsupportedWarpTangentialTerms { .. })),
+                "threads {threads}: {result:?}"
+            );
+            assert_eq!(dst, vec![7u16; 12], "threads {threads}: dst untouched");
+            assert_eq!(
+                scratch,
+                vec![SENTINEL; len],
+                "threads {threads}: a pass wrote the scratch before the refusal"
+            );
+        }
+        // Control: the same file with a radial-only warp develops, and does
+        // write the scratch, so the sentinel check can fail.
+        sensor.opcode_list_3 = Some(mandatory_warp_with_kt([0.0, 0.0]));
+        let mut dst = vec![7u16; 12];
+        let mut scratch = vec![SENTINEL; len];
+        develop_with_scratch_into(&sensor, &src, &mut dst, &mut scratch, &options).unwrap();
+        assert_ne!(scratch, vec![SENTINEL; len]);
+    }
+
+    /// Error precedence is kept: a wrong-length caller scratch is still
+    /// reported ahead of the warp's refusal.
+    #[test]
+    fn scratch_length_error_still_precedes_the_radial_refusal() {
+        let mut sensor = base_sensor();
+        sensor.opcode_lists = [false, false, true];
+        sensor.opcode_list_3 = Some(mandatory_warp_with_kt([0.01, 0.0]));
+        let src = vec![1000u16; 12];
+        let mut dst = vec![7u16; 12];
+        let mut scratch = vec![0u16; 5];
+        assert!(matches!(
+            develop_with_scratch_into(
+                &sensor,
+                &src,
+                &mut dst,
+                &mut scratch,
+                &DevelopOptions::default()
+            ),
+            Err(Error::DevelopScratchWrongLength { .. })
+        ));
     }
 
     // ── SPEC-112 AC3 (DEC-095 item 2): the framed warp ──────────────────────

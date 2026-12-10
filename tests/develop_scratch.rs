@@ -217,17 +217,21 @@ fn scratch_len_per_case_and_alpha() {
     ));
 }
 
-/// `AC10`, moved by `SPEC-120` (`DEC-101` item 3): the length is computed
-/// with checked arithmetic. A plane of `u32::MAX`² samples fits `u64`, and
-/// since `SPEC-120` so do both warp cases (`A` and `P`; `2A` and `P + A`
-/// overflowed before it), so `scratch_len` reports that length where `usize`
-/// holds it and `DevelopScratchWrongLength { expected: that length, actual: 0 }`
-/// where it does not (a 32-bit target), never `expected: u64::MAX`.
+/// `AC10`, moved by `SPEC-120` (`DEC-101` item 3) and again by `PATCH-010`: the
+/// length is computed with checked arithmetic. A plane of `u32::MAX`² samples
+/// fits `u64`, and since `SPEC-120` so do both warp cases (`A` and `P`; `2A`
+/// and `P + A` overflowed before it), but no `u16` buffer of that length can
+/// exist (a `Vec<u16>` holds at most `isize::MAX / 2` samples, which this
+/// length exceeds on a 64-bit target too), so `scratch_len` reports
+/// `DevelopScratchWrongLength { expected: that length, actual: 0 }` on every
+/// target, never `expected: u64::MAX`, and never an `Ok` the allocating
+/// develop would then panic on (before `PATCH-010` a 64-bit target returned
+/// `Ok` here).
 #[test]
 fn scratch_len_on_a_hostile_header_is_checked() {
     let big = u64::from(u32::MAX) * u64::from(u32::MAX);
     let want = || {
-        usize::try_from(big).map_err(|_| Error::DevelopScratchWrongLength {
+        Err::<usize, Error>(Error::DevelopScratchWrongLength {
             expected: big,
             actual: 0,
         })

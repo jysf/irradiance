@@ -1233,6 +1233,23 @@ pub enum Error {
         /// in the low); only `0x11` is supported.
         factor: u8,
     },
+    /// `PATCH-010`. A SOF-3 scan selector `Csj` that matches no frame
+    /// component identifier `Ci`, or repeats an earlier selector of the same
+    /// scan. The scan must name each declared component exactly once.
+    /// Reported at header parse time, before any sample is read.
+    LjpegInvalidScanComponent {
+        /// The offending selector `Csj` as found.
+        selector: u8,
+    },
+    /// `PATCH-010`. A SOF-3 scan names every frame component once but in
+    /// another order than the frame declares them. The reconstruction writes
+    /// the scan's first component to the even columns, so decoding it would
+    /// swap the interleave against the frame's order; it is refused instead.
+    /// Reported at header parse time, before any sample is read.
+    LjpegUnsupportedScanComponentOrder {
+        /// The first scan selector that is out of the frame's order.
+        selector: u8,
+    },
     /// `SPEC-059`, `DEC-069` §3. An `OpcodeList2` holds more `GainMap`s than
     /// the 16 a develop keeps in its fixed-capacity array (the mono scratch
     /// develop allocates nothing, `DEC-060`). Reported before any write.
@@ -1966,6 +1983,21 @@ impl fmt::Display for Error {
                      (only H = V = 1, 0x11)"
                 )
             }
+            Error::LjpegInvalidScanComponent { selector } => {
+                write!(
+                    f,
+                    "lossless JPEG: scan component selector {selector} matches no frame \
+                     component, or repeats an earlier selector"
+                )
+            }
+            Error::LjpegUnsupportedScanComponentOrder { selector } => {
+                write!(
+                    f,
+                    "lossless JPEG: scan lists the frame's components in another order than \
+                     the frame (selector {selector} is out of place); only the frame's order \
+                     is supported"
+                )
+            }
             Error::UnsupportedDngVersion { backward_version } => {
                 let [a, b, c, d] = backward_version;
                 write!(
@@ -2198,6 +2230,7 @@ impl Error {
             | Error::LjpegUnsupportedPrecision { .. }
             | Error::LjpegUnsupportedPredictor { .. }
             | Error::LjpegUnsupportedSampling { .. }
+            | Error::LjpegUnsupportedScanComponentOrder { .. }
             // SPEC-119 (DEC-100 item 3): a valid DNG tile layout irradiance
             // does not decode, not a broken file.
             | Error::LjpegReshapedTileUnsupported { .. }
@@ -2219,6 +2252,7 @@ impl Error {
             | Error::RationalValueOutOfRange { .. }
             | Error::TagTooLarge { .. }
             | Error::MissingTag { .. }
+            | Error::LjpegInvalidScanComponent { .. }
             | Error::OffsetOutOfRange { .. }
             | Error::NoSensorIfdCandidatesMalformed { .. }
             | Error::MissingRowsPerStrip { .. }

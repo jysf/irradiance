@@ -69,7 +69,7 @@
 use std::io::Write;
 use std::process::ExitCode;
 
-use irradiance::ifd::{Compression, Container};
+use irradiance::ifd::{Compression, Container, Sensor};
 
 const USAGE: &str = "\
 irr — irradiance's internal dev/oracle binary
@@ -237,23 +237,12 @@ fn cmd_ifd(args: &[&str]) -> ExitCode {
     );
     println!("malformed_tags  {:?}", sensor.malformed_tags);
 
-    // The layer-0 oracle, free and available before any tooling: a plane whose
-    // rows are whole bytes must reproduce StripByteCounts exactly (AGENTS.md
-    // §12 bar 3). `packed_bits` is the unpadded product; a 12- or 14-bit row
-    // that is not whole bytes is padded to a byte (DEC-097), so such a plane
-    // shows "differs" here and `plane::validate` is the real check.
-    match (sensor.packed_bits(), sensor.strip_byte_counts.first()) {
-        (Ok(bits), Some(declared)) => {
-            let expect = u64::from(*declared) * 8;
-            println!(
-                "layer0          {} bits packed vs {} bits declared — {}",
-                bits,
-                expect,
-                if bits == expect { "CLOSES" } else { "differs" }
-            );
-        }
-        _ => println!("layer0          <not applicable>"),
-    }
+    // The layer-0 oracle, free and available before any tooling (AGENTS.md
+    // §12 bar 3): the strips must account for the plane exactly.
+    println!(
+        "layer0          {}",
+        layer0_report(&sensor, &container, &data)
+    );
 
     // SPEC-043: `unpack_into` now routes `Compression 7` (SOF-3 lossless JPEG)
     // through the decoder, so the uncompressed path is no longer the only
@@ -271,6 +260,35 @@ fn cmd_ifd(args: &[&str]) -> ExitCode {
     }
 
     ExitCode::SUCCESS
+}
+
+/// The layer-0 line's text (`PATCH-010`): whether an uncompressed, stripped
+/// plane's `StripByteCounts` close against its rows, by the library's own
+/// strip-layout validation ([`irradiance::plane::validate`]) rather than a
+/// second copy of the arithmetic. That check pads every row to a whole byte
+/// (`DEC-097`: a 12- or 14-bit row that is not whole bytes), walks every strip
+/// including a short final one, and so is not the whole plane's unpadded bit
+/// count against the first strip. It also reads the file's bounds, so a strip
+/// past the end is reported too.
+///
+/// Compressed planes (a strip's byte count is not a sample count) and tiled
+/// planes (no strips) have nothing for it to close against.
+fn layer0_report(sensor: &Sensor, container: &Container, file: &[u8]) -> String {
+    if sensor.compression != Compression::Uncompressed {
+        return "<not applicable: compressed data>".to_string();
+    }
+    if sensor.tile_width.is_some() || !sensor.tile_offsets.is_empty() {
+        return "<not applicable: tiled layout>".to_string();
+    }
+    let strips = sensor.strip_byte_counts.len();
+    let bytes: u64 = sensor.strip_byte_counts.iter().map(|&b| u64::from(b)).sum();
+    match irradiance::plane::validate(sensor, container.byte_order(), file, usize::MAX) {
+        Ok(_) => format!("{strips} strips, {bytes} bytes, rows padded to whole bytes — CLOSES"),
+        Err(e @ irradiance::Error::PackedSizeMismatch { .. }) => {
+            format!("{strips} strips, {bytes} bytes — differs ({e})")
+        }
+        Err(e) => format!("{strips} strips, {bytes} bytes — layout check failed: {e}"),
+    }
 }
 
 fn cmd_unpack(args: &[&str]) -> ExitCode {
