@@ -120,6 +120,10 @@ tags:
    develop (clarified at the SPEC-098 ship, SPEC-098/FU-6). A malformed first `FixBadPixelsConstant`, optional or not, is now
    `MalformedOpcodeParams { id: 4, .. }` on these paths, where an optional one was skipped
    unread before. No held file has one.
+   **Amended by `DEC-104` (the SPEC-126 design, 2026-12-09; it takes effect when SPEC-126
+   ships):** an **optional** first `FixBadPixelsConstant` whose block cannot be read is
+   skipped (nothing is applied from it), and an optional opcode this item does not apply
+   is not read; a mandatory malformed first instance is still `MalformedOpcodeParams`.
 8. **Scope kept out.** No public CFA applier (a composer cannot apply this kernel in
    place without a second buffer, because it reads unfixed values only), so the demosaic
    and colour-transform primitives keep refusing a mandatory `FixBadPixelsConstant`. No
