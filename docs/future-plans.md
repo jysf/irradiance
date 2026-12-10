@@ -67,11 +67,12 @@ source of truth.
 - **`PROJ-005 — Public DNG writer for the onyx Darkroom`** — **shipped** (2026-11-25,
   PR 350). The writer (`irradiance::dng::write`, feature `write`) is in `0.2.7`; its
   follow-ups are under [Later — the DNG writer](#later--the-dng-writer-after-proj-005).
-- **`PROJ-006 — Spectral monochrome mixer`** — **released in `0.3.0` (2026-12-08).** The
+- **`PROJ-006 — Spectral monochrome mixer`** — **shipped, closed 2026-12-10; released in `0.3.0` (2026-12-08).** The
   white-balanced linear RGB plane, the mono mixer at sensor geometry, the developed mix,
   five frozen filter presets, the Leica colour opcodes on the colour entries, the
   threaded develop and the smaller develop scratch all shipped (STAGE-031 to STAGE-043).
-  The project stays open for its code review and any fixes; then it closes.
+  The review fixes (STAGE-042, PATCH-010 and 011) and STAGE-045's fix for a colour
+  regression against 0.2.7 (SPEC-126, DEC-104) are merged; the fix awaits a `0.3.1` cut.
 - **`PROJ-007 — Colour CFA DNG writer`** — **active, in design.** Extends the `write`
   feature to a colour filter array plane. Nothing is released.
 - **`PROJ-008 — Scene-linear f32 tone mapping`** — **proposed** (framed 2026-11-28).
@@ -79,10 +80,10 @@ source of truth.
   [PROJ-008](#proj-008--scene-linear-f32-tone-mapping--proposed-2026-11-28).
 - **Wasm.** A `wasm32` build gate with a red-proof shipped (SPEC-096, STAGE-033).
 
-## Near-term: the PROJ-006 review, and a decision on the chart
+## Near-term: the 0.3.1 cut, and a decision on the chart
 
-- **PROJ-006 code review, then fixes, then close.** `0.3.0` is out; the project closes
-  after its review findings are addressed.
+- **`0.3.1`** (the maintainer's): run `just semver-check-offline 0.3.0 patch` on a host
+  with 0.3.0 cached, then the version, tag and publish. It carries SPEC-126's fix.
 - **Decide STAGE-008**: capture a ColorChecker or cancel the stage and close PROJ-002.
   The options are in the 2026-11-24 landscape-refresh PR; nothing is decided yet.
 - **Audit leftovers.** Ranks 8, 9 and 11 of the 2026-11-21 parsed-but-unvalidated audit
@@ -121,8 +122,8 @@ and PROJ-005 shipped the public writer in `0.2.7` on 2026-11-25.
 
 **Current order (2026-12-09; nothing here is a new decision):**
 
-1. **PROJ-006 close.** The mixer shipped in `0.3.0` on 2026-12-08; what remains is the
-   code review, its fixes, and closing the project.
+1. **`0.3.1`.** PROJ-006 closed on 2026-12-10; its one unreleased fix (SPEC-126) waits for
+   the maintainer's semver check, version, tag and publish.
 2. **PROJ-002: STAGE-008.** The maintainer chooses: capture a chart, or cancel the stage
    and close the project.
 3. **Then, order TBD:** the **adoption push** (unminted; see
