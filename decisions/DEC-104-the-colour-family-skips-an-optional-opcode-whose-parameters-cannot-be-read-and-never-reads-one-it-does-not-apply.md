@@ -21,7 +21,7 @@ repo:
 created_at: 2026-12-09
 supersedes: null                   # amends DEC-086 item 7 and DEC-088 item 5; both stay active
 superseded_by: null
-status: proposed                   # accepted at the SPEC-126 ship; items 4 and 5 and the choice in item 2 await the maintainer's ruling (SPEC-126 Open Questions)
+status: accepted                   # SPEC-126 shipped 2026-12-10; the maintainer ruled on all five Open Questions on 2026-12-09, approving each recommendation
 deciders: [claude, jysf]
 
 affected_scope:

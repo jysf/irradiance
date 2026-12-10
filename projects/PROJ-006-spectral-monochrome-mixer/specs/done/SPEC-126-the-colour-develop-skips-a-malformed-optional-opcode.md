@@ -6,17 +6,17 @@
 task:
   id: SPEC-126
   type: bug                        # epic | story | task | bug | chore
-  cycle: design                    # frame | design | build | verify | ship
+  cycle: ship  # frame | design | build | verify | ship
   blocked: false
   priority: high                   # critical | high | medium | low
   complexity: M                    # XS | S | M | L | XL | XXL — the EXPECTED size, set at design
                                    #   (XL/XXL almost certainly means it's a stage, not a spec)
-  complexity_actual: null          # stamped at ship: what it ACTUALLY took, same scale.
+  complexity_actual: M             # stamped at ship: what it ACTUALLY took, same scale.
                                    #   Expected-vs-actual drift is what `just calibration` reads.
-  verify_verdict: null             # approved | punch-list | rejected — the OUTCOME of the verify
+  verify_verdict: approved  # approved | punch-list | rejected — the OUTCOME of the verify
                                    #   cycle, stamped by `just advance-cycle` when the spec leaves
                                    #   verify (same three verdicts Prompt 4 already returns).
-  verify_rounds: []                # every verify outcome, oldest first, appended by
+  verify_rounds: [approved, approved]  # every verify outcome, oldest first, appended by
                                    #   `just advance-cycle` each time the spec leaves verify.
 
 project:
@@ -53,35 +53,36 @@ cost:
     - cycle: design
       agent: claude-sonnet-5-5
       interface: claude-code
-      basis: null
-      tokens_total: null
-      estimated_usd: null
-      recorded_at: 2026-12-09
-      notes: "Main-loop design in a side session started by the PROJ-006 orchestrator (local_3dcd014f); not separately metered. The ship cycle re-sums this transcript if the stage wants a floor, as STAGE-043 and STAGE-044 did. The design ran the 0.2.7-versus-0.3.0 probe twice (79 cases in all) and read the SDK source."
+      basis: transcript
+      tokens_total: 19121056
+      estimated_usd: 8.85
+      recorded_at: 2026-12-10
+      notes: "FLOOR, re-summed at ship. A side session started by the PROJ-006 orchestrator, transcript 2aa79300-7ed4-4640-9160-ba7e19a202b2.jsonl, whole file (73 message.ids deduped, largest output each, all claude-sonnet-5-5, no subagents): input 150 + cache-creation 309,957 (all 1-hour) + cache-read 18,719,254 + output 91,695. The rate is an ASSUMPTION (3 USD in, 15 USD out per Mtok, cache reads 0.1x, 1-hour writes 2x) because this repo records no list price for claude-sonnet-5-5. It ran the 0.2.7-versus-0.3.0 probe twice (79 cases in all) and read the SDK source; the design PR is 516."
     - cycle: build
       handoff: HANDOFF-261
       agent: claude-sonnet-5-5
       interface: other
       basis: transcript
-      tokens_total: 18328600
-      estimated_usd: 7.41
+      tokens_total: 24995073
+      estimated_usd: 10.92
       duration_minutes: 40
-      recorded_at: 2026-12-09
-      notes: "FLOOR, measured live before the last commits. Transcript of this build session only (76 deduplicated messages of claude-sonnet-5-5; input 152, cache creation 252,213, cache read 18,005,332, output 70,903). The rate is an ASSUMPTION: 3 USD in and 15 USD out per Mtok with the cache multipliers of docs/cost-tracking.md, because this repo records no list price for claude-sonnet-5-5. to_agent was corrected from the tier_map's claude-opus-5 to the model that ran. Ship should re-sum after the session ends."
+      recorded_at: 2026-12-10
+      notes: "FLOOR, re-summed at ship over the whole build transcript f587722a-006e-4148-8a32-58285f4b1370.jsonl, which now includes the fix-up for verify follow-ups FU-1 to FU-3 (commit 8f0d789): 116 message.ids deduped, largest output each, all claude-sonnet-5-5, no subagents: input 234 + cache-creation 353,028 (all 1-hour) + cache-read 24,546,309 + output 95,502, priced as the design session. The handback's 18,328,600 and 7.41 USD were taken before the last commits; duration_minutes is the handback's figure, not re-measured. The build is PR 517 (squash-merged as f8571a6)."
     - cycle: verify
       handoff: HANDOFF-262
       agent: claude-sonnet-5-5
       interface: other
       basis: transcript
-      tokens_total: 13371303
-      estimated_usd: 5.86
+      tokens_total: 18484233
+      estimated_usd: 7.75
       duration_minutes: 32
-      recorded_at: 2026-12-09
-      notes: "Verify in a side session started by the PROJ-006 orchestrator. FLOOR measured before the verify commit and PR, over this session's transcript 88476958-3608-43e7-861f-9613e49de28d.jsonl (64 unique message.ids, largest output each, all claude-sonnet-5-5, no subagents): input 128 + cache-creation 209227 (all 1-hour) + cache-read 13117040 + output 44908. The rate is an ASSUMPTION (3 USD in, 15 USD out per Mtok, cache reads 0.1x, 1-hour writes 2x) because this repo records no list price for claude-sonnet-5-5. to_agent corrected from the tier_map's claude-opus-5 to the model that ran. Verdict approved at d0c2707, no ship-blocker, five follow-ups. Ship should re-sum."
+      recorded_at: 2026-12-10
+      notes: "FLOOR, re-summed at ship over the whole verify transcript 88476958-3608-43e7-861f-9613e49de28d.jsonl, which now includes the re-verify of the fix-up at 8f0d789 (approved, no ship-blocker; first verdict approved at d0c2707 with five follow-ups): 82 message.ids deduped, largest output each, all claude-sonnet-5-5, no subagents: input 164 + cache-creation 238,866 (all 1-hour) + cache-read 18,188,199 + output 57,004, priced as the design session. duration_minutes is the handback's figure for the first verify, not re-measured. The verify is PR 518 (squash-merged as e51409c)."
   totals:
-    tokens_total: 31699903
-    estimated_usd: 13.27
+    tokens_total: 62600362
+    estimated_usd: 27.52
     session_count: 3
+shipped_at: 2026-12-10
 ---
 
 # SPEC-126: The colour develop skips a malformed optional opcode
@@ -465,16 +466,28 @@ this is a patch release and `DEVELOP_VERSION` stays `"9"`. The build proceeded o
 *Appended during **ship**. Three questions, short answers.*
 
 1. **What would I do differently next time?**
-   — <answer>
+   — Measure a new refusal against the last published release at the spec that adds it. The
+   0.3.0 refusal was accepted at SPEC-098 and SPEC-125 as a strictness choice, and the signal
+   called skipping it "additive"; the 0.2.7 comparison, run after the 0.3.0 publish, showed it
+   was a regression for colour files. A patch session was also started on that signal first and
+   stopped at the patch-lane guardrail, which cost a session (about 0.77M tokens) but was the
+   right stop.
 
 2. **Does any template, constraint, or decision need updating?**
-   — <answer>
+   — `DEC-086` item 7 and `DEC-088` item 5 are amended by `DEC-104` (accepted at this ship).
+   No template change. One candidate, not made here: a line in the spec or release-prep
+   checklist that a new refusal is compared with the last published release, so a behaviour
+   change is not recorded as "accepted strictness" without a measured before.
 
 3. **Is there a follow-up spec I should write now before I forget?**
-   — <answer>
+   — Two, neither started. The 0.3.1 cut (version, tag, publish) is the maintainer's own
+   release spec; the semver gate (`just semver-check-offline 0.3.0 patch`) still has not run
+   on a host that has 0.3.0 cached (verify FU-4). A reported skip, and the mono develop moving
+   with colour, are additive and left out on purpose (`DEC-104` items 4 and 6); they wait for a
+   real file that needs them.
 
 4. **Where was the worst defect caught?** — `design` | `build` | `verify` | `ship` | `escaped` | `none`
-   — <one word>
+   — verify
 
 5. **What can a user do now that they couldn't before?** — one sentence, before → after.
-   — <answer | none>
+   — A colour DNG whose `OpcodeList1` or `OpcodeList3` carries an optional opcode with an unreadable parameter block develops again, as 0.2.7 developed it; 0.3.0 refused it with `MalformedOpcodeParams`.

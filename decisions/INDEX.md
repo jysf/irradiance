@@ -110,7 +110,7 @@ Regenerate after adding or superseding one; `just decisions-index --check` fails
 | [DEC-101](DEC-101-the-mono-develop-warps-straight-into-its-frame-from-a-plane-normalised-in-place-and-its-scratch-stays-exact.md) | the mono develop warps straight into its frame, from a plane normalised in place, and its scratch stays exact | 0.85 | accepted | PROJ-006 | — |
 | [DEC-102](DEC-102-the-develop-threads-over-caller-passed-scoped-threads-by-bands-of-rows-and-its-scratch-grows-by-one-band-region-per-band.md) | the develop threads over caller-passed scoped threads by bands of rows, and its scratch grows by one band region per band | 0.85 | accepted | PROJ-006 | — |
 | [DEC-103](DEC-103-filter-presets-are-frozen-weight-sets-from-bt709-luminance-times-an-ideal-filter-s-passed-band.md) | filter presets are frozen weight sets from BT.709 luminance times an ideal filter's passed band | 0.8 | accepted | PROJ-006 | — |
-| [DEC-104](DEC-104-the-colour-family-skips-an-optional-opcode-whose-parameters-cannot-be-read-and-never-reads-one-it-does-not-apply.md) | the colour family skips an optional opcode whose parameters cannot be read, and never reads one it does not apply | 0.8 | proposed | PROJ-006 | — |
+| [DEC-104](DEC-104-the-colour-family-skips-an-optional-opcode-whose-parameters-cannot-be-read-and-never-reads-one-it-does-not-apply.md) | the colour family skips an optional opcode whose parameters cannot be read, and never reads one it does not apply | 0.8 | accepted | PROJ-006 | — |
 
 ## Superseded
 
