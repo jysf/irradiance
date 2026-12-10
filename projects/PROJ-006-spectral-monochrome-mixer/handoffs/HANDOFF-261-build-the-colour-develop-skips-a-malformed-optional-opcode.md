@@ -55,7 +55,7 @@ handback:
   estimated_usd: 7.41              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
   duration_minutes: 40
   branch: fix/spec-126-skip-optional-opcode
-  pr: null
+  pr: 517
   completed_at: 2026-12-10         # YYYY-MM-DD
   notes: "FLOOR, measured live before the last commits. Transcript of this build session only (76 deduplicated messages of claude-sonnet-5-5; input 152, cache creation 252,213, cache read 18,005,332, output 70,903). The rate is an ASSUMPTION: 3 USD in and 15 USD out per Mtok with the cache multipliers of docs/cost-tracking.md, because this repo records no list price for claude-sonnet-5-5. to_agent was corrected from the tier_map's claude-opus-5 to the model that ran. Ship should re-sum after the session ends." 
   synced_at: 2026-12-09
@@ -185,7 +185,7 @@ this — it transcribes it. The reflection questions are part of completion.*
 
 ### Execution notes
 
-- **Branch / PR:** `fix/spec-126-skip-optional-opcode`, PR to follow (number in `handback.pr` once opened).
+- **Branch / PR:** `fix/spec-126-skip-optional-opcode`, PR 517 (https://github.com/jysf/irradiance/pull/517).
 - **Completed at:** 2026-12-10
 - **All acceptance criteria met?** Yes, AC1 to AC12, with the two deviations below. The first commit (0a555ac) is `tests/colour_optional_opcode.rs` alone; the lookups, moved assertions, fuzz differential, seeds and docs follow in the second.
 - **For `verify`:** not this handoff.
