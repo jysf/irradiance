@@ -54,10 +54,10 @@ handback:
   estimated_usd: 5.86
   duration_minutes: 32
   branch: claude/verify-spec-126-f2af33
-  pr: PR_NUMBER
+  pr: 518
   completed_at: 2026-12-10
   notes: "Verify in a side session started by the PROJ-006 orchestrator. FLOOR measured before the verify commit and PR, over this session's transcript 88476958-3608-43e7-861f-9613e49de28d.jsonl (64 unique message.ids, largest output each, all claude-sonnet-5-5, no subagents): input 128 + cache-creation 209227 (all 1-hour) + cache-read 13117040 + output 44908. The rate is an ASSUMPTION (3 USD in, 15 USD out per Mtok, cache reads 0.1x, 1-hour writes 2x) because this repo records no list price for claude-sonnet-5-5. to_agent corrected from the tier_map's claude-opus-5 to the model that ran. Verdict approved at d0c2707, no ship-blocker, five follow-ups. Ship should re-sum."
-  synced_at: null                  # stamped by `just handback-sync` — do not edit
+  synced_at: 2026-12-09
 ---
 
 # HANDOFF-262: Verify the colour develop skips a malformed optional opcode
@@ -106,7 +106,7 @@ Fill the `handback:` front matter and the `## Handback` section; set both status
 
 ### Execution notes
 
-- **Branch / PR:** `claude/verify-spec-126-f2af33`, PR PR_NUMBER (base: the build branch `fix/spec-126-skip-optional-opcode`, so the diff shows only the verify's files; retarget to `main` once PR 517 merges).
+- **Branch / PR:** `claude/verify-spec-126-f2af33`, PR 518 (base: the build branch `fix/spec-126-skip-optional-opcode`, so the diff shows only the verify's files; retarget to `main` once PR 517 merges).
 - **Completed at:** 2026-12-10
 - **All acceptance criteria met?** Yes, AC1 to AC12, each re-checked here. One AC12 wording is unattainable as written (below) and the build's weaker form is correct.
 - **For `verify`:** **APPROVED at `d0c2707`**, with five follow-ups and no ship-blocker. FU-1 is cheap and should go into the 0.3.1 cut.
