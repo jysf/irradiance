@@ -47,6 +47,9 @@ const W: u32 = 24;
 const H: u32 = 20;
 const MANDATORY: u32 = 0;
 const OPTIONAL: u32 = 1;
+/// Flags words with bit 1 set: bit 0 alone decides optional (`FU-3`).
+const FLAGS_OPTIONAL_PLUS_BIT_1: u32 = 3;
+const FLAGS_BIT_1_ONLY: u32 = 2;
 const VERSION: u32 = 0x0103_0000;
 const ID_WARP: u32 = 1;
 const ID_FBPC: u32 = 4;
@@ -393,6 +396,26 @@ fn ac1_cases() -> Vec<Case> {
             Want::Base,
             Mono::Base,
         ),
+        // Only bit 0 of the flags word says optional; a word with bit 1 set as
+        // well (3) is still optional (`FLAGS_OPTIONAL_PLUS_BIT_1`).
+        case(
+            "l1 optional fbpc 7 bytes, flags 3",
+            l1(&[short(ID_FBPC, 7, FLAGS_OPTIONAL_PLUS_BIT_1)]),
+            Want::Base,
+            Mono::Err(MALFORMED_4),
+        ),
+        case(
+            "l1 optional warp NaN K1, flags 3",
+            l1(&[warp(f64::NAN, [0.0, 0.0], 1, FLAGS_OPTIONAL_PLUS_BIT_1)]),
+            Want::Base,
+            Mono::Err(MALFORMED_1),
+        ),
+        case(
+            "l1 optional unknown id, flags 3",
+            l1(&[unknown(FLAGS_OPTIONAL_PLUS_BIT_1)]),
+            Want::Base,
+            Mono::Base,
+        ),
         case(
             "l1 optional fbpc 7 bytes at a newer DNG version",
             l1(&[raw_opcode(ID_FBPC, 0x0200_0000, OPTIONAL, &[0u8; 7])]),
@@ -470,6 +493,13 @@ fn ac3_cases() -> Vec<Case> {
             l1(&[short(ID_WARP, 4, MANDATORY)]),
             Want::Err(REQUIRED_1_1),
             Mono::Err(REQUIRED_1_1),
+        ),
+        // Bit 1 set and bit 0 clear (2) is mandatory, not optional.
+        case(
+            "l1 mandatory fbpc 7 bytes, flags 2",
+            l1(&[short(ID_FBPC, 7, FLAGS_BIT_1_ONLY)]),
+            Want::Err(MALFORMED_4),
+            Mono::Err(MALFORMED_4),
         ),
     ]
 }

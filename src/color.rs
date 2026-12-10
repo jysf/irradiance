@@ -783,9 +783,10 @@ impl PixelSlot for WholePlane {
 /// developed image does), [`Error::RgbBufferWrongLength`] if
 /// `dst.len() != width·height·3`, then the levels, the `GainMap`s,
 /// `OpcodeList1`'s `FixBadPixelsConstant` ([`Error::MalformedOpcodeParams`]
-/// `{ id: 4, .. }`), the CFA, the per-plane warp (`DEC-087` item 5:
-/// [`Error::MalformedOpcodeParams`] `{ id: 1, .. }` for an `N` other than 1 or
-/// 3; when red's or blue's set differs from green's,
+/// `{ id: 4, .. }` for a mandatory one; an optional one whose block cannot be
+/// read is skipped, `SPEC-126`), the CFA, the per-plane warp (`DEC-087` item 5:
+/// [`Error::MalformedOpcodeParams`] `{ id: 1, .. }` for a mandatory warp with an
+/// `N` other than 1 or 3, an optional one being skipped; when red's or blue's set differs from green's,
 /// [`Error::UnsupportedWarpTangentialTerms`] for the first set with a non-zero
 /// tangential term, then [`Error::UnsupportedWarpFold`]) and the colour
 /// calibration. Nothing is written unless every check passes.
@@ -2218,8 +2219,9 @@ fn chromatic_shift_of(
 /// The developed mix's CA halo for sizing (`SPEC-100`, `DEC-088` items 4 and
 /// 5): `Some(H)` when the CA step runs, `None` when it does not. It reads what
 /// `H` needs: the per-plane parse ([`crate::opcode::sensor_geometry_warp`]:
-/// [`Error::MalformedOpcodeParams`] `{ id: 1, .. }`, and for `N = 3` on a CFA
-/// sensor [`Error::UnsupportedCfaPlaneColor`]), then the fold
+/// [`Error::MalformedOpcodeParams`] `{ id: 1, .. }` for a mandatory warp, an
+/// optional one whose block cannot be read being skipped, and for `N = 3` on a
+/// CFA sensor [`Error::UnsupportedCfaPlaneColor`]), then the fold
 /// ([`Error::UnsupportedWarpFold`]). No levels, CFA pattern, tangential terms
 /// or calibration; on a sensor with no CFA the step does not run.
 pub(crate) fn mix_ca_halo(sensor: &Sensor) -> Result<Option<usize>, Error> {

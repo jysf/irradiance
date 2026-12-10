@@ -1353,7 +1353,9 @@ pub(crate) fn describe_warp_planes(
 }
 
 /// The first `WarpRectilinear` in `sensor`'s `OpcodeList3`, whatever its
-/// flags, as the sensor-geometry entries read it (`SPEC-099`, `DEC-087`
+/// flags (an **optional** first one whose block cannot be read is skipped, as
+/// the colour entries skip it: `Ok(None)`, `SPEC-126`, `DEC-104`), as the
+/// sensor-geometry entries read it (`SPEC-099`, `DEC-087`
 /// item 1): the one warp the consumer applies to the sensor-geometry planes
 /// ([`SensorGeometryWarp::consumer`]) and every coefficient set with its
 /// `CFAPlaneColor` colour ([`SensorGeometryWarp::sets`]).
@@ -1371,9 +1373,15 @@ pub(crate) fn describe_warp_planes(
 ///
 /// # Errors
 ///
-/// - Whatever [`parse_opcode_list`] returns for the list's bytes.
-/// - [`Error::MalformedOpcodeParams`] `{ id: 1, .. }` for an `N` other than 1
-///   or 3, or a non-finite coefficient in any set.
+/// - [`Error::Truncated`] for broken list framing, and
+///   [`Error::UnsupportedMandatoryOpcode`] for an unrecognised mandatory ID
+///   (the list is walked whole, as [`parse_opcode_list`] walks it). An opcode
+///   other than the first `WarpRectilinear`, a `GainMap` or a
+///   `FixBadPixelsConstant` among them, has its parameter block left unread, so
+///   a malformed optional one there is not an error here.
+/// - [`Error::MalformedOpcodeParams`] `{ id: 1, .. }` for a **mandatory** first
+///   warp with an `N` other than 1 or 3, or a non-finite coefficient in any
+///   set. An **optional** first warp with such a block is `Ok(None)`.
 /// - [`Error::UnsupportedCfaPlaneColor`] for three sets on a CFA sensor whose
 ///   `CFAPlaneColor` is not one each of 0, 1 and 2.
 pub fn sensor_geometry_warp(sensor: &Sensor) -> Result<Option<SensorGeometryWarp>, Error> {
