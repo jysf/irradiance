@@ -3274,7 +3274,7 @@ signals:
     status: open
     disposition_at: project-close
     first_flagged: 2026-12-08
-    last_touched: 2026-12-09
+    last_touched: 2026-12-10
     raised_by: claude
     notes: |
       Recorded at the SPEC-125 ship as an idea, not a defect. If a real file carries a
@@ -3285,6 +3285,12 @@ signals:
       tag and main at ce79dba). Owned by SPEC-126 (STAGE-045) and DEC-104, designed in the
       design PR. Disposition at the SPEC-126 ship: `spec: SPEC-126`, then close this signal at
       the PROJ-006 close.
+      2026-12-10: SPEC-126 shipped (PRs 516, 517, 518; DEC-104 accepted). The colour family
+      skips an optional opcode whose block cannot be read, in OpcodeList1 and OpcodeList3,
+      and refuses a mandatory one and a broken list as before; mono, OpcodeList2 and the public
+      parsers stay strict; no public API, DEVELOP_VERSION stays "9". Left open at the close:
+      a reported skip and the mono develop moving with colour, both additive and waiting for a
+      real file that needs them (DEC-104 items 4 and 6).
   - id: stage-status-stays-proposed-while-its-backlog-ships
     type: process-debt
     summary: "A stage's status can stay proposed from its frame to its close while every backlog item ships, because a patch does no stage bookkeeping and the first spec's design need not move it; nothing in just validate or just status flags a proposed stage whose backlog is done."

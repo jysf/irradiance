@@ -5,7 +5,7 @@
 
 stage:
   id: STAGE-045                     # stable, zero-padded, continuous across the repo
-  status: active                    # proposed | active | shipped | cancelled | on_hold
+  status: shipped                   # proposed | active | shipped | cancelled | on_hold
   priority: high                    # critical | high | medium | low
   target_complete: null             # optional: YYYY-MM-DD
 
@@ -15,7 +15,7 @@ repo:
   id: irradiance
 
 created_at: 2026-12-09
-shipped_at: null
+shipped_at: 2026-12-10
 
 value_contribution:
   advances: "the thesis's success signal that a colour file onyx can already develop with 0.2.7 still develops with a release it can pin: 0.3.0 refuses, and so regressed, a file whose OpcodeList1 carries an optional opcode with a malformed parameter block"
@@ -31,7 +31,15 @@ value_contribution:
     - "touch the negative-weights stage or any PROJ-007 or PROJ-008 file"
 
 orchestration_cost:
-  sessions: []                      # filled at the stage close
+  sessions:
+    - tokens_total: 9416306
+      estimated_usd: 5.21
+      recorded_at: 2026-12-10
+      notes: "FLOOR. The PROJ-006 orchestrator session, transcript 16a1ce0b-315c-4311-8778-166fcdc41def.jsonl, from 2026-12-10T01:04:16Z (the maintainer's go-ahead on the malformed-opcode work) to this close, measured before the commit: 67 message.ids deduped by largest output, all claude-sonnet-5-5, no subagents: input 166 + cache-creation 331,313 (all 1-hour) + cache-read 9,051,332 + output 33,495. The rate is an ASSUMPTION (3 USD in, 15 USD out per Mtok, cache reads 0.1x, 1-hour writes 2x) because this repo records no list price for claude-sonnet-5-5. It covers the 0.2.7-versus-0.3.0 probe, dispatching and relaying the design, build, verify and re-verify sessions, and this ship. The transcript before that time is the PATCH-010 and PATCH-011 orchestration, recorded with those patches."
+    - tokens_total: 766794
+      estimated_usd: 0.71
+      recorded_at: 2026-12-10
+      notes: "The abandoned patch session (local_a1578ef7), transcript 71df7986-a57d-4472-9bab-c2e8127aaece.jsonl, whole file: 7 message.ids, claude-sonnet-5-5, no subagents: input 14 + cache-creation 72,708 + cache-read 689,368 + output 4,704, priced as above. It stopped at the patch-lane guardrail, changed no code and opened no PR; the work became SPEC-126."
 ---
 
 # STAGE-045: A malformed optional opcode no longer stops the colour develop
@@ -84,9 +92,9 @@ policy choice, it reverses an accepted decision (DEC-086 item 7), and which opco
 
 ## Spec Backlog
 
-- [ ] SPEC-126 (design) [M] — the colour family skips an optional opcode whose parameter block cannot be read, and refuses a mandatory one as before (DEC-104)
+- [x] SPEC-126 (shipped on 2026-12-10) [M] — the colour family skips an optional opcode whose parameter block cannot be read, and refuses a mandatory one as before (DEC-104)
 
-**Count:** 0 shipped / 1 active / 0 pending
+**Count:** 1 shipped / 0 active / 0 pending
 
 ## Design Notes
 
@@ -111,14 +119,30 @@ policy choice, it reverses an accepted decision (DEC-086 item 7), and which opco
 
 ## Stage-Level Reflection
 
-*Filled in when status moves to shipped.*
+*Filled in at the close, 2026-12-10, from SPEC-126's reflection and cost record.*
 
-- **Did we deliver the outcome in "What This Stage Is"?** <yes/no + notes>
-- **How many specs did it actually take?** <number vs. plan>
+- **Did we deliver the outcome in "What This Stage Is"?** Yes. The colour develop, the
+  sensor-geometry and mixed planes and the developed mix skip an optional opcode whose
+  parameter block cannot be read, in `OpcodeList1` and `OpcodeList3`, and still refuse a
+  mandatory one and a broken list. The mono develop, `OpcodeList2` and the public parsers are
+  unchanged, there is no new public item and `DEVELOP_VERSION` stays `"9"`. The build (PR 517)
+  and verify (PR 518, two rounds, both approved) merged on 2026-12-10. Not done here: the
+  `just semver-check-offline 0.3.0 patch` run (0.3.0 is not cached on the build and verify
+  hosts), which is verify FU-4, and the 0.3.1 cut, which is the maintainer's.
+- **How many specs did it actually take?** One, as planned. A patch was tried first and
+  stopped at the patch-lane guardrail (it can change decoded pixels and reverses an accepted
+  decision), so the first attempt cost one session and no code.
 - **How many outlines survived unchanged?** n/a, not framed with `just frame-stage`.
-- **What changed between starting and shipping?** <one sentence>
+- **What changed between starting and shipping?** Nothing in scope: the five Open Questions
+  were approved as recommended, and the build kept to them; the verify's three follow-ups
+  (stale public rustdoc, CHANGELOG and DEC-084 wording, the flags-3 case that kills mutant M9)
+  were fixed in one fix-up commit and re-verified.
 - **Lessons that should update AGENTS.md, templates, or constraints?**
-  - <one-line updates>
-- **Signals dispositioned at this close?** <note what codified / what's still watch>
+  - A new refusal should be compared with the last published release at the spec that adds
+    it. SPEC-098 and SPEC-125 recorded it as accepted strictness and the signal called the
+    reversal "additive"; the comparison showed a regression. Candidate release-prep line, not
+    added here.
+- **Signals dispositioned at this close?** `colour-develop-could-skip-a-malformed-optional-opcode`
+  is dispositioned `spec: SPEC-126` here; it is closed at the PROJ-006 close.
 - **Should any spec-level reflections be promoted to stage-level lessons?**
-  - <one-line items>
+  - The measure-against-the-last-release lesson above.
