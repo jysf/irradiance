@@ -109,7 +109,7 @@ Fill the `handback:` front matter and the `## Handback` section; set both status
 - **Branch / PR:** `claude/verify-spec-126-f2af33`, PR 518 (base: the build branch `fix/spec-126-skip-optional-opcode`, so the diff shows only the verify's files; retarget to `main` once PR 517 merges).
 - **Completed at:** 2026-12-10
 - **All acceptance criteria met?** Yes, AC1 to AC12, each re-checked here. One AC12 wording is unattainable as written (below) and the build's weaker form is correct.
-- **For `verify`:** **APPROVED at `d0c2707`**, with five follow-ups and no ship-blocker. FU-1 is cheap and should go into the 0.3.1 cut.
+- **For `verify`:** **APPROVED at `d0c2707`**, with five follow-ups and no ship-blocker. Re-verified and still approved at `8f0d789` (section at the end): FU-1 to FU-3 closed.
 
 **1. Red on main.** A scratch worktree at `origin/main` (987b734) with `tests/colour_optional_opcode.rs` and the two changed support files copied in: `cargo test --all-features --test colour_optional_opcode` gave **8 failed, 8 passed**. Red: `ac1`, `ac2`, `ac3_an_optional_malformed_..._cfa_check`, `ac6` (both), `ac8`, `ac10` (both). Green guards: `ac3_a_mandatory_...`, `ac4`, `ac5`, `ac7`, `ac9`, and the reference-differ sanity test. The set equals the spec's list and the build's claim exactly. The unit and fuzz parts need the lookups, so they cannot run on main. On the branch all 16 pass. I read the tests against the spec: every expected value is the same entry's output on a different file (`base`, `fbpc4000`, `warp_mand`) or an error's `Debug` text, with exact equality; `the_references_differ_...` proves the references are distinguishable, so `Base` cannot pass as `Fbpc4000` (AC2). A wrong implementation would not pass them (see the mutants).
 
@@ -145,3 +145,17 @@ No ship-blockers. Follow-ups, most important first:
 1. **What was unclear?** — Which AC12 form is attainable; and `--lib X` plus `--test Y` with one name filter applies the filter to both, so my first mutant loop silently skipped the integration test and reported survivors that were not (caught because C1 to C3 "survived").
 2. **A constraint or decision that should have been listed?** — None.
 3. **Do differently?** — Run the mutant loop with the two targets as separate commands from the start, and run only one loop at a time on a shared worktree.
+
+## Re-verify at `8f0d789` (2026-12-10)
+
+Requested by the maintainer through the orchestrator after the build's fix-up commit for FU-1 to FU-3 (previous head `d0c2707`). Re-derived from the diff, not from the builder's note.
+
+**Verdict: APPROVED at `8f0d789`. No ship-blocker. FU-1, FU-2 and FU-3 are closed; FU-4 and FU-5 stay open notes for the maintainer, plus one new nit (FU-6).**
+
+1. **Diff scope.** `/usr/bin/git diff d0c2707 8f0d789` touches seven files: `CHANGELOG.md`, `DEC-084`, `HANDOFF-261` (a note), `src/color.rs`, `src/develop.rs`, `src/opcode.rs`, `tests/colour_optional_opcode.rs`. In `src/` every changed line is a `//` doc comment (a filter for non-comment changed lines returned nothing), so there is no behaviour and no public API change; `lib.rs` and `Cargo.*` are untouched.
+2. **FU-1 closed.** `sensor_geometry_warp` now says an optional first warp with an unreadable block is `Ok(None)`, that framing and unknown-mandatory errors still apply, and that other opcodes' blocks are left unread. `DevelopOptions::mono_mix`, `scratch_len`, `develop_warp`, `mix_ca_halo` and the plane entries' error list say "mandatory" for the refusals and describe the skip. A grep for the old wording ("optional or not", unqualified refusals) finds nothing stale; the remaining "whatever its flags" lines describe which instance is applied, which is still true. `just doc-check` green.
+3. **FU-2 closed.** The PATCH-010 line and both 0.3.0 notes carry a release-correction marker; the Unreleased wording ("`GainMap` in `OpcodeList2` is still refused") matches the behaviour; `DEC-084`'s SPEC-098 amendment now points to `DEC-104`. **FU-6 (nit):** the 0.3.0 `OpcodeList1` note says "a malformed `GainMap` is still refused", but a `GainMap` in `OpcodeList1` is now never read; only `OpcodeList2` ones are refused. Say "in `OpcodeList2`".
+4. **FU-3 closed.** Flags-3 cases (optional bad fbpc, optional NaN warp, optional unknown) and a flags-2 mandatory case exist in AC1 and AC3. With mutant M9 (`optional()` as `flags == 1`) applied to `8f0d789` in a scratch worktree, `ac1` and `ac9` fail (14 passed, 2 failed); clean, all 16 pass. The spec lists M1 to M8 only, so its mutant table is unchanged and still consistent; M9 is an extra of this verify.
+5. **Gates at `8f0d789`.** `just test` with `IRRADIANCE_CORPUS_DIR=~/PSeven/experiments/crustimg_redo_plus/images`: 1290 passed, 0 failed, 1 ignored. `just validate`, `lint`, `lint-ci`, `lint-no-allow`, `doc-check`, `decisions-audit` and `cost-audit` green. Fuzz was not re-run: no code changed. **`just semver-check-offline 0.3.0 patch` still cannot run on this host** (0.3.0 not in the cargo cache); the public surface is unchanged by this diff.
+
+**Open notes for the maintainer:** FU-4 (spec `task.cycle` still `design`; run the offline semver gate on a host with 0.3.0 cached; correct the AC12 "same variant" sentence at ship), FU-5 (the F8 fixture edits; no action), FU-6 (wording above).
