@@ -4,8 +4,8 @@
 
 project:
   id: PROJ-006
-  status: active
-  activity: design
+  status: shipped
+  activity: requirements
   priority: medium
   target_ship: null
 
@@ -13,9 +13,9 @@ repo:
   id: irradiance
 
 created_at: 2026-11-23
-shipped_at: null
+shipped_at: 2026-12-10
 
-closed_reason: null
+closed_reason: shipped
 
 value:
   thesis: >
@@ -43,20 +43,32 @@ value:
     - "Clip renormalisation can make a visible step where one channel clips and its neighbour does not; a smooth version may be needed and must stay deterministic"
 
 value_realized:
-  thesis_held: null
-  signals_observed: []
-  evidence: null
-  notes: null
+  thesis_held: partly
+  signals_observed:
+    - "irradiance 0.3.0 (crates.io, 2026-12-08) publishes the sensor-geometry mixer, the white-balanced linear plane, the developed mix on develop_with_into and five FilterPreset weight sets, additions only; the 0.3.0 release notes list every changed input and the shrunk scratch_len"
+    - "Every onyx target body (Q2, Q3, SL3, M10, M11) reaches every colour and mixer entry, and the mixer output is pinned bit-exact by analytic oracles and byte-identical across thread counts (DEC-002)"
+    - "The five presets are frozen and ledgered as approximations (DEC-103), judged on the held CC0 M10 and Q2 and by eye on the Q3 and M11, with no finding"
+    - "A post-release review found six decoder or writer defects, all fixed before the close, and a colour regression against 0.2.7 (a malformed optional opcode refused), fixed by SPEC-126 and waiting for a 0.3.1 cut"
+  evidence: >
+    Five of the six success signals are met in the library: the mixer is public,
+    exact, monotone through clipping, ledgered and additive. The first signal, onyx
+    developing a colour Leica DNG through the public mixer, is not observed: onyx has
+    not integrated, which the brief predicted ("later horizon"). One signal needed
+    a repair after release: existing outputs were not all unchanged, because 0.3.0
+    refused a colour file 0.2.7 developed. The repair is merged and unreleased.
+  notes: >
+    The library half held and was larger than framed: STAGE-034 (Leica bodies), STAGE-042
+    (review fixes), STAGE-041 (performance) and STAGE-045 (the 0.2.7 regression) were
+    not in the first plan. The consumer half is too early to score; score it at onyx's
+    first colour develop through the mixer.
 
 roadmap: []
 ---
 
 # PROJ-006: Spectral monochrome mixer (Bayer → mono)
 
-> **PROPOSED. Framed 2026-11-23 (PR 324); re-framed the same day from onyx's answers,
-> with STAGE-031 framed.** The ID was reserved for this plan on 2026-11-21 when the DNG
-> writer took PROJ-005 (`docs/future-plans.md`). Status stays `proposed` until jysf
-> activates it.
+> **SHIPPED. Framed 2026-11-23 (PR 324); closed 2026-12-10.** Released in irradiance
+> 0.3.0 (2026-12-08); STAGE-045's fix awaits a 0.3.1 cut.
 
 ## What This Project Is
 
@@ -355,8 +367,44 @@ identical through STAGE-041 carries its recipes and parity checks over unchanged
 
 ## Project-Level Reflection
 
-*Filled in at close.*
-
-- **Did the thesis hold?** <yes | partly | no | too-early>
-- **What changed between brief and reality?** <...>
-- **What carries to the next project?** <...>
+- **Did the thesis hold?** Partly. The library half held: irradiance 0.3.0 takes a colour
+  Bayer DNG to the mono `u16` plane with a deterministic, clip-aware, fixed-point mixer,
+  five frozen presets, and an additions-only release onyx can pin. The consumer half is too
+  early to score: onyx has not developed a colour Leica file through it, as the brief's own
+  risk ("onyx's later horizon") predicted.
+- **What changed between brief and reality?** The project planned two stages (the mixer and
+  the presets) and shipped seven. STAGE-034 was the largest surprise: every held Leica body
+  carried opcodes (mandatory `FixBadPixelsConstant`, `WarpRectilinear` with per-plane
+  coefficients) and a lossless-JPEG precision the colour path refused, so reaching the
+  target bodies took four specs and four DECs before the presets could be judged. A
+  post-release review (STAGE-042) found six decoder and writer defects. STAGE-041 added
+  performance and memory work nobody had framed. The risk "no colour Leica in the corpus"
+  was real and shaped the order of the work.
+- **How did the stages go?** The specs were sound where an oracle could go red (the mixer,
+  the split warp). The costliest slip was at the 0.3.0 release: the strict opcode walks of
+  STAGE-034 made the colour develop refuse a malformed optional opcode that 0.2.7 skipped,
+  and no spec measured the new refusal against the last published release. The release
+  verify found it (V-1), the maintainer accepted it for 0.3.0, and SPEC-126 reversed it
+  after the release. The verifies caught a real defect in most specs before ship.
+- **Cost.** 27 specs shipped; 1,857M tokens / about $1,287 in all (floors), 449.8M of it (19%) orchestration with no spec. Stage costs recorded in the Stage Plan above: STAGE-041 882.6M tokens / $672.77,
+  STAGE-043 110.7M / $83.23, STAGE-044 152.5M / $113.11, STAGE-045 72.8M / $33.44 (floors);
+  the earlier stages' costs are in their own stage files.
+- **Signals dispositioned at this close** (all four `project-close` signals that were open):
+  - `colour-develop-could-skip-a-malformed-optional-opcode`: **done**. SPEC-126 and DEC-104
+    shipped; the release is the maintainer's 0.3.1 cut.
+  - `spec-102-pins-stale-after-dec-099`: **deferred**, stays `watch`. It concerns only
+    PROJ-007's SPEC-102, which this project does not edit.
+  - `reshaped-ljpeg-tile-support`: **deferred**, stays `watch`. No held file needs it and the
+    refusal is typed and pinned in every tile position.
+  - `stage-status-stays-proposed-while-its-backlog-ships`: **deferred**, stays `watch`. It is
+    N=1 and the fix is tooling, not a rule.
+- **What carries to the next project?**
+  - For the maintainer: the offline semver run against 0.3.0 (`just semver-check-offline
+    0.3.0 patch`), then the 0.3.1 version, tag and publish; the clean-host `=0.3.0` build and
+    docs.rs check; SPEC-122's F-1 harness patch with F-2 and F-3.
+  - For onyx: a first colour develop through the mixer, which scores the thesis.
+  - Later, each on demand: negative weights then a film-red preset (the "Later" stage
+    above), reshaped-tile support when a real file needs it, a reported skip and the mono
+    develop moving with colour (DEC-104 items 4 and 6).
+  - The lesson worth copying: when a spec adds a new refusal, measure it against the last
+    published release in the spec itself, not at the release verify.

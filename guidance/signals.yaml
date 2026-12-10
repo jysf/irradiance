@@ -2727,10 +2727,10 @@ signals:
     summary: "PROJ-007's SPEC-102 (CFA plane core, design merged in PR 384, build not started) still says a mono write is byte-identical to 0.2.7's and that the versions stay as DEC-075 §3, but DEC-099 (SPEC-118) amended DEC-075 item 3, so a mono write carrying a mandatory opcode above 1.3.0.0 (every held Q2 Monochrom re-write, and SPEC-081's oracle-2 three-lists output) no longer matches 0.2.7."
     evidence: "N=1, SPEC-118 (2026-12-03), its design's Q5, answered at build: SPEC-118 edits no PROJ-007 file, and the staleness is recorded here at its ship. Stale lines in projects/PROJ-007-colour-cfa-dng-writer/specs/SPEC-102-cfa-plane-core-the-cfa-options-value-on-writeoptions-none-is.md: line 114 (byte-identical to 0.2.7's), line 243 (a CFA write with no list keeps backward 1.1.0.0, still true) and line 386 (backward 1.3.0.0 when a list is present, now the highest of 1.3.0.0 and every mandatory opcode's version), and AC1 at line 441 (the three oracle-2 MD5s stay as they are; the third moved from e5081b7d to c8346b20 in SPEC-118). SPEC-102's C1 to C3 CFA pins carry no opcode list, so they do not move."
     bar: null
-    status: open
+    status: watch
     disposition_at: project-close
     first_flagged: 2026-12-03
-    last_touched: 2026-12-04
+    last_touched: 2026-12-10
     raised_by: claude
     notes: |
       Recorded at the SPEC-118 ship; no PROJ-007 file was edited. Before SPEC-102's build
@@ -2744,6 +2744,9 @@ signals:
       not edit. It closes when SPEC-102 is reworded or its build re-bases the pins on main;
       disposition moves to project-close (PROJ-007's) so PROJ-006 stage closes do not carry
       it.
+      ══ PROJ-006 CLOSE, 2026-12-10: DEFERRED, stays watch. ══ It concerns only PROJ-007's
+      SPEC-102 files. Trigger: SPEC-102's build starts, or its spec is reworded; either closes
+      it. Owner: the PROJ-007 orchestrator.
   - id: dng-validate-does-not-check-backward-version-against-opcodes
     type: risk
     summary: "Adobe's dng_validate 1.7.1 does not compare DNGBackwardVersion with the versions of the mandatory opcodes below its 1.7.1.0 ceiling, so a clean dng_validate run on a written file shows the file is valid, not that DEC-099's version rule is right."
@@ -2831,10 +2834,10 @@ signals:
     summary: "A Compression-7 tile whose lossless-JPEG frame has the tile's sample count but a different width, length or component count is valid DNG (1.7.1, Compression 7) and Adobe's reader decodes it in flat TIFF order, but irradiance refuses it with LjpegReshapedTileUnsupported after SPEC-119; supporting it is a follow-up of expected size M to L."
     evidence: "N=1, SPEC-119 design (2026-12-03), FU-1, answered by the maintainer on 2026-12-04 (Q2: tile support as a follow-up). dng_validate 1.7.1 decodes three hand-encoded reshaped tiles in flat order; no held file has one (582 corpus frames all match), and Adobe's SDK writer never writes one. Without the tile shape check, a reshaped edge tile decodes Ok with wrong samples, so support needs real work, not a relaxed guard."
     bar: null
-    status: open
+    status: watch
     disposition_at: project-close
     first_flagged: 2026-12-04
-    last_touched: 2026-12-04
+    last_touched: 2026-12-10
     raised_by: claude
     notes: |
       Recorded at the SPEC-119 design on the maintainer's Q2 answer; to be picked up after
@@ -2853,7 +2856,9 @@ signals:
       pinned in every tile position, so nothing decodes wrong meanwhile. Disposition moves to
       project-close so each stage close does not re-walk it; a real file with a reshaped tile
       or a consumer asking brings it forward.
-
+      ══ PROJ-006 CLOSE, 2026-12-10: DEFERRED, stays watch. ══ Trigger: a real DNG with a
+      reshaped Compression-7 tile, or a consumer asking. Until then the refusal is typed and
+      pinned in every tile position, so nothing decodes wrong. Size M to L.
   - id: spec-cost-totals-not-checked-against-sessions
     type: process-debt
     summary: "A shipped spec's cost.totals can disagree with the sum of its cost.sessions and nothing catches it: just cost-audit checks that the metered cycles carry a tokens_total, not that the totals add up."
@@ -3271,7 +3276,7 @@ signals:
     summary: "Since 0.3.0 the colour develop refuses (MalformedOpcodeParams) a malformed optional FixBadPixelsConstant, GainMap or WarpRectilinear anywhere in OpcodeList1, even one it does not apply; skipping a malformed optional opcode would be additive, since it only admits calls that refuse today."
     evidence: "N=1, SPEC-125 build (finding 1) and verify (V-1, HANDOFF-256, 2026-12-08). On the Nikon D300S with injected opcode lists, 0.2.7 developed every optional case unmodified and 0.3.0 refuses each malformed one. The maintainer accepted the strict behaviour for 0.3.0; the CHANGELOG and notes say so."
     bar: null
-    status: open
+    status: done
     disposition_at: project-close
     first_flagged: 2026-12-08
     last_touched: 2026-12-10
@@ -3291,18 +3296,24 @@ signals:
       parsers stay strict; no public API, DEVELOP_VERSION stays "9". Left open at the close:
       a reported skip and the mono develop moving with colour, both additive and waiting for a
       real file that needs them (DEC-104 items 4 and 6).
+      ══ PROJ-006 CLOSE, 2026-12-10: DONE. ══ SPEC-126 and DEC-104 shipped. Releasing it is the
+      maintainer's 0.3.1 cut, after `just semver-check-offline 0.3.0 patch`. The two additive
+      follow-ups (a reported skip, mono moving with colour) wait for a real file.
   - id: stage-status-stays-proposed-while-its-backlog-ships
     type: process-debt
     summary: "A stage's status can stay proposed from its frame to its close while every backlog item ships, because a patch does no stage bookkeeping and the first spec's design need not move it; nothing in just validate or just status flags a proposed stage whose backlog is done."
     evidence: "N=1, STAGE-044 (2026-12-08). Framed proposed in PR 489; PATCH-008 (PR 494) and SPEC-125 (PR 499) shipped and ticked its backlog; the stage file still read status proposed at the close, which moved it straight to shipped. STAGE-043 was moved to active at its first spec's design."
     bar: null
-    status: open
+    status: watch
     disposition_at: project-close
     first_flagged: 2026-12-08
-    last_touched: 2026-12-08
+    last_touched: 2026-12-10
     raised_by: claude
     notes: |
       Recorded at the STAGE-044 close. Cheap fix: the first cycle that ticks a backlog item
       (a spec's design or a patch's ship) moves a proposed stage to active, or just validate
       warns on a proposed stage with a ticked backlog item. Not fixed here; the close made no
       tooling change.
+      ══ PROJ-006 CLOSE, 2026-12-10: DEFERRED, stays watch. ══ N=1. Trigger: a second stage
+      that closes straight from proposed, or the next time the validate script is touched; then
+      add the warning on a proposed stage with a ticked backlog item.
