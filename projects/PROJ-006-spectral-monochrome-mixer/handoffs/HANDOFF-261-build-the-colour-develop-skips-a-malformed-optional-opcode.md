@@ -14,11 +14,11 @@ handoff:
   id: HANDOFF-261
   cycle: build                 # build | verify — which cycle is delegated
   from_agent: claude-opus-5       # the orchestrator (tier_map.design; DEC-005)
-  to_agent: claude-opus-5           # from tier_map.<cycle> — the executing agent
+  to_agent: claude-sonnet-5-5       # corrected to what ran; tier_map.<cycle> — the executing agent
   from_role: architect
   to_role: implementer             # implementer | verifier
   created_at: 2026-12-09
-  status: pending                  # pending | accepted | completed | rejected
+  status: completed                # pending | accepted | completed | rejected
 
 task:
   spec_id: SPEC-126
@@ -46,19 +46,19 @@ repo:
 # write why in `notes` — then set `cost.metering_source: none` in
 # .repo-context.yaml so the gate stops asking. Do not invent a number.
 handback:
-  status: null                     # completed | blocked | rejected
-  agent: null                      # the model that ACTUALLY ran (message.model) —
+  status: completed                # completed | blocked | rejected
+  agent: claude-sonnet-5-5         # the model that ACTUALLY ran (message.model) —
                                    #   to_agent above is a prediction from tier_map
   verdict: null                    # verify handoffs: approved | punch-list | rejected
-  basis: null                      # transcript | agent-result | slash-cost | api-usage | estimate
-  tokens_total: null               # REAL combined count — what cost-audit reads
-  estimated_usd: null              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
-  duration_minutes: null
-  branch: null
-  pr: null
-  completed_at: null               # YYYY-MM-DD
-  notes: null                      # if unusual; double-quote it — an unquoted " #" starts a YAML comment
-  synced_at: null                  # stamped by `just handback-sync` — do not edit
+  basis: transcript                # transcript | agent-result | slash-cost | api-usage | estimate
+  tokens_total: 18328600           # REAL combined count — what cost-audit reads
+  estimated_usd: 7.41              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
+  duration_minutes: 40
+  branch: fix/spec-126-skip-optional-opcode
+  pr: 517
+  completed_at: 2026-12-10         # YYYY-MM-DD
+  notes: "FLOOR, measured live before the last commits. Transcript of this build session only (76 deduplicated messages of claude-sonnet-5-5; input 152, cache creation 252,213, cache read 18,005,332, output 70,903). The rate is an ASSUMPTION: 3 USD in and 15 USD out per Mtok with the cache multipliers of docs/cost-tracking.md, because this repo records no list price for claude-sonnet-5-5. to_agent was corrected from the tier_map's claude-opus-5 to the model that ran. Ship should re-sum after the session ends." 
+  synced_at: 2026-12-09
 ---
 
 # HANDOFF-261: Build SPEC-126, the colour develop skips a malformed optional opcode
@@ -185,10 +185,16 @@ this — it transcribes it. The reflection questions are part of completion.*
 
 ### Execution notes
 
-- **Branch / PR:** [link]
-- **Completed at:** YYYY-MM-DD
-- **All acceptance criteria met?** yes/no (if no, explain)
-- **For `verify`:** the verdict — ✅ APPROVED (at commit SHA) / ⚠ PUNCH LIST / ❌ REJECTED
+- **Branch / PR:** `fix/spec-126-skip-optional-opcode`, PR 517 (https://github.com/jysf/irradiance/pull/517).
+- **Completed at:** 2026-12-10
+- **All acceptance criteria met?** Yes, AC1 to AC12, with the two deviations below. The first commit (0a555ac) is `tests/colour_optional_opcode.rs` alone; the lookups, moved assertions, fuzz differential, seeds and docs follow in the second.
+- **For `verify`:** not this handoff.
+
+**Red on main before any code change** (`cargo test --all-features --test colour_optional_opcode` at 0a555ac, 16 tests): 8 failed, 8 passed. Red: `ac1_an_optional_opcode_that_cannot_be_read_is_skipped_in_list_1` (`Colour on 'l1 optional fbpc 7 bytes': expected the Base output, got MalformedOpcodeParams { id: 4, declared_size: 7 }`), `ac2_a_skipped_instance_is_still_the_first`, `ac3_an_optional_malformed_opcode_with_no_cfa_reaches_the_cfa_check` (`got MalformedOpcodeParams`, wanted `NotAColorFilterArray`), `ac6_list_3_skips_what_it_does_not_apply_and_cannot_read` (`Plane on 'l3 optional warp 4 bytes': ... got MalformedOpcodeParams { id: 1, declared_size: 4 }`), `ac6_a_mandatory_bad_warp_and_a_later_good_one`, `ac8_the_accessor_follows_the_entries_and_the_public_parsers_do_not` (`the accessor must answer Ok(None), got Err(MalformedOpcodeParams { id: 1, declared_size: 4 })`), `ac10_every_colour_entry_gives_the_same_answer_on_every_list_in_the_table` (`Plane answers differently from Colour: MalformedOpcodeParams vs accepted`), `ac10_scratch_len_agrees_with_the_develop_on_a_skipped_warp`. Green guards, as the spec predicted: `ac3_a_mandatory_malformed_...`, `ac4`, `ac5`, `ac7`, `ac9` (the three mono digests re-derived on main equal the spec's: `942c9728ac492c19`, `a8528cf5cf16d806`, `b8c3992726c7183f`), and the reference-differ sanity test. The full red output is in the session notes, and the failing set equals the spec's list exactly. After the change all 16 pass.
+
+**Verify follow-ups FU-1 to FU-3 (fix-up commit on this branch, 2026-12-10).** FU-1: the rustdoc of `sensor_geometry_warp`, `DevelopOptions::mono_mix`, `scratch_len`, the warp-for-mix helper and the plane entries' error lists now say a mandatory opcode is refused and an optional one whose block cannot be read is skipped. FU-2: the PATCH-010 line and the two 0.3.0 notes in the CHANGELOG carry a release-correction marker, and DEC-084's SPEC-098 amendment points to DEC-104. FU-3: `tests/colour_optional_opcode.rs` gains flags-3 cases (optional bad fbpc, optional NaN warp, optional unknown) in AC1 and a flags-2 mandatory case in AC3; with the optional test changed to flags equal to 1 (mutant M9) `ac1` and `ac9` fail, on the branch all 16 pass. The spec lists no M9, so its mutant table is unchanged. No behaviour or public API change. `just test` with the corpus (1290 passed, 0 failed), `just validate`, `just lint` and `just doc-check` green. FU-4 and FU-5 untouched. The recorded cost is unchanged and stays a floor (the fix-up is not added to it; ship re-sums).
+
+**Gates run, all green:** `just test` with `IRRADIANCE_CORPUS_DIR` set to the held corpus (1290 passed, 0 failed, 1 ignored; the corpus tier ran, only the four optional SDK cross-checks SKIP, as always); `just lint`; `just lint-ci`; `just lint-no-allow`; `just doc-check`; `just msrv`; `just validate`; `just fuzz-opcode`, `just fuzz-warp`, `just fuzz-demosaic` (60 seconds each: 1,202,202, 2,359,607 and 681,272 runs, no crash). **Not run: `just semver-check-offline 0.3.0 patch`**, because irradiance 0.3.0 is not in this host's registry cache (only 0.2.1 to 0.2.7 are); I did not download it. The public-surface check was done by hand instead: the only new `pub` item in the diff against main is the `#[doc(hidden)]` hook behind the `fuzzing` feature, so the default and `--all-features` surfaces gain nothing. Running the cached-baseline gate on the maintainer's checkout (where 0.3.0 is cached) before the 0.3.1 cut is the remaining step. I did not run the verify's mutants M1 to M8.
 
 ### Cost self-report
 
@@ -196,27 +202,30 @@ Mirror what you put in the `handback:` front-matter, and say where the number
 came from. **This is the number that lands in the spec** — the orchestrator
 transcribes it via `just handback-sync`, it does not estimate it.
 
-- **Tokens (total):** <real number, or null + why>
-- **Estimated USD:** <number, or null>
-- **Duration (minutes):** <estimate>
-- **Source of the number:** `/cost` | API `usage` | harness report | none available
+- **Tokens (total):** 18,328,600 (a floor, measured before the final commits)
+- **Estimated USD:** 7.41, at an assumed 3 USD in and 15 USD out per Mtok with the doc's cache multipliers (this repo records no list rate for the model that ran)
+- **Duration (minutes):** about 40
+- **Source of the number:** the build session's own transcript, each message.id counted once at its largest output (`basis: transcript`)
 
 ### Drift and new artifacts
 
-- **New decisions emitted:**
-  - `DEC-NNN` — <title> (if any)
+- **New decisions emitted:** none (DEC-104 was the design's).
 - **Deviations from spec:**
-  - [list]
+  - AC12 says "if the skipping lookup returns `Err(e)` then the strict one returns an `Err` of the same variant". That cannot hold: for `[optional bad GainMap, truncated framing]` the strict walk stops at the earlier `MalformedOpcodeParams` while the lookup, which never reads the `GainMap`, reaches the framing and returns `Truncated`. The differential asserts the weaker statement that does hold and still catches a swallowed framing error: a lookup `Err` implies a strict `Err`, equal answers where the strict walk is `Ok`, and a strict `Err` with a lookup `Ok` only when the strict error is `MalformedOpcodeParams`. The warp half is compared against the strict per-plane walk (`__fuzz_warp_planes`), not `parse_warp_rectilinear`, because the latter accepts an `N` of 2 that the per-plane parse refuses.
+  - The spec's moved-assertion list was not complete. Besides the three it names, the developed-mix fixture for fault F8 (`tests/support/developed_mix.rs`, `malformed_optional_warp`) and the "one block both malformed and tangential" test in `tests/developed_mix.rs` built an optional malformed warp and were red after the change (also `tests/develop_scratch_alloc.rs` through that fixture). They were switched to a mandatory block (flags 0), which keeps the refusal they assert; the optional helper is kept for the skip. These match the spec's own instruction to move any OPTIONAL malformed fixture it finds, but they are more than the "none expected" it gave for the other files.
+  - `first_warp_planes` (the strict per-plane walk) no longer has a develop caller, so it is now compiled only under `cfg(any(test, feature = "fuzzing"))`, as the reference for the differential and the unit tests. Otherwise `-D warnings` fails on dead code. `first_warp_is_mandatory` and the public parsers are unchanged.
+  - `just semver-check-offline` could not run (baseline 0.3.0 not cached), see above.
 - **Follow-up work identified:**
-  - [any new specs that should be added to the stage's backlog]
+  - Run `just semver-check-offline 0.3.0 patch` on a host that has 0.3.0 cached before the 0.3.1 release spec.
+  - The 0.3.0 release note and `DEC-086` item 7 / `DEC-088` item 5 amendment notes already name the change; the release spec should repeat the CHANGELOG line.
 
 ### Reflection (3 questions, short answers)
 
 1. **What was unclear in the spec or handoff that slowed you down?**
-   — <answer>
+   — The AC12 "same variant" invariant is false for a list with an earlier unread bad block; and the listed moved assertions missed the F8 fixture and its alloc test. Neither cost long.
 
 2. **Was there a constraint or decision that should have been listed but wasn't?**
-   — <answer>
+   — The `-D warnings` dead-code consequence for the retired strict `first_warp_planes`, and the note that `scratch_len` for the scratch entry runs before the required-processing check (so the table's `UnsupportedRequiredOpcode` row reads `Malformed` for that one entry while red).
 
 3. **If you did this task again, what would you do differently?**
-   — <answer>
+   — Run `cargo fmt` only in the root, not inside `fuzz/` (it reformatted four unrelated fuzz targets, reverted before commit), and measure the cost transcript once at the end.

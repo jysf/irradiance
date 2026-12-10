@@ -74,7 +74,8 @@ monochrome image at the mono develop's geometry.
    **Amended at SPEC-098's design (2026-11-27), DEC-086 items 1 and 6.** The developed
    mix now applies the first `FixBadPixelsConstant` in `OpcodeList1` on the CFA, with
    the colour path's same-colour kernel, so a mandatory one is no longer refused and an
-   optional malformed one is refused rather than skipped. It applies the first
+   optional malformed one is refused rather than skipped (amended again by `DEC-104`, the
+   SPEC-126 design: an optional one whose block cannot be read is skipped). It applies the first
    `WarpRectilinear` only when its `N` is 1; a mandatory one with `N ≠ 1` is
    `UnsupportedRequiredOpcode { list: 3, id: 1 }` and an optional one is skipped, until
    SPEC-099 decides the three-plane rule. Takes effect when SPEC-098 ships.

@@ -55,7 +55,7 @@ use irradiance::develop::apply_gain_maps;
 use irradiance::opcode::{
     parse_fix_bad_pixels_constant, parse_opcode_list, parse_warp_rectilinear, Opcode,
 };
-use irradiance::{__fuzz_required_processing, Error};
+use irradiance::{__fuzz_required_processing, __fuzz_skipping_lookups, __fuzz_warp_planes, Error};
 
 /// `SPEC-054` / `DEC-049`: the required-processing check every public develop
 /// entry runs, over the same hostile bytes, in each list slot and in all three
@@ -97,6 +97,27 @@ fn check_required(
     }
 }
 
+/// `SPEC-126` AC12: one skipping lookup against its strict walk.
+fn differential(
+    name: &str,
+    lookup: Result<Option<u32>, &Error>,
+    strict: Result<Option<u32>, &Error>,
+) {
+    match (lookup, strict) {
+        (Ok(got), Ok(want)) => {
+            assert_eq!(got, want, "{name}: the lookup differs from the strict walk")
+        }
+        (Err(e), Ok(_)) => {
+            panic!("{name}: the lookup refused ({e:?}) what the strict walk accepts")
+        }
+        (Ok(_), Err(e)) => assert!(
+            matches!(e, Error::MalformedOpcodeParams { .. }),
+            "{name}: the lookup swallowed {e:?}"
+        ),
+        (Err(_), Err(_)) => {}
+    }
+}
+
 fuzz_target!(|data: &[u8]| {
     // A rejected input is a SUCCESS for this target: the parser said no
     // with a typed error instead of panicking.
@@ -134,6 +155,28 @@ fuzz_target!(|data: &[u8]| {
         "parse_warp_rectilinear differs from parse_opcode_list + find_map"
     );
 
+    // SPEC-126 (DEC-104, AC12): the colour family's skipping lookups against
+    // the strict walks. (a) Where the strict walk answers `Ok(x)` the lookup
+    // answers `Ok(x)`; (b) where the lookup refuses, the strict walk refuses
+    // too (a framing error or an unsupported mandatory is never swallowed);
+    // (c) where the strict walk refuses and the lookup accepts, the strict
+    // error is `MalformedOpcodeParams` (only that error is ever skipped).
+    let skipping = __fuzz_skipping_lookups(data);
+    // The strict walks: the Constant, and (per-plane, `N` 1 or 3) whether a
+    // warp was found. The warp is compared by presence only.
+    let strict_fbp = parse_fix_bad_pixels_constant(data);
+    let strict_warp = __fuzz_warp_planes(data, None);
+    differential(
+        "FixBadPixelsConstant",
+        skipping[0].as_ref().map(|found| *found),
+        strict_fbp.as_ref().map(|found| *found),
+    );
+    differential(
+        "WarpRectilinear",
+        skipping[1].as_ref().map(|found| found.map(|_| 0)),
+        strict_warp.as_ref().map(|found| found.as_ref().map(|_| 0)),
+    );
+
     // SPEC-059: the GainMap applier on a 1..=16 × 1..=16 image. Whenever the
     // typed parse succeeds, the applier must too (or refuse only the 17th+
     // map) and report exactly the parsed GainMap count; the output stays in
@@ -150,7 +193,10 @@ fuzz_target!(|data: &[u8]| {
         match applied {
             Ok(n) => assert_eq!(n, maps, "apply_gain_maps count differs from the parse"),
             Err(Error::TooManyGainMaps { count }) => {
-                assert!(maps > 16 && count as usize == maps, "cap: {count} vs {maps}")
+                assert!(
+                    maps > 16 && count as usize == maps,
+                    "cap: {count} vs {maps}"
+                )
             }
             Err(e) => panic!("the parse accepted a list apply_gain_maps refused: {e:?}"),
         }

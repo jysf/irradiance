@@ -10,6 +10,16 @@ the patch lane files fixes here (`[Unreleased] → Fixed`), and a release spec
 
 ### Fixed
 
+- **The colour entries skip an optional opcode whose parameter block cannot be read**
+  (SPEC-126, PROJ-006, DEC-104). The colour develop, the sensor-geometry and mixed planes
+  and the developed mix skip an optional opcode in `OpcodeList1` or `OpcodeList3` whose
+  parameter block cannot be read, as 0.2.7 did; 0.3.0 refused such a file with
+  `MalformedOpcodeParams`. A mandatory opcode with a bad block, a list with broken framing
+  and an `OpcodeList2` `GainMap` are still refused, the mono develop stays strict, and the
+  public parsers are unchanged. A skipped first instance applies nothing and a later
+  well-formed one does not take over. No file that developed before changes, so
+  `DEVELOP_VERSION` stays `"9"`; there is no new public item, so this is a patch-level
+  change. It corrects the 0.3.0 release note that named the refusal.
 - **The 0.3.0 code-review findings in the library** (PATCH-010, PROJ-006). No valid
   file's decoded pixels change, `DEVELOP_VERSION` stays `"9"` and `MONO_MIX_VERSION` `"1"`.
   - `develop::scratch_len`, the caller-scratch check and the allocating develop now agree
@@ -56,6 +66,9 @@ the patch lane files fixes here (`[Unreleased] → Fixed`), and a release spec
   - `DEVELOP_VERSION`'s rustdoc for `"9"` names SPEC-098's colour change: an optional
     first `FixBadPixelsConstant` is now applied, and a malformed optional
     `FixBadPixelsConstant`, `GainMap` or `WarpRectilinear` in `OpcodeList1` is refused.
+    *Release correction (SPEC-126):* a malformed optional opcode in `OpcodeList1` or
+    `OpcodeList3` is skipped by the colour entries from 0.3.1; a malformed optional
+    `GainMap` in `OpcodeList2` is still refused.
   - `tests/develop_scratch_alloc.rs` counts the developed mono mix's allocations on
     the CC0 Leica M10 and Q2 colour files (tier B): zero.
 
@@ -344,7 +357,9 @@ does not receive it with `cargo update`. No new dependency; the MSRV stays 1.90.
   on the held files every such photosite is outside the default crop. A second
   mandatory instance is still `UnsupportedRequiredOpcode { list: 1, id: 4 }`,
   and a malformed first one, optional or not, is now `MalformedOpcodeParams {
-  id: 4, .. }` on these paths. The demosaic and colour-transform primitives
+  id: 4, .. }` on these paths. *Release correction (SPEC-126):* an optional one
+  whose block cannot be read is skipped from 0.3.1; only a mandatory one is
+  `MalformedOpcodeParams`. The demosaic and colour-transform primitives
   still refuse a mandatory one. A file with no CFA that carries one (the Leica
   Q2 Monochrom) is still refused by these entries, now at the CFA check
   (`NotAColorFilterArray`) where it was `UnsupportedRequiredOpcode { list: 1,
@@ -357,7 +372,9 @@ does not receive it with `cargo update`. No new dependency; the MSRV stays 1.90.
   `FixBadPixelsConstant`, `GainMap` and `WarpRectilinear` in `OpcodeList1`, so a
   **malformed optional** one of any of the three, at any position, which
   developed before, is now `MalformedOpcodeParams` with that opcode's `id` (4, 9
-  or 1); a malformed mandatory first `FixBadPixelsConstant` is now
+  or 1) (*release correction, SPEC-126:* from 0.3.1 the colour entries skip a
+  malformed optional `FixBadPixelsConstant` or `WarpRectilinear` and read no other
+  opcode's block; a malformed `GainMap` is still refused); a malformed mandatory first `FixBadPixelsConstant` is now
   `MalformedOpcodeParams` where it was `UnsupportedRequiredOpcode`. No held file
   carries one: SPEC-098's scan of the held corpus found `OpcodeList1` only on
   three Leica colour files and the Q2 Monochrom, each a mandatory instance. `opcode::check_required_processing` with

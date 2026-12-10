@@ -503,7 +503,22 @@ pub fn malformed_optional_fix_bad_pixels() -> Vec<u8> {
     opcode_list(&[raw_opcode(4, 0x0103_0000, 1, &[0u8; 7])])
 }
 
-/// An optional `WarpRectilinear` whose parameter block is malformed (10 bytes).
+/// A mandatory `FixBadPixelsConstant` whose parameter block is 7 bytes
+/// (`SPEC-126`: the half of `malformed_optional_fix_bad_pixels`'s old job that
+/// is still refused).
+pub fn malformed_mandatory_fix_bad_pixels() -> Vec<u8> {
+    opcode_list(&[raw_opcode(4, 0x0103_0000, 0, &[0u8; 7])])
+}
+
+/// A **mandatory** `WarpRectilinear` whose parameter block is malformed (10
+/// bytes). Mandatory since `SPEC-126` (`DEC-104`): an optional one is skipped
+/// by the developed mix, so it is no longer a fault.
+pub fn malformed_mandatory_warp() -> Vec<u8> {
+    opcode_list(&[raw_opcode(1, 0x0104_0000, 0, &[0u8; 10])])
+}
+
+/// An optional `WarpRectilinear` whose parameter block is malformed (10 bytes):
+/// skipped by every colour entry (`SPEC-126`).
 pub fn malformed_optional_warp() -> Vec<u8> {
     opcode_list(&[raw_opcode(1, 0x0104_0000, 1, &[0u8; 10])])
 }
@@ -538,7 +553,7 @@ pub fn case(set: &[usize]) -> Case {
     // N = 3 list whose sets differ, with a tangential term on blue; F14 is a
     // tangential term on W itself, which the applier refuses.
     if has(8) {
-        set_list(&mut sensor, 3, Some(malformed_optional_warp()));
+        set_list(&mut sensor, 3, Some(malformed_mandatory_warp()));
     } else if has(7) || has(10) || has(14) {
         if has(7) {
             o.framing = Framing::FullActiveArea;

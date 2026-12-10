@@ -449,8 +449,9 @@ pub fn to_srgb_linear_into(
 /// - [`Error::MalformedOpcodeParams`] `{ id: 9, .. }` or [`Error::TooManyGainMaps`]
 ///   for `OpcodeList2`'s `GainMap`s (`SPEC-059`, `DEC-069` §3), before any write.
 /// - [`Error::MalformedOpcodeParams`] `{ id: 4, .. }` for a malformed first
-///   `FixBadPixelsConstant` in `OpcodeList1`, optional or not (`DEC-086` item
-///   7), before any write.
+///   **mandatory** `FixBadPixelsConstant` in `OpcodeList1` (`DEC-086` item 7),
+///   before any write; an optional one whose block cannot be read is skipped
+///   (`SPEC-126`, `DEC-104`).
 /// - [`Error::NotAColorFilterArray`] / [`Error::UnsupportedCfaPattern`] /
 ///   [`Error::UnsupportedCfaLayout`] / [`Error::UnsupportedCfaPlaneColor`] for a
 ///   non-CFA plane or an unsupported mosaic, or [`Error::MissingColorCalibration`]
@@ -561,8 +562,9 @@ fn develop_color_into_with_threads(
 /// - [`Error::MalformedOpcodeParams`] `{ id: 9, .. }` or [`Error::TooManyGainMaps`]
 ///   for `OpcodeList2`'s `GainMap`s (`SPEC-059`, `DEC-069` §3), before any write.
 /// - [`Error::MalformedOpcodeParams`] `{ id: 4, .. }` for a malformed first
-///   `FixBadPixelsConstant` in `OpcodeList1`, optional or not (`DEC-086` item
-///   7), before any write.
+///   **mandatory** `FixBadPixelsConstant` in `OpcodeList1` (`DEC-086` item 7),
+///   before any write; an optional one whose block cannot be read is skipped
+///   (`SPEC-126`, `DEC-104`).
 /// - [`Error::NotAColorFilterArray`] / [`Error::UnsupportedCfaPattern`] /
 ///   [`Error::UnsupportedCfaLayout`] / [`Error::UnsupportedCfaPlaneColor`] /
 ///   [`Error::MissingColorCalibration`] (an unusable applied `CameraCalibration`
@@ -781,9 +783,10 @@ impl PixelSlot for WholePlane {
 /// developed image does), [`Error::RgbBufferWrongLength`] if
 /// `dst.len() != width·height·3`, then the levels, the `GainMap`s,
 /// `OpcodeList1`'s `FixBadPixelsConstant` ([`Error::MalformedOpcodeParams`]
-/// `{ id: 4, .. }`), the CFA, the per-plane warp (`DEC-087` item 5:
-/// [`Error::MalformedOpcodeParams`] `{ id: 1, .. }` for an `N` other than 1 or
-/// 3; when red's or blue's set differs from green's,
+/// `{ id: 4, .. }` for a mandatory one; an optional one whose block cannot be
+/// read is skipped, `SPEC-126`), the CFA, the per-plane warp (`DEC-087` item 5:
+/// [`Error::MalformedOpcodeParams`] `{ id: 1, .. }` for a mandatory warp with an
+/// `N` other than 1 or 3, an optional one being skipped; when red's or blue's set differs from green's,
 /// [`Error::UnsupportedWarpTangentialTerms`] for the first set with a non-zero
 /// tangential term, then [`Error::UnsupportedWarpFold`]) and the colour
 /// calibration. Nothing is written unless every check passes.
@@ -1402,7 +1405,7 @@ pub(crate) struct MixStageTwo<'a> {
 
 /// Rank 5: [`Error::InvalidLevels`] / [`Error::InvalidBlackLevelPattern`], then
 /// the `GainMap` refusals, then `OpcodeList1`'s (a malformed first
-/// `FixBadPixelsConstant`, optional or not).
+/// mandatory `FixBadPixelsConstant`; an optional one is skipped, `SPEC-126`).
 pub(crate) fn resolve_mix_stage_two(sensor: &Sensor) -> Result<MixStageTwo<'_>, Error> {
     let levels = resolve_colour_levels(sensor)?;
     let gains = resolve_colour_gain_maps(sensor)?;
@@ -2141,10 +2144,13 @@ where
 /// plain one (no `OpcodeList3`, no `WarpRectilinear`, `N = 1`, red's and blue's
 /// sets equal to green's, or a one-pixel `ActiveArea`).
 ///
+/// An optional first `WarpRectilinear` whose block cannot be read is skipped,
+/// and the step does not run (`SPEC-126`, `DEC-104`).
+///
 /// Refuses in order, after the CFA check ([`check_supported_bayer`], the fused
 /// path's own, run first so an unsupported CFA wins):
-/// [`Error::MalformedOpcodeParams`] `{ id: 1, .. }` for `N` other than 1 or 3
-/// (whether or not the sets differ); when the sets differ,
+/// [`Error::MalformedOpcodeParams`] `{ id: 1, .. }` for a mandatory first warp
+/// with `N` other than 1 or 3 (whether or not the sets differ); when the sets differ,
 /// [`Error::UnsupportedWarpTangentialTerms`] for the first set in plane order
 /// with a non-zero tangential term; then [`Error::UnsupportedWarpFold`].
 fn resolve_chromatic_shift(sensor: &Sensor) -> Result<Option<ChromaticShift>, Error> {
@@ -2152,7 +2158,7 @@ fn resolve_chromatic_shift(sensor: &Sensor) -> Result<Option<ChromaticShift>, Er
         return Ok(None);
     };
     check_supported_bayer(sensor)?;
-    let Some(planes) = crate::opcode::first_warp_planes(bytes)? else {
+    let Some(planes) = crate::opcode::first_warp_planes_skipping(bytes)? else {
         return Ok(None);
     };
     let plane_color = sensor
@@ -2213,8 +2219,9 @@ fn chromatic_shift_of(
 /// The developed mix's CA halo for sizing (`SPEC-100`, `DEC-088` items 4 and
 /// 5): `Some(H)` when the CA step runs, `None` when it does not. It reads what
 /// `H` needs: the per-plane parse ([`crate::opcode::sensor_geometry_warp`]:
-/// [`Error::MalformedOpcodeParams`] `{ id: 1, .. }`, and for `N = 3` on a CFA
-/// sensor [`Error::UnsupportedCfaPlaneColor`]), then the fold
+/// [`Error::MalformedOpcodeParams`] `{ id: 1, .. }` for a mandatory warp, an
+/// optional one whose block cannot be read being skipped, and for `N = 3` on a
+/// CFA sensor [`Error::UnsupportedCfaPlaneColor`]), then the fold
 /// ([`Error::UnsupportedWarpFold`]). No levels, CFA pattern, tangential terms
 /// or calibration; on a sensor with no CFA the step does not run.
 pub(crate) fn mix_ca_halo(sensor: &Sensor) -> Result<Option<usize>, Error> {
@@ -2249,7 +2256,9 @@ fn colour_warp_applies(sensor: &Sensor) -> bool {
 
 /// The colour develop's warp for `sensor` (`SPEC-100`, `DEC-088` items 2 and
 /// 5): `None` without a mandatory first `WarpRectilinear` (an optional one is
-/// skipped unread, so the develop is the one it was). With one, in order after
+/// skipped unread, so the develop is the one it was; a mandatory one is read by
+/// `first_warp_planes_skipping`, which refuses a block it cannot read, `SPEC-126`).
+/// With one, in order after
 /// the CFA check ([`check_supported_bayer`], so an unsupported CFA wins):
 /// [`Error::MalformedOpcodeParams`] `{ id: 1, .. }` for `N` other than 1 or 3
 /// or a non-finite later set; when the sets differ,
@@ -2265,7 +2274,7 @@ fn resolve_colour_warp(sensor: &Sensor) -> Result<Option<ColourWarp>, Error> {
         return Ok(None);
     }
     check_supported_bayer(sensor)?;
-    let Some(planes) = crate::opcode::first_warp_planes(bytes)? else {
+    let Some(planes) = crate::opcode::first_warp_planes_skipping(bytes)? else {
         return Ok(None);
     };
     let plane_color = sensor
@@ -4500,15 +4509,17 @@ where
 /// sample is read).
 ///
 /// Ranks after the levels and the `GainMap`s and before the CFA (`DEC-086`
-/// item 7): a malformed first instance, optional or not, is
-/// [`Error::MalformedOpcodeParams`] `{ id: 4, .. }` here. `BayerPhase` is
-/// parsed (so a malformed block is refused) and not used: the colour comes
-/// from `CFAPattern` (item 4).
+/// item 7): a malformed first instance is [`Error::MalformedOpcodeParams`]
+/// `{ id: 4, .. }` here when it is mandatory. An optional first instance whose
+/// block cannot be read is skipped (`SPEC-126`, `DEC-104` items 1 to 3): `None`,
+/// nothing applied, and a later well-formed instance does not take over, as no
+/// other opcode's block is read at all. `BayerPhase` is parsed (so a malformed
+/// block is refused) and not used: the colour comes from `CFAPattern` (item 4).
 fn resolve_colour_bad_pixels(sensor: &Sensor) -> Result<Option<CfaBadPixels>, Error> {
     let Some(bytes) = sensor.opcode_list_1.as_deref() else {
         return Ok(None);
     };
-    let Some(constant) = crate::opcode::parse_fix_bad_pixels_constant(bytes)? else {
+    let Some(constant) = crate::opcode::first_fix_bad_pixels_constant_skipping(bytes)? else {
         return Ok(None);
     };
     Ok(CfaBadPixels::new(sensor, constant))

@@ -58,10 +58,20 @@ cost:
       estimated_usd: null
       recorded_at: 2026-12-09
       notes: "Main-loop design in a side session started by the PROJ-006 orchestrator (local_3dcd014f); not separately metered. The ship cycle re-sums this transcript if the stage wants a floor, as STAGE-043 and STAGE-044 did. The design ran the 0.2.7-versus-0.3.0 probe twice (79 cases in all) and read the SDK source."
+    - cycle: build
+      handoff: HANDOFF-261
+      agent: claude-sonnet-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 18328600
+      estimated_usd: 7.41
+      duration_minutes: 40
+      recorded_at: 2026-12-09
+      notes: "FLOOR, measured live before the last commits. Transcript of this build session only (76 deduplicated messages of claude-sonnet-5-5; input 152, cache creation 252,213, cache read 18,005,332, output 70,903). The rate is an ASSUMPTION: 3 USD in and 15 USD out per Mtok with the cache multipliers of docs/cost-tracking.md, because this repo records no list price for claude-sonnet-5-5. to_agent was corrected from the tier_map's claude-opus-5 to the model that ran. Ship should re-sum after the session ends."
   totals:
-    tokens_total: 0
-    estimated_usd: 0
-    session_count: 0
+    tokens_total: 18328600
+    estimated_usd: 7.41
+    session_count: 2
 ---
 
 # SPEC-126: The colour develop skips a malformed optional opcode
@@ -402,7 +412,7 @@ id and position, whatever the flags (`src/opcode.rs:1741` to `1784`) and never r
   release spec after this ships, the maintainer tags and publishes); a `DEVELOP_VERSION` bump.
 - Reading an opcode's later instances to learn whether the first was "right".
 
-## Open Questions (for the maintainer; the build proceeds on the recommendation unless told otherwise on the design PR)
+## Open Questions (RESOLVED 2026-12-09: the maintainer approved every recommendation below, relayed to the build by the PROJ-006 orchestrator session)
 
 1. **Which instance is first after a skip (`DEC-104` item 2).** Recommended **B**: position
    decides, a skipped first instance applies nothing and a later well-formed one does not take
@@ -416,6 +426,13 @@ id and position, whatever the flags (`src/opcode.rs:1741` to `1784`) and never r
    half and AC10 drop out and `first_warp_planes_skipping` is not written.
 4. **`OpcodeList2` `GainMap` stays strict (item 4).** Recommended: yes; refused in 0.2.7 too.
 5. **A skip is silent (item 6).** Recommended: yes; a report is a minor-version addition.
+
+**Resolved (2026-12-09).** The maintainer approved all five recommendations: (1) **B**,
+position decides which instance is first, so a skipped malformed first instance applies
+nothing and a later well-formed one does not take over; (2) the mono develop stays strict;
+(3) `OpcodeList3` and its accessor are in this spec, not `OpcodeList1` only; (4) the
+`OpcodeList2` `GainMap` stays strict; (5) the skip is silent, with no new public API, so
+this is a patch release and `DEVELOP_VERSION` stays `"9"`. The build proceeded on that.
 
 ## Notes for the Implementer
 

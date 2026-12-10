@@ -407,11 +407,13 @@ pub struct DevelopOptions {
     ///   `FixBadPixelsConstant`, whatever its flags, and every `OpcodeList2`
     ///   `GainMap` are applied inside the mix, as the colour develop applies
     ///   them (the fix on the raw CFA from the four nearest photosites of the
-    ///   same colour; a malformed first one is
-    ///   [`Error::MalformedOpcodeParams`]); the first `WarpRectilinear` in
+    ///   same colour; a malformed first **mandatory** one is
+    ///   [`Error::MalformedOpcodeParams`], an optional one whose block cannot be
+    ///   read is skipped, `SPEC-126`, `DEC-104`); the first `WarpRectilinear` in
     ///   `OpcodeList3` whatever its flags, as `W` above, with `N` 1 or 3
     ///   (`DEC-088` item 3; [`Error::MalformedOpcodeParams`] `{ id: 1, .. }`
-    ///   otherwise).
+    ///   otherwise for a mandatory one; an optional one whose block cannot be
+    ///   read is skipped).
     /// - **[`DevelopOptions::black_levels`] is not read**: the mix's levels
     ///   are the colour path's, which already index `BlackLevelRepeatDim`.
     /// - **Errors**, in order: [`Error::InvalidWarpAlpha`],
@@ -603,7 +605,9 @@ fn non_identity_warp(
 /// `N = 3` on a colour file, the one set for `N = 1`), whatever its flags,
 /// lerped to `alpha` and dropped when the identity (`SPEC-100`, `DEC-088` item
 /// 3). The mix's plane is CA-corrected, so `W` is the one warp left: an `N`
-/// other than 1 or 3 is [`Error::MalformedOpcodeParams`] `{ id: 1, .. }`.
+/// other than 1 or 3 is [`Error::MalformedOpcodeParams`] `{ id: 1, .. }` for a
+/// mandatory warp (an optional one whose block cannot be read is skipped,
+/// `SPEC-126`, `DEC-104`).
 /// [`scratch_len`] and [`develop_core`] both ask this, so their scratch sizes
 /// agree.
 fn develop_warp(
@@ -2061,8 +2065,9 @@ fn mix_bands(geometry: &Geometry, warp: bool, threads: usize) -> usize {
 ///   not read the levels, the CFA pattern or the
 ///   calibration, so a mix on a mono file sizes fine and the develop refuses
 ///   it; to size the ring it reads the warp's sets
-///   ([`Error::MalformedOpcodeParams`] `{ id: 1, .. }` for an `N` other than
-///   1 or 3) and, for `N = 3` on a CFA sensor, `CFAPlaneColor`
+///   ([`Error::MalformedOpcodeParams`] `{ id: 1, .. }` for a mandatory warp
+///   with an `N` other than 1 or 3; an optional warp whose block cannot be read
+///   is skipped, `SPEC-126`) and, for `N = 3` on a CFA sensor, `CFAPlaneColor`
 ///   ([`Error::UnsupportedCfaPlaneColor`]) and green's fold
 ///   ([`Error::UnsupportedWarpFold`]).
 /// - [`Error::InvalidActiveArea`], [`Error::InvalidDefaultCrop`] or

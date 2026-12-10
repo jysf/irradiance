@@ -481,8 +481,8 @@ fn assert_malformed_fbpc(r: Result<Vec<u32>, Error>, entry: Entry) {
 
 /// AC3: the constant is any `u32` (compared as one), the first instance is
 /// applied whatever its flags, a second mandatory one is refused, a malformed
-/// one is refused whether optional or not, and that refusal comes before the
-/// CFA's.
+/// mandatory one is refused (before the CFA's refusal), and a malformed
+/// optional one is skipped (SPEC-126, DEC-104).
 #[test]
 fn ac3_constant_flags_and_instances() {
     // Constant 4000: the same literals, (18, 10) staying 4000. No other
@@ -517,18 +517,36 @@ fn ac3_constant_flags_and_instances() {
         assert_required_list_1(run(entry, &sensor, &src), entry);
     }
 
-    // A malformed (7-byte) first instance, optional or not.
-    for flags in [MANDATORY, OPTIONAL] {
-        let short = opcode_list(&[raw_opcode(ID_FBPC, 0x0103_0000, flags, &[0; 7])]);
-        let (mut sensor, _) = sensor_for(Scene::Origin, &src, Some(&short));
-        for entry in ENTRIES {
-            assert_malformed_fbpc(run(entry, &sensor, &src), entry);
-        }
-        // DEC-086 item 7: the FBPC refusal ranks before the CFA's.
-        sensor.color_filter = None;
-        for entry in ENTRIES {
-            assert_malformed_fbpc(run(entry, &sensor, &src), entry);
-        }
+    // A malformed (7-byte) first instance: a mandatory one is refused, an
+    // optional one is skipped (SPEC-126, DEC-104) and develops as the file
+    // with no list 1.
+    let short = |flags| opcode_list(&[raw_opcode(ID_FBPC, 0x0103_0000, flags, &[0; 7])]);
+    let (mut sensor, _) = sensor_for(Scene::Origin, &src, Some(&short(MANDATORY)));
+    for entry in ENTRIES {
+        assert_malformed_fbpc(run(entry, &sensor, &src), entry);
+    }
+    // DEC-086 item 7: the mandatory FBPC refusal ranks before the CFA's.
+    sensor.color_filter = None;
+    for entry in ENTRIES {
+        assert_malformed_fbpc(run(entry, &sensor, &src), entry);
+    }
+    let (mut skipped, _) = sensor_for(Scene::Origin, &src, Some(&short(OPTIONAL)));
+    for entry in ENTRIES {
+        assert_eq!(
+            ok(entry, &skipped, &src),
+            ok(entry, &none, &src),
+            "{entry:?}: an optional malformed FixBadPixelsConstant changed the output"
+        );
+    }
+    // The skip leaves no refusal at its rank, so the CFA's is reached.
+    skipped.color_filter = None;
+    for entry in ENTRIES {
+        let r = run(entry, &skipped, &src);
+        assert!(
+            matches!(r, Err(Error::NotAColorFilterArray)),
+            "{entry:?}: expected NotAColorFilterArray, got {:?}",
+            r.map(|v| v.len())
+        );
     }
 
     // With a well-formed FBPC and no CFA, no fix is built and the entry

@@ -8,6 +8,6 @@ Cycle prompts live in `prompts/SPEC-126-<cycle>.md`.
 ## Instructions
 
 - [x] design: DEC-104, this spec, HANDOFF-261 (design PR)
-- [ ] build: `prompts/SPEC-126-build.md`, HANDOFF-261
+- [x] build: `prompts/SPEC-126-build.md`, HANDOFF-261 (build PR; tests red on main first at 0a555ac, then the lookups, moved assertions, fuzz differential and seeds)
 - [ ] verify
 - [ ] ship

@@ -218,10 +218,12 @@ use core::fmt;
 /// its own: the colour develop now applies an optional first
 /// `FixBadPixelsConstant` in `OpcodeList1`, which 0.2.7 skipped, so such a
 /// file's colour output changes wherever a photosite inside the `ActiveArea`
-/// equals `Constant`; and a malformed optional `FixBadPixelsConstant`,
-/// `GainMap` or `WarpRectilinear` anywhere in `OpcodeList1`, which developed
-/// before, is now refused ([`Error::MalformedOpcodeParams`]). Mono output does
-/// not change; no held file is one.
+/// equals `Constant`. (0.3.0 also refused a malformed optional
+/// `FixBadPixelsConstant`, `GainMap` or `WarpRectilinear` anywhere in
+/// `OpcodeList1`, which developed before; SPEC-126, `DEC-104`, undoes that for
+/// the colour family: an optional opcode whose parameter block cannot be read
+/// is skipped, as 0.2.7 skipped it, and the mono develop still refuses it.) Mono
+/// output does not change; no held file is one.
 ///
 /// **The developed mix** (`SPEC-093`, `DEC-084` item 8,
 /// [`develop::DevelopOptions::mono_mix`]) is fixed by the pair
@@ -385,6 +387,22 @@ pub fn __fuzz_warp_planes(
         return Ok(None);
     };
     opcode::describe_warp_planes(&planes, plane_color).map(Some)
+}
+
+/// libFuzzer entry for the colour family's skipping lookups (`SPEC-126`,
+/// `DEC-104`): `[first FixBadPixelsConstant's Constant, first WarpRectilinear's
+/// set count]`, each `Ok(None)` when the opcode is absent or its optional first
+/// instance was skipped. The fuzz target compares them with the strict walks.
+/// Same `fuzzing`-feature gating and `#[doc(hidden)]` rationale as
+/// [`__fuzz_ljpeg`]. Never panics.
+#[cfg(feature = "fuzzing")]
+#[doc(hidden)]
+pub fn __fuzz_skipping_lookups(list: &[u8]) -> [Result<Option<u32>, Error>; 2] {
+    [
+        opcode::first_fix_bad_pixels_constant_skipping(list),
+        opcode::first_warp_planes_skipping(list)
+            .map(|found| found.and_then(|planes| u32::try_from(planes.len).ok())),
+    ]
 }
 
 /// Errors produced while reading or developing a RAW file.
