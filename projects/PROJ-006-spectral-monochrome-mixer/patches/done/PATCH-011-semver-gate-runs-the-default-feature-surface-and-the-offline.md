@@ -11,7 +11,7 @@
 task:
   id: PATCH-011
   type: patch                      # epic | story | task | bug | chore | patch
-  cycle: patch                     # patch | verify | ship  (collapsed from a spec's 5)
+  cycle: ship  # patch | verify | ship  (collapsed from a spec's 5)
   blocked: false
   priority: medium
   complexity: S                    # S | M  (an L fix is probably a spec, not a patch)
@@ -33,11 +33,39 @@ references:
 # Cost: patch + verify are the metered cycles — `just cost-audit` requires a
 # real tokens_total on both for a shipped patch. ship is main-loop (null-with-note).
 cost:
-  sessions: []
+  sessions:
+    - cycle: patch
+      agent: claude-sonnet-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 17145452
+      estimated_usd: null
+      duration_minutes: 12
+      recorded_at: 2026-12-09
+      notes: "FLOOR from transcript fa39e47b-78b3-491f-8791-7446616b9d11.jsonl (one build session for both patches, 136 unique message.ids with the largest output_tokens each, all claude-sonnet-5-5), split at the PATCH-011 commit f95ae28 (2026-12-09T18:37:49Z): messages before that commit, 91 of them, which include reading AGENTS.md and the review and starting on all six findings; findings 4 and 5 (f95ae28), PR 509. The split is by time, so it is approximate and PATCH-011 carries the shared start-up reading; estimated_usd is null because no per-model rate is recorded for this model."
+    - cycle: verify
+      handoff: HANDOFF-258
+      agent: claude-sonnet-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 1446152
+      estimated_usd: null
+      duration_minutes: 10
+      recorded_at: 2026-12-09
+      notes: "tokens_total measured from this session transcript (14 deduplicated messages, largest output per message) before the final commit, so it is a hair low. estimated_usd is null: docs/cost-tracking.md has no Sonnet 5.5 rate and none is invented."
+    - cycle: ship
+      agent: claude-sonnet-5-5
+      interface: other
+      basis: estimate
+      tokens_total: null
+      estimated_usd: null
+      duration_minutes: null
+      recorded_at: 2026-12-10
+      notes: "Ship in the PROJ-006 orchestrator session: the verify costs synced by handback-sync, HANDOFF-259 restored to main from the closed PR 512, the patch-cycle sessions recorded, CHANGELOG Fixed entries, both patches archived. Main-loop work with no separate transcript, so null with this note."
   totals:
-    tokens_total: 0
-    estimated_usd: 0
-    session_count: 0
+    tokens_total: 18591604
+    estimated_usd: 0.00
+    session_count: 3
 ---
 
 # PATCH-011: semver gate runs the default feature surface and the offline baseline moves to 0.3.0
@@ -94,18 +122,15 @@ for a patch.
 - Confirm the failing tests now pass and no existing test regressed.
 - Output: ✅ APPROVED / ⚠ PUNCH LIST / ❌ REJECTED.
 
+**Verdict:** HANDOFF-258: ✅ APPROVED with four low non-blocking notes. The red-proof goes red with the flag removed. Version 0.3.0 is not in the offline cache on the verifying host, so the default baseline refuses there until it is cached; it never falls back to an older version.
+
 ## Patch Completion
 
-*Filled at the end of the patch pass, before verify.*
-
-- **Branch / PR:**
-- **Fix summary:** <one or two lines>
-- **New decision emitted:** `DEC-NNN` (only if a real decision was made)
-- **Reflection (1 line):** what would make this class of fix faster next time?
-- **Defect-catch-stage:** where the bug this patch fixes was caught —
-  `design` | `build` | `verify` | `ship` | `escaped` (reached prod/runtime) —
-  one word, for the cross-project defect-escape distribution. (A patch usually
-  fixes an `escaped` defect; that's the signal a behavioral pre-flight was missed.)
+- **Branch / PR:** claude/patch-011-semver-gate-and-baseline, PR 509 (merged); verify PR 511 (merged)
+- **Fix summary:** The semver gate's first run passes `--default-features` explicitly (the second keeps `--all-features`, each keeps the positive-check-count guard) with a behavioural red-proof; `semver-check-offline` defaults to baseline 0.3.0 and AGENTS.md's stale example is fixed.
+- **New decision emitted:** none
+- **Reflection (1 line):** Grep the whole repo for the old baseline string in the same pass as the default change, not only the recipe and the one runbook line.
+- **Defect-catch-stage:** `verify` (a code review of the 0.3.0 release range caught it; the library shipped it)
 
 ## Ship
 

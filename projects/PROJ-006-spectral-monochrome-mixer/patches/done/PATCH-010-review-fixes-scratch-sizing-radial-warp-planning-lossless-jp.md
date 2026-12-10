@@ -11,7 +11,7 @@
 task:
   id: PATCH-010
   type: patch                      # epic | story | task | bug | chore | patch
-  cycle: patch                     # patch | verify | ship  (collapsed from a spec's 5)
+  cycle: ship  # patch | verify | ship  (collapsed from a spec's 5)
   blocked: false
   priority: medium
   complexity: S                    # S | M  (an L fix is probably a spec, not a patch)
@@ -33,11 +33,49 @@ references:
 # Cost: patch + verify are the metered cycles — `just cost-audit` requires a
 # real tokens_total on both for a shipped patch. ship is main-loop (null-with-note).
 cost:
-  sessions: []
+  sessions:
+    - cycle: patch
+      agent: claude-sonnet-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 9873886
+      estimated_usd: null
+      duration_minutes: 225
+      recorded_at: 2026-12-09
+      notes: "FLOOR from transcript fa39e47b-78b3-491f-8791-7446616b9d11.jsonl (one build session for both patches, 136 unique message.ids with the largest output_tokens each, all claude-sonnet-5-5), split at the PATCH-011 commit f95ae28 (2026-12-09T18:37:49Z): messages from that commit on, 45 of them: findings 1, 2, 3 and 6 (2d5c41a), the full corpus run, PR 510, and the fix-up of the punch list (6f92e2f). The split is by time, so it is approximate; estimated_usd is null because no per-model rate is recorded for this model."
+    - cycle: verify
+      handoff: HANDOFF-259
+      agent: claude-sonnet-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 6940743
+      estimated_usd: 5.08
+      duration_minutes: 90
+      recorded_at: 2026-12-09
+      notes: "FLOOR, measured before the handback commit, the push and the PR, from transcript 45d91a40-ce23-4cb5-b8d9-b00fcf50e79f.jsonl: 47 unique message.ids with the largest output_tokens each, all claude-sonnet-5-5, no subagents: input 96 + cache-creation 127,221 + cache-read 6,797,023 + output 16,403. The USD figure uses the Opus-class rates in docs/cost-tracking.md (5 and 25 per million, 1-hour writes 2x, reads 0.1x) because that file lists no Sonnet rate, so treat it as an upper estimate. Punch list at 2d5c41a: P-1 blocking (doc-check red), P-2 to P-4 low."
+    - cycle: verify
+      handoff: HANDOFF-260
+      agent: claude-sonnet-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 2643091
+      estimated_usd: 2.26
+      duration_minutes: 45
+      recorded_at: 2026-12-09
+      notes: "FLOOR, measured before the handback commit, the push and the PR, from transcript f0da56f7-28e5-4064-9f8a-5ca531ef52a3.jsonl: 22 unique message.ids with the largest output_tokens each, all claude-sonnet-5-5, no subagents: input 44 + cache-creation 77,234 + cache-read 2,557,402 + output 8,411. USD uses the Opus-class rates in docs/cost-tracking.md (5 and 25 per million, 1-hour writes 2x, reads 0.1x) because that file lists no Sonnet rate, so it is an upper estimate. Re-verify at 6f92e2f of PR 510."
+    - cycle: ship
+      agent: claude-sonnet-5-5
+      interface: other
+      basis: estimate
+      tokens_total: null
+      estimated_usd: null
+      duration_minutes: null
+      recorded_at: 2026-12-10
+      notes: "Ship in the PROJ-006 orchestrator session: the verify costs synced by handback-sync, HANDOFF-259 restored to main from the closed PR 512, the patch-cycle sessions recorded, CHANGELOG Fixed entries, both patches archived. Main-loop work with no separate transcript, so null with this note."
   totals:
-    tokens_total: 0
-    estimated_usd: 0
-    session_count: 0
+    tokens_total: 19457720
+    estimated_usd: 7.34
+    session_count: 4
 ---
 
 # PATCH-010: review fixes: scratch sizing, radial warp planning, lossless-JPEG scan selectors, irr ifd layer 0
@@ -116,18 +154,15 @@ for a patch.
 - Confirm the failing tests now pass and no existing test regressed.
 - Output: ✅ APPROVED / ⚠ PUNCH LIST / ❌ REJECTED.
 
+**Verdict:** first verify HANDOFF-259 (head 2d5c41a): PUNCH LIST, one blocking item (P-1, `just doc-check` red: five intra-doc links to the test-only `warp_framed_into`) and three low items (P-2 to P-4). Fix-up 6f92e2f. Re-verify HANDOFF-260: ✅ APPROVED at 6f92e2f, all 28 CI checks green; the four fixes each fail when reverted and pass when restored.
+
 ## Patch Completion
 
-*Filled at the end of the patch pass, before verify.*
-
-- **Branch / PR:**
-- **Fix summary:** <one or two lines>
-- **New decision emitted:** `DEC-NNN` (only if a real decision was made)
-- **Reflection (1 line):** what would make this class of fix faster next time?
-- **Defect-catch-stage:** where the bug this patch fixes was caught —
-  `design` | `build` | `verify` | `ship` | `escaped` (reached prod/runtime) —
-  one word, for the cross-project defect-escape distribution. (A patch usually
-  fixes an `escaped` defect; that's the signal a behavioral pre-flight was missed.)
+- **Branch / PR:** claude/youthful-bartik-d04e6e, PR 510 (merged); verify PRs 512 (closed, superseded) and 513
+- **Fix summary:** Four code-review findings: one scratch-sample conversion shared by the sizing and allocating APIs (refused before any allocation); the radial warp planned once before the first pass; the lossless-JPEG scan selectors validated against the frame, with two new typed errors; the `irr ifd` layer-0 line now uses the library strip arithmetic.
+- **New decision emitted:** `DEC-051` amended for the two new error variants (a three-way classification entry, no new DEC).
+- **Reflection (1 line):** Write the failing test for the one-line boundary first and in the same commit as the sizing fix: three of the four findings were boundary cases the review found by reading, not by running.
+- **Defect-catch-stage:** `verify` (a code review of the 0.3.0 release range caught it; the library shipped it)
 
 ## Ship
 

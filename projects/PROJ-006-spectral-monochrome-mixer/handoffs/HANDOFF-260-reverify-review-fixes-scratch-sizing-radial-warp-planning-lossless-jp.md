@@ -56,7 +56,7 @@ handback:
   pr: null
   completed_at: 2026-12-09
   notes: "FLOOR, measured before the handback commit, the push and the PR, from transcript f0da56f7-28e5-4064-9f8a-5ca531ef52a3.jsonl: 22 unique message.ids with the largest output_tokens each, all claude-sonnet-5-5, no subagents: input 44 + cache-creation 77,234 + cache-read 2,557,402 + output 8,411. USD uses the Opus-class rates in docs/cost-tracking.md (5 and 25 per million, 1-hour writes 2x, reads 0.1x) because that file lists no Sonnet rate, so it is an upper estimate. Re-verify at 6f92e2f of PR 510."
-  synced_at: null
+  synced_at: 2026-12-09
 
 ---
 

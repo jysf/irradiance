@@ -154,11 +154,7 @@ Format: `- [status] STAGE-ID — one-line summary`
 
 **Count:** 6 shipped / 0 active / 0 pending (every framed stage shipped; irradiance 0.3.0 is on crates.io)
 
-**Next (2026-12-08, at PATCH-009's ship):** PATCH-009, the post-0.3.0 hygiene patch, shipped
-and is archived (patch PR 501, verify PR 502, fix-up PR 504): the six signals SPEC-125
-recorded (V-2 to V-7) are done. Next is the PROJ-006 code review, then its fixes, then the
-project close. The review takes `colour-develop-could-skip-a-malformed-optional-opcode`, left
-open. Candidates after the close, not ranked: the negative-weights stage (Later, below);
+**Next (2026-12-10, at PATCH-010 and PATCH-011's ship):** the PROJ-006 code review ran against 0.3.0 and its six findings are fixed and archived: PATCH-010 (the four library findings: scratch sizing, radial warp planning, lossless-JPEG scan selectors, the `irr ifd` layer-0 line; patch PR 510, re-verify PR 513, and the first verify's HANDOFF-259 restored in the ship PR) and PATCH-011 (the semver gate's default features and the 0.3.0 offline baseline; PR 509, verify PR 511). Next is the PROJ-006 close. The close takes `colour-develop-could-skip-a-malformed-optional-opcode`, left open. Candidates after the close, not ranked: the negative-weights stage (Later, below);
 PROJ-002's SPEC-035 ColorChecker oracle, waiting on the maintainer's shot of the chart;
 reshaped-tile support (signal `reshaped-ljpeg-tile-support`), waiting for a Q2 file that
 needs it.
