@@ -402,7 +402,7 @@ id and position, whatever the flags (`src/opcode.rs:1741` to `1784`) and never r
   release spec after this ships, the maintainer tags and publishes); a `DEVELOP_VERSION` bump.
 - Reading an opcode's later instances to learn whether the first was "right".
 
-## Open Questions (for the maintainer; the build proceeds on the recommendation unless told otherwise on the design PR)
+## Open Questions (RESOLVED 2026-12-09: the maintainer approved every recommendation below, relayed to the build by the PROJ-006 orchestrator session)
 
 1. **Which instance is first after a skip (`DEC-104` item 2).** Recommended **B**: position
    decides, a skipped first instance applies nothing and a later well-formed one does not take
@@ -416,6 +416,13 @@ id and position, whatever the flags (`src/opcode.rs:1741` to `1784`) and never r
    half and AC10 drop out and `first_warp_planes_skipping` is not written.
 4. **`OpcodeList2` `GainMap` stays strict (item 4).** Recommended: yes; refused in 0.2.7 too.
 5. **A skip is silent (item 6).** Recommended: yes; a report is a minor-version addition.
+
+**Resolved (2026-12-09).** The maintainer approved all five recommendations: (1) **B**,
+position decides which instance is first, so a skipped malformed first instance applies
+nothing and a later well-formed one does not take over; (2) the mono develop stays strict;
+(3) `OpcodeList3` and its accessor are in this spec, not `OpcodeList1` only; (4) the
+`OpcodeList2` `GainMap` stays strict; (5) the skip is silent, with no new public API, so
+this is a patch release and `DEVELOP_VERSION` stays `"9"`. The build proceeded on that.
 
 ## Notes for the Implementer
 

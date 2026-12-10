@@ -10,6 +10,16 @@ the patch lane files fixes here (`[Unreleased] → Fixed`), and a release spec
 
 ### Fixed
 
+- **The colour entries skip an optional opcode whose parameter block cannot be read**
+  (SPEC-126, PROJ-006, DEC-104). The colour develop, the sensor-geometry and mixed planes
+  and the developed mix skip an optional opcode in `OpcodeList1` or `OpcodeList3` whose
+  parameter block cannot be read, as 0.2.7 did; 0.3.0 refused such a file with
+  `MalformedOpcodeParams`. A mandatory opcode with a bad block, a list with broken framing
+  and an `OpcodeList2` `GainMap` are still refused, the mono develop stays strict, and the
+  public parsers are unchanged. A skipped first instance applies nothing and a later
+  well-formed one does not take over. No file that developed before changes, so
+  `DEVELOP_VERSION` stays `"9"`; there is no new public item, so this is a patch-level
+  change. It corrects the 0.3.0 release note that named the refusal.
 - **The 0.3.0 code-review findings in the library** (PATCH-010, PROJ-006). No valid
   file's decoded pixels change, `DEVELOP_VERSION` stays `"9"` and `MONO_MIX_VERSION` `"1"`.
   - `develop::scratch_len`, the caller-scratch check and the allocating develop now agree

@@ -225,6 +225,43 @@ pub fn fix_bad_pixels_fuzz_seed_corpus() -> Vec<(&'static str, Vec<u8>)> {
     length_overflow.extend_from_slice(&0xFFFF_FFFFu32.to_be_bytes()); // DataSize
     seeds.push(("length-overflow", length_overflow));
 
+    // SPEC-126 (DEC-104): the colour family's skipping lookups. An optional
+    // malformed first instance, then an optional good one; the reverse; a
+    // mandatory malformed one; an optional malformed warp in the OpcodeList3
+    // shape (4-byte block, then a good optional warp); a mandatory good warp
+    // then an optional malformed GainMap.
+    let fbpc_block = |constant: u32, flags: u32| {
+        let mut params = constant.to_be_bytes().to_vec();
+        params.extend_from_slice(&0u32.to_be_bytes());
+        raw_opcode(4, 0x0103_0000, flags, &params)
+    };
+    let bad_fbpc = |flags: u32| raw_opcode(4, 0x0103_0000, flags, &[0u8; 7]);
+    let good_warp = |flags: u32| {
+        raw_opcode(
+            1,
+            0x0104_0000,
+            flags,
+            &warp_rectilinear_params([0.02, 0.0, 0.0, 0.0], [0.0, 0.0], 0.5, 0.5, 1),
+        )
+    };
+    seeds.push((
+        "skip-optional-bad-then-optional-good-fbpc",
+        opcode_list(&[bad_fbpc(1), fbpc_block(4000, 1)]),
+    ));
+    seeds.push((
+        "skip-optional-good-then-optional-bad-fbpc",
+        opcode_list(&[fbpc_block(4000, 1), bad_fbpc(1)]),
+    ));
+    seeds.push(("skip-mandatory-bad-fbpc", opcode_list(&[bad_fbpc(0)])));
+    seeds.push((
+        "skip-optional-bad-warp-list-3",
+        opcode_list(&[raw_opcode(1, 0x0104_0000, 1, &[0u8; 4]), good_warp(1)]),
+    ));
+    seeds.push((
+        "skip-mandatory-warp-then-optional-bad-gain-map",
+        opcode_list(&[good_warp(0), raw_opcode(9, 0x0104_0000, 1, &[0u8; 4])]),
+    ));
+
     seeds
 }
 

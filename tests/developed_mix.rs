@@ -341,14 +341,16 @@ fn ac6_the_mix_applies_a_mandatory_warp() {
     }
 }
 
-/// `SPEC-098` (`DEC-086` item 7): the mix now parses `OpcodeList1` with its
-/// stage 2, so a malformed optional `FixBadPixelsConstant` is refused by the
+/// `SPEC-098` (`DEC-086` item 7): the mix parses `OpcodeList1` with its stage
+/// 2, so a malformed **mandatory** `FixBadPixelsConstant` is refused by the
 /// develop as by the mono one; `scratch_len` still does not parse it under the
-/// mix (the fix needs no scratch).
+/// mix (the fix needs no scratch). `SPEC-126` (`DEC-104`): a malformed
+/// **optional** one is skipped by the mix, which then develops as the file with
+/// no list 1, while the mono develop (strict) still refuses it.
 #[test]
 fn ac6_the_mix_refuses_a_malformed_fix_bad_pixels_and_scratch_len_ignores_it() {
     let (mut sensor, src) = odd();
-    set_list(&mut sensor, 1, Some(malformed_optional_fix_bad_pixels()));
+    set_list(&mut sensor, 1, Some(malformed_mandatory_fix_bad_pixels()));
     let mono = DevelopOptions::default();
     let mix = with_mix(&mono, LUMINANCE);
     // The mono develop parses it and refuses it.
@@ -376,6 +378,20 @@ fn ac6_the_mix_refuses_a_malformed_fix_bad_pixels_and_scratch_len_ignores_it() {
     assert!(dst.iter().all(|&v| v == SENTINEL));
     // ...and its scratch length does not read it.
     assert_same!(scratch_len(&sensor, &mix), scratch_len(&odd().0, &mix));
+
+    // SPEC-126: the optional one. The mono develop is strict and refuses it...
+    set_list(&mut sensor, 1, Some(malformed_optional_fix_bad_pixels()));
+    let mut dst = vec![0u16; (w * h) as usize];
+    assert!(matches!(
+        develop_with_into(&sensor, &src, &mut dst, &mono),
+        Err(Error::MalformedOpcodeParams { id: 4, .. })
+    ));
+    // ...the mix skips it: the output is the no-list mix's, on both entries.
+    let (plain, plain_src) = odd();
+    let expected = developed(&plain, &plain_src, LUMINANCE, &mono);
+    assert!(expected.is_ok());
+    assert_same!(developed(&sensor, &src, LUMINANCE, &mono), expected);
+    assert_same!(scratch_len(&sensor, &mix), scratch_len(&plain, &mix));
 }
 
 /// `SPEC-098` verify: the developed mix sees the bad-pixel fix across what were
@@ -718,7 +734,7 @@ fn assert_mix_refused(
     }
 }
 
-/// AC6 (the mix): `N = 2` is malformed, optional or not; differing sets with a
+/// AC6 (the mix): `N = 2` is malformed (refused when mandatory, skipped when optional, SPEC-126); differing sets with a
 /// tangential term are refused after the CFA and before the calibration;
 /// `InvalidMixWeights` stays first; under `FullActiveArea` the bounds rule
 /// reads `W`, not `K1`; `scratch_len` reads the per-plane parse, the plane
@@ -734,14 +750,21 @@ fn ac6_the_mix_per_plane_refusals() {
     };
     let o = with_mix(&DevelopOptions::default(), LUMINANCE);
     let malformed: fn(&Error) -> bool = |e| matches!(e, Error::MalformedOpcodeParams { id: 1, .. });
-    for flags in [0, 1] {
-        let s = with(sets_list(&[(CA_RED, z), (CA_GREEN, z)], 0.5, 0.5, flags));
-        assert_mix_refused(&s, &src, &o, &format!("N = 2, flags {flags}"), malformed);
-        assert!(
-            malformed(&scratch_len(&s, &o).unwrap_err()),
-            "scratch_len N = 2"
-        );
-    }
+    // Mandatory: refused. SPEC-126 (DEC-104): an optional N = 2 block cannot
+    // be read, so it is skipped and the mix develops as the file with no list 3.
+    let s = with(sets_list(&[(CA_RED, z), (CA_GREEN, z)], 0.5, 0.5, 0));
+    assert_mix_refused(&s, &src, &o, "N = 2, flags 0", malformed);
+    assert!(
+        malformed(&scratch_len(&s, &o).unwrap_err()),
+        "scratch_len N = 2"
+    );
+    let s = with(sets_list(&[(CA_RED, z), (CA_GREEN, z)], 0.5, 0.5, 1));
+    assert_same!(
+        developed(&s, &src, LUMINANCE, &DevelopOptions::default()),
+        developed(&base, &src, LUMINANCE, &DevelopOptions::default()),
+        "N = 2, flags 1"
+    );
+    assert_same!(scratch_len(&s, &o), scratch_len(&base, &o));
 
     // Differing sets with blue's kt: after the CFA, before the calibration.
     let kt: fn(&Error) -> bool = |e| matches!(e, Error::UnsupportedWarpTangentialTerms { kt0, kt1 } if *kt0 == 0.002 && *kt1 == 0.0);
@@ -935,14 +958,14 @@ fn ac8_every_ranked_pair_on_both_develop_entries() {
 #[test]
 fn ac8_one_warp_block_both_malformed_and_tangential_is_f8() {
     let nan_centre =
-        opcode_support::single_warp_rectilinear_list(RADIAL, [0.01, 0.0], f64::NAN, 0.5, 1, 1);
+        opcode_support::single_warp_rectilinear_list(RADIAL, [0.01, 0.0], f64::NAN, 0.5, 1, 0);
     let mut params = 1u32.to_be_bytes().to_vec();
     for v in RADIAL.into_iter().chain([0.01, 0.0, 0.5, 0.5]) {
         params.extend_from_slice(&v.to_be_bytes());
     }
     params.push(0);
     let trailing =
-        opcode_support::opcode_list(&[opcode_support::raw_opcode(1, 0x0104_0000, 1, &params)]);
+        opcode_support::opcode_list(&[opcode_support::raw_opcode(1, 0x0104_0000, 0, &params)]);
     for (name, list) in [("NaN centre", nan_centre), ("trailing byte", trailing)] {
         let mut c = case(&[]);
         set_list(&mut c.sensor, 3, Some(list));

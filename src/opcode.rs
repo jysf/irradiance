@@ -1047,6 +1047,66 @@ pub fn parse_fix_bad_pixels_constant(bytes: &[u8]) -> Result<Option<u32>, Error>
     })
 }
 
+/// The first instance of opcode `wanted` at a version this reader knows, parsed
+/// by `parse` and returned, **skipping** it (`Ok(None)`) when it is optional and
+/// `parse` answers [`Error::MalformedOpcodeParams`] (`SPEC-126`, `DEC-104`
+/// items 1 to 3).
+///
+/// The walk covers the whole list with [`read_raw_opcode`], so a framing error
+/// anywhere is still an error and an unknown or newer **mandatory** id is still
+/// refused, exactly as [`first_recognised`] refuses them. What it does not do
+/// is read a parameter block it does not apply: a later instance of `wanted`
+/// and every recognised opcode of another id are framed and passed over, never
+/// parsed. A skipped first instance stays the first: a later well-formed one
+/// does not take over. Mandatory, or any other error, is returned. Allocates
+/// nothing.
+fn first_skipping<T>(
+    bytes: &[u8],
+    wanted: u32,
+    parse: impl Fn(&[u8], u32) -> Result<T, Error>,
+) -> Result<Option<T>, Error> {
+    let count = read_u32_be(bytes, 0)?;
+    let mut pos: usize = 4;
+    let mut seen = false;
+    let mut found = None;
+    for _ in 0..count {
+        let raw = read_raw_opcode(bytes, &mut pos)?;
+        match raw.known_id() {
+            Some(id) if id == wanted => {
+                if seen {
+                    continue;
+                }
+                seen = true;
+                match parse(raw.params, raw.id) {
+                    Ok(value) => found = Some(value),
+                    Err(Error::MalformedOpcodeParams { .. }) if raw.optional() => {}
+                    Err(e) => return Err(e),
+                }
+            }
+            Some(
+                OPCODE_ID_WARP_RECTILINEAR | OPCODE_ID_FIX_BAD_PIXELS_CONSTANT | OPCODE_ID_GAIN_MAP,
+            ) => {}
+            _ => {
+                if !raw.optional() {
+                    return Err(raw.unsupported());
+                }
+            }
+        }
+    }
+    Ok(found)
+}
+
+/// [`parse_fix_bad_pixels_constant`] for the colour family: the first
+/// `FixBadPixelsConstant`'s `Constant`, except that an optional first instance
+/// whose parameter block cannot be read is skipped (`Ok(None)`), and no other
+/// opcode's block is read (`SPEC-126`, `DEC-104`). The public parser is
+/// unchanged and stays strict.
+pub(crate) fn first_fix_bad_pixels_constant_skipping(bytes: &[u8]) -> Result<Option<u32>, Error> {
+    first_skipping(bytes, OPCODE_ID_FIX_BAD_PIXELS_CONSTANT, |params, id| {
+        parse_fix_bad_pixels_constant_params(params, id).map(|(constant, _bayer_phase)| constant)
+    })
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // The per-plane `WarpRectilinear` at sensor geometry — `SPEC-099`, `DEC-087`
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1103,6 +1163,12 @@ fn parse_warp_planes_params(params: &[u8], id: u32) -> Result<WarpPlanes, Error>
 /// exactly as [`parse_opcode_list`] validates it (through
 /// [`parse_warp_rectilinear`]), then the first instance's parameter block is
 /// read again by [`parse_warp_planes_params`]. Allocates nothing.
+///
+/// Since `SPEC-126` no develop entry calls this strict form: the colour family
+/// and the accessor use [`first_warp_planes_skipping`]. It stays as the
+/// reference the fuzz differential and the unit tests compare that against, so
+/// it is built only for them.
+#[cfg(any(test, feature = "fuzzing"))]
 pub(crate) fn first_warp_planes(bytes: &[u8]) -> Result<Option<WarpPlanes>, Error> {
     if parse_warp_rectilinear(bytes)?.is_none() {
         return Ok(None);
@@ -1118,12 +1184,21 @@ pub(crate) fn first_warp_planes(bytes: &[u8]) -> Result<Option<WarpPlanes>, Erro
     Ok(None)
 }
 
+/// `first_warp_planes` for the colour family: the first `WarpRectilinear`
+/// with all its sets, except that an optional first instance whose parameter
+/// block cannot be read (a length that does not fit, a non-finite coefficient,
+/// an `N` other than 1 or 3) is skipped (`Ok(None)`), and no other opcode's
+/// block is read (`SPEC-126`, `DEC-104`). Allocates nothing.
+pub(crate) fn first_warp_planes_skipping(bytes: &[u8]) -> Result<Option<WarpPlanes>, Error> {
+    first_skipping(bytes, OPCODE_ID_WARP_RECTILINEAR, parse_warp_planes_params)
+}
+
 /// Whether the first `WarpRectilinear` in an `OpcodeList` byte stream is
 /// mandatory (flags bit 0 clear), or `None` when the list holds none
 /// (`SPEC-100`, `DEC-088` item 2: the colour develop applies a mandatory one
 /// only). Reads the framing only, not the parameter block, so an optional
-/// malformed warp is still skipped unread. The same first-instance lookup as
-/// [`first_warp_planes`]: an opcode declaring a newer DNG version is not one.
+/// malformed warp is skipped unread. The same first-instance lookup as
+/// `first_warp_planes`: an opcode declaring a newer DNG version is not one.
 /// Allocates nothing.
 pub(crate) fn first_warp_is_mandatory(bytes: &[u8]) -> Result<Option<bool>, Error> {
     let count = read_u32_be(bytes, 0)?;
@@ -1305,7 +1380,7 @@ pub fn sensor_geometry_warp(sensor: &Sensor) -> Result<Option<SensorGeometryWarp
     let Some(bytes) = sensor.opcode_list_3.as_deref() else {
         return Ok(None);
     };
-    let Some(planes) = first_warp_planes(bytes)? else {
+    let Some(planes) = first_warp_planes_skipping(bytes)? else {
         return Ok(None);
     };
     let plane_color = sensor
@@ -1345,7 +1420,9 @@ pub enum DevelopPath {
     /// is the develop's own check, after the CFA. Any other mandatory opcode
     /// in any list is refused. It refuses a malformed tag of the levels and
     /// geometry set, the CFA set or the colour set (`DEC-078` §2). A composer
-    /// asking with this path gets the full colour develop's answer.
+    /// asking with this path gets the full colour develop's answer. An optional
+    /// recognised opcode whose parameter block cannot be read is skipped, not
+    /// refused (`SPEC-126`, `DEC-104`); this check reads framing only.
     Colour,
     /// The demosaic stage primitives, [`crate::demosaic::demosaic_into`] and
     /// [`crate::demosaic::demosaic_into_threaded`] (`SPEC-087`, `DEC-078`).
@@ -1371,6 +1448,8 @@ pub enum DevelopPath {
     /// at sensor geometry, then green's set ([`sensor_geometry_warp`]'s
     /// `consumer()`) over the mixed plane. Its `N` (1 or 3) is the develop's
     /// own check. It refuses a malformed tag of the colour path's three sets.
+    /// An optional first opcode whose parameter block cannot be read is skipped
+    /// (`SPEC-126`, `DEC-104`); the mix applies nothing for it.
     MonoMix,
     /// The sensor-geometry entries (`SPEC-098`, `DEC-086` item 5): the
     /// `SPEC-091` planes ([`crate::color::srgb_linear_plane_into`],
@@ -1385,7 +1464,9 @@ pub enum DevelopPath {
     /// `DEC-087`) and leave only green's set to the consumer
     /// ([`sensor_geometry_warp`]). A later mandatory instance, or any other
     /// mandatory opcode, is refused as on the colour path. It refuses a
-    /// malformed tag of the colour path's three sets.
+    /// malformed tag of the colour path's three sets. An optional first
+    /// opcode whose parameter block cannot be read is skipped (`SPEC-126`,
+    /// `DEC-104`).
     SensorGeometry,
 }
 
@@ -1529,7 +1610,9 @@ impl DevelopPath {
 ///    `DEC-088` item 7: each develop checks the warp's `N` itself); and every `GainMap` in
 ///    list 2 on every path (`SPEC-059`, `DEC-069`). "First" is the first
 ///    instance with that ID, whatever its own flags. Optional opcodes are
-///    always skippable.
+///    always skippable. This check reads framing only: whether the colour
+///    entries then skip an optional opcode whose parameter block cannot be read
+///    is the entries' own rule (`SPEC-126`, `DEC-104`).
 ///
 /// Reads only the sensor's fields; allocates nothing and never panics on a
 /// hostile `Sensor`.
@@ -2524,5 +2607,149 @@ mod tests {
         );
         let err = parse_opcode_list(&bytes[..10]).unwrap_err();
         assert!(matches!(err, Error::Truncated { at: 8, len: 4 }), "{err:?}");
+    }
+
+    // ── the skipping lookups (SPEC-126, DEC-104) ────────────────────────────
+
+    /// A `FixBadPixelsConstant` of `constant` with `flags`.
+    fn fbpc_of(constant: u32, flags: u32) -> Vec<u8> {
+        let mut params = constant.to_be_bytes().to_vec();
+        params.extend_from_slice(&[0; 4]);
+        raw_opcode(
+            OPCODE_ID_FIX_BAD_PIXELS_CONSTANT,
+            0x0103_0000,
+            flags,
+            &params,
+        )
+    }
+
+    /// An opcode of `id` whose parameter block is `len` zero bytes.
+    fn short_op(id: u32, len: usize, flags: u32) -> Vec<u8> {
+        raw_opcode(id, 0x0104_0000, flags, &vec![0u8; len])
+    }
+
+    /// Both lookups, as `Debug` text, on `bytes`.
+    fn skipping(bytes: &[u8]) -> (String, String) {
+        (
+            format!("{:?}", first_fix_bad_pixels_constant_skipping(bytes)),
+            format!("{:?}", first_warp_planes_skipping(bytes)),
+        )
+    }
+
+    #[test]
+    fn skipping_lookups_equal_the_strict_walks_when_the_strict_walk_is_ok() {
+        let lists = [
+            opcode_list(&[]),
+            opcode_list(&[fbpc_of(4000, MANDATORY)]),
+            opcode_list(&[fbpc_of(4000, OPTIONAL), warp(OPTIONAL)]),
+            opcode_list(&[warp(MANDATORY), fbpc_of(7, MANDATORY), warp(OPTIONAL)]),
+            opcode_list(&[fbpc_of(1, MANDATORY), fbpc_of(2, OPTIONAL)]),
+            opcode_list(&[raw_opcode(999, 0x0104_0000, OPTIONAL, &[1, 2, 3]), warp(0)]),
+            opcode_list(&[fbpc_v2(OPTIONAL), fbpc_of(9, OPTIONAL)]),
+        ];
+        for (n, bytes) in lists.iter().enumerate() {
+            let strict_fbpc = parse_fix_bad_pixels_constant(bytes).expect("strict ok");
+            assert_eq!(
+                first_fix_bad_pixels_constant_skipping(bytes).expect("skipping ok"),
+                strict_fbpc,
+                "list {n}"
+            );
+            let strict_warp = first_warp_planes(bytes).expect("strict ok");
+            assert_eq!(
+                first_warp_planes_skipping(bytes).expect("skipping ok"),
+                strict_warp,
+                "list {n}"
+            );
+        }
+    }
+
+    #[test]
+    fn skipping_lookups_skip_only_an_optional_malformed_first_instance() {
+        let bad_fbpc = |flags| short_op(OPCODE_ID_FIX_BAD_PIXELS_CONSTANT, 7, flags);
+        let bad_warp = |flags| short_op(OPCODE_ID_WARP_RECTILINEAR, 4, flags);
+        // Optional and malformed: skipped, and it stays the first, so a later
+        // well-formed instance does not take over.
+        let skipped = opcode_list(&[bad_fbpc(OPTIONAL), fbpc_of(4000, OPTIONAL)]);
+        assert!(matches!(
+            first_fix_bad_pixels_constant_skipping(&skipped),
+            Ok(None)
+        ));
+        let skipped = opcode_list(&[bad_warp(OPTIONAL), warp(OPTIONAL)]);
+        assert!(matches!(first_warp_planes_skipping(&skipped), Ok(None)));
+        // A later malformed instance is never read, so it cannot refuse.
+        let later = opcode_list(&[fbpc_of(4000, MANDATORY), bad_fbpc(OPTIONAL)]);
+        assert!(matches!(
+            first_fix_bad_pixels_constant_skipping(&later),
+            Ok(Some(4000))
+        ));
+        // Another id's malformed block is never read either.
+        let other = opcode_list(&[
+            short_op(OPCODE_ID_GAIN_MAP, 4, OPTIONAL),
+            bad_warp(MANDATORY),
+            fbpc_of(5, MANDATORY),
+        ]);
+        assert!(matches!(
+            first_fix_bad_pixels_constant_skipping(&other),
+            Ok(Some(5))
+        ));
+        // Mandatory and malformed: refused.
+        let mandatory = opcode_list(&[bad_fbpc(MANDATORY)]);
+        assert!(matches!(
+            first_fix_bad_pixels_constant_skipping(&mandatory),
+            Err(Error::MalformedOpcodeParams { id: 4, .. })
+        ));
+        let mandatory = opcode_list(&[bad_warp(MANDATORY)]);
+        assert!(matches!(
+            first_warp_planes_skipping(&mandatory),
+            Err(Error::MalformedOpcodeParams { id: 1, .. })
+        ));
+        // Readable by the length rule, refused by the per-plane rule (N = 2):
+        // an optional one is skipped, a mandatory one is refused.
+        let n2 = |flags| {
+            let params = warp_rectilinear_params([1.0, 0.0, 0.0, 0.0], [0.0, 0.0], 0.5, 0.5);
+            let mut two = 2u32.to_be_bytes().to_vec();
+            two.extend_from_slice(&params[4..4 + 48]);
+            two.extend_from_slice(&params[4..]);
+            raw_opcode(OPCODE_ID_WARP_RECTILINEAR, 0x0104_0000, flags, &two)
+        };
+        assert!(matches!(
+            first_warp_planes_skipping(&opcode_list(&[n2(OPTIONAL)])),
+            Ok(None)
+        ));
+        assert!(matches!(
+            first_warp_planes_skipping(&opcode_list(&[n2(MANDATORY)])),
+            Err(Error::MalformedOpcodeParams { id: 1, .. })
+        ));
+    }
+
+    #[test]
+    fn skipping_lookups_still_walk_the_whole_list_for_framing() {
+        let bad = short_op(OPCODE_ID_FIX_BAD_PIXELS_CONSTANT, 7, OPTIONAL);
+        let good = fbpc_of(4000, OPTIONAL);
+        // A count past the entries, after a first match.
+        let mut count_past = opcode_list(std::slice::from_ref(&good));
+        count_past[3] = 2;
+        // A declared size past the end, after a first match.
+        let mut size_past = opcode_list(&[good.clone(), good.clone()]);
+        let last = size_past.len() - 8 - 16;
+        size_past[last + 12..last + 16].copy_from_slice(&1000u32.to_be_bytes());
+        // An unknown mandatory id after a first match.
+        let unknown_mandatory = opcode_list(&[good.clone(), raw_opcode(999, 0x0104_0000, 0, &[])]);
+        // An optional opcode cut off by the end of the list: not skippable.
+        let mut cut = opcode_list(std::slice::from_ref(&bad));
+        cut.truncate(cut.len() - 3);
+        for (name, bytes) in [
+            ("count past", &count_past),
+            ("size past", &size_past),
+            ("cut off", &cut),
+            ("short header", &vec![0, 0, 0, 1, 0, 0]),
+        ] {
+            let (fbpc, warp) = skipping(bytes);
+            assert!(fbpc.starts_with("Err(Truncated"), "{name}: {fbpc}");
+            assert!(warp.starts_with("Err(Truncated"), "{name}: {warp}");
+        }
+        let (fbpc, warp) = skipping(&unknown_mandatory);
+        assert!(fbpc.contains("UnsupportedMandatoryOpcode"), "{fbpc}");
+        assert!(warp.contains("UnsupportedMandatoryOpcode"), "{warp}");
     }
 }
