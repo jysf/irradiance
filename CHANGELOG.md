@@ -8,6 +8,8 @@ the patch lane files fixes here (`[Unreleased] → Fixed`), and a release spec
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-10
+
 ### Fixed
 
 - **The colour entries skip an optional opcode whose parameter block cannot be read**
