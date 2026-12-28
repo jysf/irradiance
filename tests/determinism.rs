@@ -1028,7 +1028,7 @@ fn tone_map_hashes(input: &[f32]) -> [u64; 2] {
 /// Recorded on macOS arm64 at `SPEC-101`'s build; the CI matrix asserts them
 /// on ubuntu-latest x86_64 too. Never edit one to make a run pass; a new value
 /// needs a `TONE_MAP_VERSION` bump in the same change.
-const TONE_MAP_COMMITTED: [u64; 2] = [0, 0];
+const TONE_MAP_COMMITTED: [u64; 2] = [0xdf02_0f30_26ab_2fb7, 0xd1e3_6667_e25c_ce30];
 
 #[test]
 fn tone_map_hash_matches_committed() {

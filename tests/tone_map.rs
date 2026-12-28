@@ -385,7 +385,7 @@ fn slices_give_bit_identical_output() {
     }
 
     // A refusal inside a slice names the index relative to that slice.
-    let mut with_nan = vec![0.5f32; 16];
+    let mut with_nan = [0.5f32; 16];
     with_nan[10] = f32::NAN;
     let (head, tail) = with_nan.split_at(8);
     let o = ToneMapOptions::default();

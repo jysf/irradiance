@@ -8,6 +8,24 @@ the patch lane files fixes here (`[Unreleased] → Fixed`), and a release spec
 
 ## [Unreleased]
 
+### Added
+
+- **A scene-linear `f32` tone map** (SPEC-101, PROJ-008, DEC-089).
+  `tone::tone_map_f32_into` maps finite `f32` of any sign and magnitude, such as the
+  unclamped plane `color::srgb_linear_plane_f32_into` emits, into display-linear
+  `[0, 1]` through Reinhard et al.'s extended operator (2002, Eq. 4), per sample, in
+  `f64` basic operations with one cast. Values above 1.0 now roll off instead of
+  clipping at white. New items: `ToneMapOptions` (`curve`, `exposure` default 1.0,
+  `white_point` default `None`, meaning the curve's own white point),
+  `ToneMapCurve::ExtendedReinhard` (default white point 4.0, `default_white_point`),
+  `TONE_MAP_VERSION` (`"1"`), and `TONE_MAP_PARAM_MIN` / `TONE_MAP_PARAM_MAX`, the
+  inclusive range `[2^-24, 2^24]` for exposure and white point. Negatives and `-0.0`
+  map to `+0.0`. Three new `Error` variants, all `CallerError`:
+  `InvalidToneMapExposure`, `InvalidToneMapWhitePoint` and `NonFiniteToneMapInput`
+  (the lowest index holding NaN or an infinity); nothing is written on a refusal.
+  `Error` is `#[non_exhaustive]`, so this is additive. No existing function, table,
+  `develop_into` output or determinism hash changes.
+
 ## [0.3.1] - 2026-12-10
 
 ### Fixed
