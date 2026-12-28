@@ -5,7 +5,7 @@
 
 stage:
   id: STAGE-039                     # stable, zero-padded, continuous across the repo
-  status: proposed                  # proposed | active | shipped | cancelled | on_hold
+  status: active                    # proposed | active | shipped | cancelled | on_hold
   priority: medium                  # critical | high | medium | low
   target_complete: null             # optional: YYYY-MM-DD
 
@@ -96,6 +96,12 @@ Format: `- [status] SPEC-ID (cycle) — one-line summary`
   design in parallel; SPEC-103 depends on SPEC-101's options struct.
 - **Naming.** The new enum is `ToneMapCurve`, not `ToneCurve`: `DEC-025` and `src/tone.rs`
   already call the sRGB OETF "the tone curve".
+
+- **Spec IDs (noted 2026-12-27).** This file and SPEC-101 call the encoder spec "SPEC-102"
+  and Hable "SPEC-103", but those IDs were minted before PROJ-007 took SPEC-102 to SPEC-106.
+  The encoder and Hable specs must mint their real IDs with `just new-spec` at design. SPEC-101
+  is left as written; read its "SPEC-102" and "SPEC-103" as "the encoder spec" and "the Hable
+  spec".
 
 ## Dependencies
 
