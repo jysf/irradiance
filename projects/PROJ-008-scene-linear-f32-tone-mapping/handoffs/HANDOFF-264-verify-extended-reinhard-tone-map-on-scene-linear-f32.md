@@ -18,7 +18,7 @@ handoff:
   from_role: architect
   to_role: verifier             # implementer | verifier
   created_at: 2026-12-28
-  status: pending                  # pending | accepted | completed | rejected
+  status: completed                  # pending | accepted | completed | rejected
 
 task:
   spec_id: SPEC-101
@@ -46,19 +46,19 @@ repo:
 # write why in `notes` — then set `cost.metering_source: none` in
 # .repo-context.yaml so the gate stops asking. Do not invent a number.
 handback:
-  status: null                     # completed | blocked | rejected
-  agent: null                      # the model that ACTUALLY ran (message.model) —
+  status: completed                     # completed | blocked | rejected
+  agent: claude-opus-5-5                      # the model that ACTUALLY ran (message.model) —
                                    #   to_agent above is a prediction from tier_map
-  verdict: null                    # verify handoffs: approved | punch-list | rejected
-  basis: null                      # transcript | agent-result | slash-cost | api-usage | estimate
-  tokens_total: null               # REAL combined count — what cost-audit reads
-  estimated_usd: null              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
-  duration_minutes: null
-  branch: null
-  pr: null
-  completed_at: null               # YYYY-MM-DD
-  notes: null                      # if unusual; double-quote it — an unquoted " #" starts a YAML comment
-  synced_at: null                  # stamped by `just handback-sync` — do not edit
+  verdict: approved                    # verify handoffs: approved | punch-list | rejected
+  basis: transcript                      # transcript | agent-result | slash-cost | api-usage | estimate
+  tokens_total: 7518233               # REAL combined count — what cost-audit reads
+  estimated_usd: 5.97              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
+  duration_minutes: 10
+  branch: verify/spec-101-extended-reinhard-tone-map
+  pr: https://github.com/jysf/irradiance/pull/525
+  completed_at: 2026-12-28               # YYYY-MM-DD
+  notes: "A FLOOR measured over transcript d6d8e1c7-5674-442f-aa12-65d4b011ced0.jsonl (the session id in this session's scratchpad tool-results path) after the PR was opened, before the handback commit: 48 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents. Input 98, cache-creation 154,470 (all 1-hour), cache-read 7,333,365, output 30,300, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x."                      # if unusual; double-quote it — an unquoted " #" starts a YAML comment
+  synced_at: 2026-12-28
 ---
 
 # HANDOFF-264: Verify SPEC-101, extended Reinhard tone map on scene-linear f32
@@ -165,7 +165,7 @@ If you cannot complete the task:
 
 ### Execution notes
 
-- **Branch / PR:** `verify/spec-101-extended-reinhard-tone-map`, PR_PLACEHOLDER
+- **Branch / PR:** `verify/spec-101-extended-reinhard-tone-map`, https://github.com/jysf/irradiance/pull/525
 - **Completed at:** 2026-12-28
 - **All acceptance criteria met?** yes. AC1 to AC12 each re-derived from the spec, `DEC-089` and
   the code on `main`, and each has a test that a mutant turns red (below). Three follow-ups, no
@@ -284,10 +284,10 @@ one-bit flip.
 
 ### Cost self-report
 
-- **Tokens (total):** TOKENS_PLACEHOLDER
-- **Estimated USD:** USD_PLACEHOLDER
-- **Duration (minutes):** DUR_PLACEHOLDER
-- **Source of the number:** NOTES_PLACEHOLDER
+- **Tokens (total):** 7,518,233 (a floor: measured after the PR opened, before the handback commit)
+- **Estimated USD:** 5.97
+- **Duration (minutes):** about 10 (transcript timestamps 08:08 to 08:17 UTC, plus the handback)
+- **Source of the number:** the session transcript, measured per `docs/cost-tracking.md` "Measuring a cycle": A FLOOR measured over transcript d6d8e1c7-5674-442f-aa12-65d4b011ced0.jsonl (the session id in this session's scratchpad tool-results path) after the PR was opened, before the handback commit: 48 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents. Input 98, cache-creation 154,470 (all 1-hour), cache-read 7,333,365, output 30,300, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x.
 
 ### Drift and new artifacts
 

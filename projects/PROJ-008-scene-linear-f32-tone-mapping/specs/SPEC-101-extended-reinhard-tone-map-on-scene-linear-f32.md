@@ -79,10 +79,20 @@ cost:
       duration_minutes: 35
       recorded_at: 2026-12-27
       notes: "A FLOOR measured over transcript 84e0c442-1113-41b2-964f-c19d89390d24.jsonl (the session id in this session's tool-results and tasks paths) after the PR was opened, before the handback commit: 63 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents. Input 126, cache-creation 188,168 (all 1-hour), cache-read 11,002,406, output 56,243, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The handback commit and push come after. Determinism hashes recorded on macOS arm64; the x86_64 CI leg checks them."
+    - cycle: verify
+      handoff: HANDOFF-264
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 7518233
+      estimated_usd: 5.97
+      duration_minutes: 10
+      recorded_at: 2026-12-28
+      notes: "A FLOOR measured over transcript d6d8e1c7-5674-442f-aa12-65d4b011ced0.jsonl (the session id in this session's scratchpad tool-results path) after the PR was opened, before the handback commit: 48 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents. Input 98, cache-creation 154,470 (all 1-hour), cache-read 7,333,365, output 30,300, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x."
   totals:
-    tokens_total: 11246943
-    estimated_usd: 8.79
-    session_count: 1
+    tokens_total: 18765176
+    estimated_usd: 14.76
+    session_count: 2
 ---
 
 # SPEC-101: Extended Reinhard tone map on scene-linear f32
