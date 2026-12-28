@@ -1452,6 +1452,33 @@ pub enum Error {
         /// The camera channel (0, 1 or 2) whose row entry is out of range.
         channel: u8,
     },
+
+    /// `SPEC-101`, `DEC-089` §4. [`tone::ToneMapOptions::exposure`] is NaN,
+    /// infinite, or outside the closed range
+    /// [`tone::TONE_MAP_PARAM_MIN`]`..=`[`tone::TONE_MAP_PARAM_MAX`]. Checked
+    /// first by [`tone::tone_map_f32_into`]; nothing is written.
+    InvalidToneMapExposure {
+        /// The value as given.
+        exposure: f64,
+    },
+
+    /// `SPEC-101`, `DEC-089` §4. [`tone::ToneMapOptions::white_point`] is
+    /// `Some(w)` with `w` NaN, infinite, or outside the closed range
+    /// [`tone::TONE_MAP_PARAM_MIN`]`..=`[`tone::TONE_MAP_PARAM_MAX`]. `None`
+    /// is never refused. Checked second; nothing is written.
+    InvalidToneMapWhitePoint {
+        /// The value as given.
+        white_point: f64,
+    },
+
+    /// `SPEC-101`, `DEC-089` §5. [`tone::tone_map_f32_into`]'s `src` holds a
+    /// NaN or an infinity, which has no display value. The whole input is
+    /// scanned before the first write, so nothing is written.
+    NonFiniteToneMapInput {
+        /// The lowest index, within the `src` slice passed, holding NaN or
+        /// ±inf.
+        index: usize,
+    },
 }
 
 /// Why a preview IFD's bytes are not returned as one slice (`SPEC-062`,
@@ -2113,6 +2140,24 @@ impl fmt::Display for Error {
                     "the mixer's fixed-point row entry for camera channel {channel} is out of range"
                 )
             }
+            Error::InvalidToneMapExposure { exposure } => {
+                write!(
+                    f,
+                    "tone map exposure {exposure} is outside [2^-24, 2^24] (it must be finite, from 2^-24 to 2^24)"
+                )
+            }
+            Error::InvalidToneMapWhitePoint { white_point } => {
+                write!(
+                    f,
+                    "tone map white point {white_point} is outside [2^-24, 2^24] (it must be finite, from 2^-24 to 2^24)"
+                )
+            }
+            Error::NonFiniteToneMapInput { index } => {
+                write!(
+                    f,
+                    "tone map input sample {index} is NaN or infinite, which has no display value"
+                )
+            }
         }
     }
 }
@@ -2215,7 +2260,12 @@ impl Error {
             | Error::InvalidWriteInput(_)
             | Error::InvalidRowRange { .. }
             | Error::InvalidMixWeights { .. }
-            | Error::MonoBufferWrongLength { .. } => ErrorKind::CallerError,
+            | Error::MonoBufferWrongLength { .. }
+            // SPEC-101, DEC-089: the tone map's options and input buffer are
+            // the caller's arguments.
+            | Error::InvalidToneMapExposure { .. }
+            | Error::InvalidToneMapWhitePoint { .. }
+            | Error::NonFiniteToneMapInput { .. } => ErrorKind::CallerError,
 
             // Well-formed input this library does not decode. A non-TIFF or a
             // TIFF with no RAW sensor IFD is "not a file I read", and a file

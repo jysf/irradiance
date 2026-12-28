@@ -26,16 +26,25 @@
 //! - [`encode_srgb16_into`] — **display-referred** 16-bit sRGB `u16`, directly
 //!   comparable to `dnglab analyze --srgb`'s 16-bit sRGB PNM.
 //! - [`encode_srgb8_into`] — **display-referred** 8-bit sRGB `u8`.
+//! - [`tone_map_f32_into`] — **display-linear** `f32` in `[0.0, 1.0]` from
+//!   **scene-linear** `f32` of any magnitude (`SPEC-101`, `DEC-089`): the
+//!   unclamped plane [`crate::color::srgb_linear_plane_f32_into`] emits
+//!   (`DEC-079`) rolls off through [`ToneMapCurve::ExtendedReinhard`] instead
+//!   of clipping at white.
 //!
-//! # Determinism — the table is the point (`AC4`/`AC7`, `DEC-002`)
+//! # Determinism — two bases (`AC4`/`AC7`, `DEC-002`, `DEC-089`)
 //!
 //! The sRGB mapping is a committed, generated const lookup table
 //! (`crate::tone_table`, produced by `examples/gen-tone-table.rs`). The
 //! library runs **no** `powf`/`exp`/`ln` on the encode path — it does an
 //! integer lookup — and `to_linear_f32_into` is a single IEEE division. The
 //! transcendental runs exactly once, in the generator, producing committed
-//! bytes that are byte-identical on macOS and Linux. Determinism follows from
-//! the committed integer table, not from matching a runtime float.
+//! bytes that are byte-identical on macOS and Linux. The encoders'
+//! determinism follows from the committed integer table, not from matching a
+//! runtime float; the tone map's follows from basic `f64` operations
+//! (`+ − × ÷`, no fused multiply-add, one cast to `f32`), as the colour path's
+//! does (`DEC-033`, `DEC-089`). [`TONE_MAP_VERSION`] names the tone map's
+//! arithmetic.
 //!
 //! # Caller-owned buffers (`DEC-016`)
 //!
@@ -121,6 +130,219 @@ pub fn encode_srgb8_into(linear: &[u16], dst: &mut [u8]) -> Result<(), Error> {
     Ok(())
 }
 
+/// The tone map's arithmetic version (`SPEC-101`, `DEC-089` §3).
+///
+/// Bumped by any change to a curve's arithmetic, operation order or constants
+/// (including a curve's default white point), so a caller storing tone-mapped
+/// output can tell two versions apart. The committed determinism hashes
+/// (`tests/determinism.rs`) are recorded at this version.
+pub const TONE_MAP_VERSION: &str = "1";
+
+/// The smallest accepted [`ToneMapOptions::exposure`] and
+/// [`ToneMapOptions::white_point`]: `2^-24`, inclusive (`DEC-089` §4).
+///
+/// At this white point `w * w` is `2^-48`, a normal `f64`, so the curve never
+/// divides by a subnormal or zero.
+pub const TONE_MAP_PARAM_MIN: f64 = 1.0 / 16_777_216.0;
+
+/// The largest accepted [`ToneMapOptions::exposure`] and
+/// [`ToneMapOptions::white_point`]: `2^24`, inclusive (`DEC-089` §4).
+///
+/// `f32::MAX * 2^24` and `(2^24)^2` are finite in `f64`, so no intermediate of
+/// the curve is infinite or NaN.
+pub const TONE_MAP_PARAM_MAX: f64 = 16_777_216.0;
+
+/// The curve [`tone_map_f32_into`] applies (`DEC-089`). `#[non_exhaustive]`:
+/// a later curve is additive.
+///
+/// Named `ToneMapCurve`, not `ToneCurve`, because `DEC-025` already calls the
+/// sRGB OETF this module's encoders apply "the tone curve".
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub enum ToneMapCurve {
+    /// Reinhard et al.'s extended operator: "Photographic Tone Reproduction
+    /// for Digital Images", University of Utah UUCS-02-01 (SIGGRAPH 2002),
+    /// §3.1, Eq. 4, `Ld = L·(1 + L/L_white²) / (1 + L)`, with `L_white` the
+    /// [`ToneMapOptions::white_point`] (default 4.0, two stops above diffuse
+    /// white).
+    ///
+    /// Applied to each sample independently, every channel alike. Eq. 4 is
+    /// stated for luminance, so per-channel mapping is a recorded deviation
+    /// (`DEC-089` §6): bright saturated colours desaturate toward white.
+    ///
+    /// With `e` the exposure and `w` the white point, per sample `x`, in this
+    /// order, in `f64` with one final cast to `f32`:
+    ///
+    /// ```text
+    /// if x <= 0.0 -> +0.0
+    /// l = f64::from(x) * e
+    /// if l >= w   -> 1.0
+    /// y = (l * (1.0 + l / (w * w))) / (1.0 + l)
+    /// out = y as f32
+    /// ```
+    ///
+    /// The output is in `[0, 1]` and non-decreasing in `x`. With `w = 1.0`
+    /// the curve is the identity on `[0, 1]`, bit for bit, and clips above.
+    /// A GPU `f32` port matches within a tolerance it chooses, not bit for
+    /// bit: the same formula in `f32` differs by up to 1 ulp on some inputs.
+    #[default]
+    ExtendedReinhard,
+}
+
+impl ToneMapCurve {
+    /// The white point used when [`ToneMapOptions::white_point`] is `None`:
+    /// 4.0 for [`ToneMapCurve::ExtendedReinhard`] (`DEC-089` §4).
+    #[must_use]
+    pub const fn default_white_point(self) -> f64 {
+        match self {
+            ToneMapCurve::ExtendedReinhard => 4.0,
+        }
+    }
+}
+
+/// The options of [`tone_map_f32_into`] (`DEC-089` §1, §4).
+///
+/// `#[non_exhaustive]` (`DEC-058`): build one from [`Default`] and set the
+/// fields. The default is extended Reinhard, exposure 1.0 and the curve's own
+/// white point.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct ToneMapOptions {
+    /// The curve. Default [`ToneMapCurve::ExtendedReinhard`].
+    pub curve: ToneMapCurve,
+    /// A linear multiplier applied to each sample before the curve (the
+    /// paper's `a / L̄w` of Eq. 2, supplied by the caller; there is no
+    /// auto-exposure). Must be finite and in
+    /// [`TONE_MAP_PARAM_MIN`]`..=`[`TONE_MAP_PARAM_MAX`]. Default 1.0.
+    pub exposure: f64,
+    /// The exposed input level that maps to 1.0, for every curve (`L_white`
+    /// of Eq. 4 for extended Reinhard). `Some(w)` must be in
+    /// [`TONE_MAP_PARAM_MIN`]`..=`[`TONE_MAP_PARAM_MAX`]. Default `None`: the
+    /// curve's own [`ToneMapCurve::default_white_point`], so switching the
+    /// curve switches the default.
+    pub white_point: Option<f64>,
+}
+
+impl Default for ToneMapOptions {
+    fn default() -> Self {
+        ToneMapOptions {
+            curve: ToneMapCurve::ExtendedReinhard,
+            exposure: 1.0,
+            white_point: None,
+        }
+    }
+}
+
+/// Whether `value` is an accepted exposure or white point: finite and in the
+/// closed range `[TONE_MAP_PARAM_MIN, TONE_MAP_PARAM_MAX]`.
+fn tone_map_param_in_range(value: f64) -> bool {
+    value.is_finite() && (TONE_MAP_PARAM_MIN..=TONE_MAP_PARAM_MAX).contains(&value)
+}
+
+/// Extended Reinhard for one sample, in `DEC-089` §3's exact operation order.
+/// The committed determinism hashes pin this order: do not rearrange it.
+fn extended_reinhard(x: f32, e: f64, w: f64) -> f32 {
+    if x <= 0.0 {
+        return 0.0;
+    }
+    let l = f64::from(x) * e;
+    if l >= w {
+        return 1.0;
+    }
+    let y = (l * (1.0 + l / (w * w))) / (1.0 + l);
+    y as f32
+}
+
+/// Tone map scene-linear `f32` into display-linear `f32` in `[0, 1]`
+/// (`SPEC-101`, `DEC-089`).
+///
+/// Every finite sample, of any sign and magnitude, is mapped through
+/// `options.curve`. The output is display-linear, not yet encoded: an sRGB
+/// encode follows for display.
+///
+/// # The curve, exactly
+///
+/// With `e = options.exposure` and
+/// `w = options.white_point.unwrap_or(options.curve.default_white_point())`,
+/// extended Reinhard (Reinhard et al. 2002, Eq. 4) maps each sample `x` in
+/// this operation order, in `f64` basic operations (no fused multiply-add, no
+/// transcendental), with one final cast to `f32`:
+///
+/// ```text
+/// if x <= 0.0 -> +0.0
+/// l = f64::from(x) * e
+/// if l >= w   -> 1.0
+/// y = (l * (1.0 + l / (w * w))) / (1.0 + l)
+/// out = y as f32
+/// ```
+///
+/// The constants are `1.0`, the default `e = 1.0` and the default `w = 4.0`.
+/// No clamp follows the formula: below `w` it stays below 1.0. A GPU `f32`
+/// port matches within a tolerance it must choose, not bit for bit.
+///
+/// - `white_point = Some(1.0)` is the identity on `[0, 1]`, bit for bit, and
+///   clips everything above 1.0 to 1.0.
+/// - Negatives and `-0.0` map to `+0.0`. That clamp is the only gamut
+///   handling; NaN and ±inf are refused, never mapped.
+///
+/// # Scale convention
+///
+/// The curve treats 1.0 as SDR (diffuse) white, the scRGB convention.
+/// irradiance's own [`crate::color::srgb_linear_plane_f32_into`] puts 1.0 at
+/// the sensor's white level, the clip point, and a RAW capture's diffuse white
+/// usually sits below that, so a caller of that plane places diffuse white
+/// with `exposure`.
+///
+/// # Every sample, independently
+///
+/// Every sample is mapped, so an interleaved alpha channel would be tone
+/// mapped too: pass colour channels only. Output depends on each sample
+/// alone, so mapping the input in any slices (row bands, say) gives output
+/// bit-identical to mapping it whole. A refusal's index is relative to the
+/// slice passed.
+///
+/// # Errors
+///
+/// Checked in this order; on any refusal `dst` is not written:
+///
+/// 1. [`Error::InvalidToneMapExposure`] if `options.exposure` is NaN,
+///    infinite or outside [`TONE_MAP_PARAM_MIN`]`..=`[`TONE_MAP_PARAM_MAX`].
+/// 2. [`Error::InvalidToneMapWhitePoint`] if `options.white_point` is
+///    `Some(w)` with `w` out of that range. `None` is never refused.
+/// 3. [`Error::OutputBufferWrongLength`] if `dst.len() != src.len()`.
+/// 4. [`Error::NonFiniteToneMapInput`] naming the lowest index of `src`
+///    holding NaN or ±inf. The input is scanned in full before the first
+///    write.
+pub fn tone_map_f32_into(
+    src: &[f32],
+    dst: &mut [f32],
+    options: &ToneMapOptions,
+) -> Result<(), Error> {
+    let e = options.exposure;
+    if !tone_map_param_in_range(e) {
+        return Err(Error::InvalidToneMapExposure { exposure: e });
+    }
+    let w = match options.white_point {
+        Some(w) if !tone_map_param_in_range(w) => {
+            return Err(Error::InvalidToneMapWhitePoint { white_point: w });
+        }
+        Some(w) => w,
+        None => options.curve.default_white_point(),
+    };
+    require_matching_length(src.len(), dst.len())?;
+    if let Some(index) = src.iter().position(|v| !v.is_finite()) {
+        return Err(Error::NonFiniteToneMapInput { index });
+    }
+    match options.curve {
+        ToneMapCurve::ExtendedReinhard => {
+            for (out, &x) in dst.iter_mut().zip(src.iter()) {
+                *out = extended_reinhard(x, e, w);
+            }
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 #[allow(
     // Test code is not a parse/decode path exercised on untrusted input
@@ -133,7 +355,10 @@ pub fn encode_srgb8_into(linear: &[u16], dst: &mut [u8]) -> Result<(), Error> {
     clippy::arithmetic_side_effects
 )]
 mod tests {
-    use super::{encode_srgb16_into, encode_srgb8_into, to_linear_f32_into};
+    use super::{
+        encode_srgb16_into, encode_srgb8_into, to_linear_f32_into, ToneMapCurve, ToneMapOptions,
+        TONE_MAP_PARAM_MAX, TONE_MAP_PARAM_MIN, TONE_MAP_VERSION,
+    };
     use crate::tone_table::{SRGB_ENCODE_16, SRGB_ENCODE_8};
     use crate::Error;
 
@@ -228,19 +453,57 @@ mod tests {
         assert_eq!((u16_dst[1], u8_dst[1]), (65535, 255));
     }
 
+    /// Every call the source scan bans on the shipped path (`SPEC-019` AC4,
+    /// widened by `SPEC-101`): the transcendentals, so the `u16` encoders stay
+    /// table-driven and the `f32` tone map stays basic-operations `f64`
+    /// (`DEC-089` §3), and `.mul_add(`, so no fused multiply-add enters.
+    const BANNED_CALLS: [&str; 22] = [
+        ".powf(",
+        ".powi(",
+        ".exp(",
+        ".exp2(",
+        ".ln(",
+        ".log(",
+        ".sqrt(",
+        ".cbrt(",
+        ".log2(",
+        ".log10(",
+        ".ln_1p(",
+        ".exp_m1(",
+        ".tanh(",
+        ".sinh(",
+        ".cosh(",
+        ".sin(",
+        ".cos(",
+        ".tan(",
+        ".atan(",
+        ".atan2(",
+        ".hypot(",
+        ".mul_add(",
+    ];
+
+    /// The banned calls `code` contains, in `BANNED_CALLS` order.
+    fn banned_calls_in(code: &str) -> Vec<&'static str> {
+        BANNED_CALLS
+            .iter()
+            .copied()
+            .filter(|call| code.contains(call))
+            .collect()
+    }
+
     #[test]
     fn no_transcendental_on_the_encode_path() {
         // AC4 (the source-scan half): neither src/tone.rs nor src/tone_table.rs
-        // calls a transcendental on the encode path. Comments are stripped
-        // first (this module's docs mention `powf` in prose), and the scan
-        // asserts it actually read real code — not a vacuous zero-match pass
-        // (AGENTS.md §16 rule 2).
+        // calls a transcendental (or `mul_add`, SPEC-101) on the shipped path.
+        // Comments are stripped first (this module's docs mention `powf` in
+        // prose), and the scan asserts it actually read real code — not a
+        // vacuous zero-match pass (AGENTS.md §16 rule 2).
         let manifest = env!("CARGO_MANIFEST_DIR");
         for rel in ["src/tone.rs", "src/tone_table.rs"] {
             let text = std::fs::read_to_string(format!("{manifest}/{rel}")).unwrap();
-            // Scan the shipped encode path only — not this test module, whose
-            // own token list below literally contains `.powf(` (that match
-            // would be the test catching itself, not the library).
+            // Scan the shipped path only — not this test module, whose own
+            // token list above literally contains `.powf(` (that match would
+            // be the test catching itself, not the library).
             let shipped = text.split("#[cfg(test)]").next().unwrap_or(&text);
             let code: String = shipped
                 .lines()
@@ -254,14 +517,68 @@ mod tests {
                 !text.is_empty() && code.contains("["),
                 "scanned no real code in {rel}"
             );
-            for call in [
-                ".powf(", ".powi(", ".exp(", ".exp2(", ".ln(", ".log(", ".sqrt(", ".cbrt(",
-            ] {
-                assert!(
-                    !code.contains(call),
-                    "{rel} calls {call} on the encode path — the table must carry the curve"
-                );
-            }
+            let found = banned_calls_in(&code);
+            assert!(
+                found.is_empty(),
+                "{rel} calls {found:?} on the shipped path — the table carries the sRGB curve \
+                 and the tone map is basic-operations f64 (DEC-025, DEC-089)"
+            );
         }
+    }
+
+    #[test]
+    fn the_source_scan_catches_every_banned_call() {
+        // SPEC-101: the scan's own red run. A planted string holding every
+        // token once is reported in full, and each token alone is reported as
+        // exactly itself, so no token is shadowed by another (`.tan(` against
+        // `.atan(` and `.tanh(`, `.log(` against `.log2(`).
+        let planted: String = BANNED_CALLS
+            .iter()
+            .map(|call| format!("x{call}y)"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert_eq!(banned_calls_in(&planted), BANNED_CALLS.to_vec());
+        for call in BANNED_CALLS {
+            assert_eq!(
+                banned_calls_in(&format!("let v = sample{call}2.0);")),
+                vec![call],
+                "{call} alone"
+            );
+        }
+        assert!(banned_calls_in("let v = a * b + c / d;").is_empty());
+    }
+
+    #[test]
+    fn tone_map_defaults_are_extended_reinhard_exposure_1_white_none() {
+        // SPEC-101 AC12 and DEC-089 §4: the documented defaults.
+        let d = ToneMapOptions::default();
+        assert_eq!(d.curve, ToneMapCurve::ExtendedReinhard);
+        assert_eq!(d.exposure.to_bits(), 1.0f64.to_bits());
+        assert_eq!(d.white_point, None);
+        assert_eq!(ToneMapCurve::default(), ToneMapCurve::ExtendedReinhard);
+        assert_eq!(
+            ToneMapCurve::ExtendedReinhard
+                .default_white_point()
+                .to_bits(),
+            4.0f64.to_bits()
+        );
+        assert_eq!(TONE_MAP_VERSION, "1");
+    }
+
+    #[test]
+    fn tone_map_param_bounds_are_2_pow_minus_24_and_2_pow_24() {
+        // SPEC-101, DEC-089 §4: the closed range [2^-24, 2^24], by bits. An
+        // f64 power of two 2^k has biased exponent 1023 + k and a zero
+        // mantissa.
+        assert_eq!(TONE_MAP_PARAM_MIN.to_bits(), (1023u64 - 24) << 52);
+        assert_eq!(TONE_MAP_PARAM_MAX.to_bits(), (1023u64 + 24) << 52);
+        // Tied to the computation: at the smallest white point, w*w is
+        // 2^-48, a normal f64, so rule 2's l / (w * w) never divides by a
+        // subnormal or zero.
+        let ww = TONE_MAP_PARAM_MIN * TONE_MAP_PARAM_MIN;
+        assert!(ww.is_normal());
+        assert_eq!(ww.to_bits(), (1023u64 - 48) << 52);
+        // The largest exposure on the largest finite input stays finite.
+        assert!((f64::from(f32::MAX) * TONE_MAP_PARAM_MAX).is_finite());
     }
 }

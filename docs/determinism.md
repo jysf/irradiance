@@ -52,6 +52,7 @@ local kernel mutants (each reverted) also went red: the `to_linear_f32_into` div
 | `demosaic::demosaic_into` (and `_threaded`, byte-identical per `DEC-044`) | integer only — signed `i32` saturating/checked ops, floor division, clamp | **measured** |
 | `tone::to_linear_f32_into` | **one IEEE `f32` division per sample**: `f32::from(sample) / 65535.0`. `65535.0` and every `u16` are exact in `f32`, and IEEE 754 requires division to be correctly rounded, so the result is the same on every conforming arch. No FMA (Rust never contracts `a / b` into anything else), no transcendental. | **measured** |
 | `tone::encode_srgb16_into` / `encode_srgb8_into` | integer lookup into the committed `tone_table` (the `powf` ran once, in the generator) | not hashed here; integer by construction |
+| `tone::tone_map_f32_into` (`SPEC-101`, `DEC-089`) | `f64` basic operations only, in a fixed order: `l = f64::from(x)·e`, then `(l·(1 + l/(w·w))) / (1 + l)`, one IEEE round-to-nearest-even cast to `f32`; `x ≤ 0 → +0.0`, `l ≥ w → 1.0`. No `a·b + c` pair, so nothing an FMA could fuse (the source scan bans `.mul_add(`), no transcendental. | **measured** (`SPEC-101`): two hashes on the colour fixture's `f32` plane plus the AC7 sweep, below. |
 | `color.rs` — the sensor-geometry plane `srgb_linear_plane_into` / `srgb_linear_plane_f32_into` (`SPEC-091`), whose `u16` pixels are `develop_color_into`'s pixels before the crop | `f64`, committed-constant matrices, basic ops only (`+ − × ÷`, polynomials as `n·n·n`), no FMA, no transcendental — `DEC-033`; the unclamped `f32` form adds one `f64 ÷ 65535` and one IEEE round-to-nearest-even cast to `f32` | **measured** (`SPEC-091`): the colour fixture below, dual-illuminant so the convergent interpolation (`DEC-076`) runs. |
 | `color.rs` — the crop/orient sink of `develop_color_into` / `develop_color_f32_into`, and `to_srgb_linear_into` | the same `f64` arithmetic; the crop is a rearrangement, `develop_color_f32_into` one more `f32 ÷` | **not hashed separately.** Same arithmetic as the measured plane (`develop_color_into`'s pixels are the plane's, cut to the crop: `tests/linear_plane.rs` AC1), but no fixture hashes these outputs themselves. |
 | `color.rs` — the mono mixer `mono_mix_row` / `mono_mix_plane_into` / `mono_mix_plane_rows_into` (`SPEC-092`, `DEC-083`) | the row: the same `f64` matrix, then `v = (w_0·M[0][i] + w_1·M[1][i]) + w_2·M[2][i]` with basic ops (no FMA) and one exact quantiser `⌊v·2^24 + 0.5⌋`; the plane: exact `i64` integer arithmetic on the traversal's integer camera triples | **measured** (`SPEC-092`): the two rows and the two mono planes of the colour fixture below. |
@@ -136,6 +137,25 @@ unwarped two. A one-ulp change of any warp coefficient moves no pixel (measured 
 `10^-16` pixel crosses no rounding boundary on this fixture. So the warped hashes
 catch an `f64` difference only once it moves a rounded sample, and `2^-26` is the
 smallest power-of-two step of `kr0` that does here.
+
+## The scene-linear tone map (`SPEC-101`)
+
+`tone_map_hash_matches_committed` tone maps one input, the colour fixture's unclamped
+`f32` plane (its bytes unchanged) followed by the finite values of `SPEC-101` AC7's
+sweep (both signs, all 255 finite exponents, nine mantissas: `±0`, subnormals,
+values in `(1, w)`, values at or above `w`, `f32::MAX`), under `Default` (white point
+4.0) and under exposure 2 with white point 1. Two committed hashes, asserted beside
+`TONE_MAP_VERSION == "1"`. The test asserts the input holds a negative, a value in
+`(1, 4)` and a value at or above 4, so every branch of the curve is in the hash. The
+constants were recorded on macOS arm64; the x86_64 leg passing is the cross-arch
+evidence.
+
+`tone_map_determinism_red_proof` checks the control, then requires two changes to
+move each hash: the curve computed in `f32` instead of `f64` (`SPEC-101` M11; measured
+at build, it differs from the true output on 641 of the 5,742 samples under `Default`
+and on 39 under the second set), and the true output with one bit of one sample in
+`(0, 1)` flipped. The `f32` mutant stays within 1 ulp of the curve, which is why the
+hash, not the oracle (`tests/tone_map_oracle.rs`, 1-ulp tolerance), is its gate.
 
 ## If a hash diverges
 

@@ -29,6 +29,8 @@
 mod dng_writer;
 #[path = "support/tiff.rs"]
 mod tiff;
+#[path = "support/tone_map_sweep.rs"]
+mod tone_map_sweep;
 
 use dng_writer::{write_dng, DngDescription, DngMeta, IfdLayout, Organisation, Payload, PlaneKind};
 use irradiance::color::{
@@ -39,7 +41,7 @@ use irradiance::demosaic::demosaic_into;
 use irradiance::develop::{develop_with_into, output_dimensions_with, DevelopOptions};
 use irradiance::ifd::{Container, Rational, Sensor};
 use irradiance::plane::unpack_into;
-use irradiance::tone::to_linear_f32_into;
+use irradiance::tone::{to_linear_f32_into, tone_map_f32_into, ToneMapOptions, TONE_MAP_VERSION};
 use tiff::Order;
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -982,6 +984,127 @@ fn developed_mix_red_proof() {
         assert_ne!(
             red[i], control[i],
             "warped hash {i} blind to a one-ulp coefficient change"
+        );
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// The scene-linear tone map (`SPEC-101` AC8, `DEC-089`)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// The tone map's two option sets: `Default`, and exposure 2 with white
+/// point 1 (the identity white point, so every input above 0.5 clips).
+fn tone_map_option_sets() -> [ToneMapOptions; 2] {
+    let mut doubled = ToneMapOptions::default();
+    doubled.exposure = 2.0;
+    doubled.white_point = Some(1.0);
+    [ToneMapOptions::default(), doubled]
+}
+
+/// The hashed input: the colour fixture's unclamped `f32` plane (negatives
+/// and values above 1.0, `DEC-079`), followed by `SPEC-101` AC7's finite sweep
+/// values (±0, subnormals, values in `(1, w)`, values at or above `w`,
+/// `f32::MAX`).
+fn tone_map_input() -> Vec<f32> {
+    let (_, mut input) = colour_planes(&colour_description(colour_samples()));
+    input.extend(tone_map_sweep::sweep_finite_values());
+    input
+}
+
+fn tone_map_output(input: &[f32], options: &ToneMapOptions) -> Vec<f32> {
+    let mut out = vec![0f32; input.len()];
+    tone_map_f32_into(input, &mut out, options).expect("the tone map input is finite");
+    out
+}
+
+fn tone_map_hashes(input: &[f32]) -> [u64; 2] {
+    let [a, b] = tone_map_option_sets();
+    [
+        hash_f32(&tone_map_output(input, &a)),
+        hash_f32(&tone_map_output(input, &b)),
+    ]
+}
+
+/// Recorded on macOS arm64 at `SPEC-101`'s build; the CI matrix asserts them
+/// on ubuntu-latest x86_64 too. Never edit one to make a run pass; a new value
+/// needs a `TONE_MAP_VERSION` bump in the same change.
+const TONE_MAP_COMMITTED: [u64; 2] = [0xdf02_0f30_26ab_2fb7, 0xd1e3_6667_e25c_ce30];
+
+#[test]
+fn tone_map_hash_matches_committed() {
+    assert_eq!(TONE_MAP_VERSION, "1", "recorded at TONE_MAP_VERSION 1");
+    let input = tone_map_input();
+    // The input exercises every branch of rule 2: x <= 0, l in (0, w), and
+    // l >= w under Default (w = 4).
+    assert!(input.iter().any(|&v| v < 0.0), "the input holds a negative");
+    assert!(
+        input.iter().any(|&v| v > 1.0 && v < 4.0),
+        "the input holds a value in (1, 4)"
+    );
+    assert!(
+        input.iter().any(|&v| v >= 4.0),
+        "the input holds a value >= 4"
+    );
+    let actual = tone_map_hashes(&input);
+    eprintln!(
+        "tone map default {:#018x} exposure-2-white-1 {:#018x}",
+        actual[0], actual[1]
+    );
+    assert_eq!(
+        actual, TONE_MAP_COMMITTED,
+        "tone_map_f32_into hashes diverged from the committed constants"
+    );
+}
+
+/// Rule 2 computed in `f32` throughout (`SPEC-101` M11): within 1 ulp of the
+/// true curve, so the oracle cannot see it, and the hash must.
+fn f32_arithmetic_mutant(x: f32, options: &ToneMapOptions) -> f32 {
+    let e = options.exposure as f32;
+    let w = options.white_point.unwrap_or(4.0) as f32;
+    if x <= 0.0 {
+        return 0.0;
+    }
+    let l = x * e;
+    if l >= w {
+        return 1.0;
+    }
+    (l * (1.0 + l / (w * w))) / (1.0 + l)
+}
+
+#[test]
+fn tone_map_determinism_red_proof() {
+    let input = tone_map_input();
+    let control = tone_map_hashes(&input);
+    assert_eq!(
+        control, TONE_MAP_COMMITTED,
+        "control run must reproduce the committed tone-map hashes before the red-proof means anything"
+    );
+    for (i, o) in tone_map_option_sets().iter().enumerate() {
+        let truth = tone_map_output(&input, o);
+        // M11: the f32-arithmetic mutant.
+        let mutant: Vec<f32> = input.iter().map(|&x| f32_arithmetic_mutant(x, o)).collect();
+        let differing = mutant
+            .iter()
+            .zip(&truth)
+            .filter(|(m, t)| m.to_bits() != t.to_bits())
+            .count();
+        eprintln!("tone map option set {i}: the f32 mutant differs on {differing} samples");
+        assert_ne!(
+            hash_f32(&mutant),
+            TONE_MAP_COMMITTED[i],
+            "tone-map hash {i} blind to f32 arithmetic"
+        );
+        // One LSB flipped in one output inside (0, 1).
+        let at = truth
+            .iter()
+            .position(|&y| y > 0.0 && y < 1.0)
+            .expect("an output strictly inside (0, 1)");
+        let mut flipped = truth;
+        flipped[at] = f32::from_bits(flipped[at].to_bits() ^ 1);
+        assert_ne!(
+            hash_f32(&flipped),
+            TONE_MAP_COMMITTED[i],
+            "tone-map hash {i} blind to a one-bit output change"
         );
     }
 }

@@ -43,7 +43,9 @@ use irradiance::{Error, ErrorKind};
 /// (CallerError) and `MixRowOutOfRange` (Unsupported); SPEC-099/DEC-087 added
 /// `UnsupportedWarpFold` (Unsupported); PATCH-010 added
 /// `LjpegInvalidScanComponent` (Corrupt) and
-/// `LjpegUnsupportedScanComponentOrder` (Unsupported)).
+/// `LjpegUnsupportedScanComponentOrder` (Unsupported); SPEC-101/DEC-089 added
+/// `InvalidToneMapExposure`, `InvalidToneMapWhitePoint` and
+/// `NonFiniteToneMapInput` (CallerError)).
 fn dec_051_table() -> Vec<(Error, ErrorKind)> {
     use ErrorKind::{CallerError, Corrupt, Unsupported};
     vec![
@@ -497,6 +499,16 @@ fn dec_051_table() -> Vec<(Error, ErrorKind)> {
             CallerError,
         ),
         (Error::MixRowOutOfRange { channel: 0 }, Unsupported),
+        // SPEC-101, DEC-089: the tone map's exposure or white point is out of
+        // range, or its input holds NaN or an infinity.
+        (Error::InvalidToneMapExposure { exposure: 0.0 }, CallerError),
+        (
+            Error::InvalidToneMapWhitePoint {
+                white_point: f64::NAN,
+            },
+            CallerError,
+        ),
+        (Error::NonFiniteToneMapInput { index: 3 }, CallerError),
     ]
 }
 
@@ -562,8 +574,8 @@ fn every_variant_classified() {
     // this number, and DEC-051 together.
     assert_eq!(
         declared.len(),
-        87,
-        "parsed {} variants from src/lib.rs; DEC-051 (+ DEC-053, DEC-056, DEC-057, DEC-058, DEC-059, DEC-060, DEC-061, DEC-063, DEC-069, the 2026-11 review fixes, DEC-077, DEC-078, DEC-075, DEC-079, DEC-083, DEC-087, DEC-096, DEC-100 and PATCH-010) classified 87",
+        90,
+        "parsed {} variants from src/lib.rs; DEC-051 (+ DEC-053, DEC-056, DEC-057, DEC-058, DEC-059, DEC-060, DEC-061, DEC-063, DEC-069, the 2026-11 review fixes, DEC-077, DEC-078, DEC-075, DEC-079, DEC-083, DEC-087, DEC-096, DEC-100, PATCH-010 and DEC-089) classified 90",
         declared.len()
     );
 
@@ -581,7 +593,7 @@ fn every_variant_classified() {
         .collect();
     assert!(wrong.is_empty(), "misclassified: {wrong:#?}");
 
-    // DEC-051's bucket sizes: 17 / 26 / 33 (DEC-053 added one Corrupt;
+    // DEC-051's bucket sizes: 24 / 31 / 35 (DEC-053 added one Corrupt;
     // DEC-056 one Unsupported and two Corrupt; DEC-057 one of each; DEC-058
     // one Unsupported; DEC-059 and DEC-060 one CallerError each; DEC-061 one
     // Corrupt; DEC-063 one CallerError; DEC-069 one CallerError and one
@@ -589,9 +601,10 @@ fn every_variant_classified() {
     // CallerError; DEC-077 two Unsupported and one Corrupt; DEC-078 one
     // Corrupt; DEC-075 one CallerError and one Unsupported; DEC-079 one
     // CallerError; DEC-087 one Unsupported; DEC-096 one Corrupt; DEC-100 one
-    // Unsupported; PATCH-010 one Corrupt and one Unsupported).
+    // Unsupported; PATCH-010 one Corrupt and one Unsupported; DEC-089 three
+    // CallerError).
     let count = |kind| table.iter().filter(|(_, k)| *k == kind).count();
-    assert_eq!(count(ErrorKind::CallerError), 21);
+    assert_eq!(count(ErrorKind::CallerError), 24);
     assert_eq!(count(ErrorKind::Unsupported), 31);
     assert_eq!(count(ErrorKind::Corrupt), 35);
 }
