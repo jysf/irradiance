@@ -161,43 +161,154 @@ If you cannot complete the task:
 
 ## Handback
 
-*Filled in by the receiving agent. The orchestrator does not reconstruct any of
-this — it transcribes it. The reflection questions are part of completion.*
+*Filled in by the receiving agent (cold verifier, 2026-12-28).*
 
 ### Execution notes
 
-- **Branch / PR:** [link]
-- **Completed at:** YYYY-MM-DD
-- **All acceptance criteria met?** yes/no (if no, explain)
-- **For `verify`:** the verdict — ✅ APPROVED (at commit SHA) / ⚠ PUNCH LIST / ❌ REJECTED
+- **Branch / PR:** `verify/spec-101-extended-reinhard-tone-map`, PR_PLACEHOLDER
+- **Completed at:** 2026-12-28
+- **All acceptance criteria met?** yes. AC1 to AC12 each re-derived from the spec, `DEC-089` and
+  the code on `main`, and each has a test that a mutant turns red (below). Three follow-ups, no
+  ship-blocker.
+- **For `verify`:** ✅ **APPROVED at `88a97e2`** (the build merge; `src/` and `tests/` are
+  identical to PR 524's head `251e0cc`).
+
+#### Gates (run by me, macOS arm64, `--offline` with the main checkout's `Cargo.lock`)
+
+All exit 0: `just test` (81 binaries `test result: ok`, no FAILED; tier-B corpus not set),
+`just lint-ci`, `just lint-no-allow`, `just fmt-check`, `just doc-check`, stable 1.101
+`RUSTDOCFLAGS="-D warnings" cargo +stable doc --offline --no-deps --lib --all-features`,
+`just wasm-check`, `just msrv`, `just validate`, `just cost-audit`,
+`just decisions-audit --changed bdb2200` (advisory list only, exit 0).
+
+**CI, x86_64 (AC8):** run 52253534948 on `88a97e2`: `rust / determinism (ubuntu-latest, x86_64)`
+success, arm64 leg success (the run's `rust / test` job was still in progress when I looked). The
+completed run 52251453489 on PR 524's head `251e0cc` (same `src/` and `tests/`) shows, in the
+x86_64 job's log, `tone_map_hash_matches_committed ... ok` and `tone_map_determinism_red_proof ... ok`
+in both the debug and the release step. `TONE_MAP_COMMITTED` was added once; the diff
+`bdb2200..88a97e2` of `tests/determinism.rs` only adds lines, so no existing hash constant
+changed (AC9).
+
+#### Mutants (each on a scratch copy of the crate outside the worktree, then deleted)
+
+The suite was `tests/tone_map.rs`, `tests/tone_map_oracle.rs`, `tests/determinism.rs` filtered to
+`tone_map`, and the `tone::` unit tests. The unmutated control was green (28 tests). Cargo stops
+at the first failing test binary, so for M1 to M7 and M11 I re-ran the oracle binary alone to see
+the oracle itself go red.
+
+| Mutant | Result | Red tests (abridged) |
+|---|---|---|
+| M1 simple Reinhard | red | oracle (both tests), anchors, identity, exposure, default white, both hash tests |
+| M2 `w` not squared | red | oracle, anchors, range/monotonic, sweep, both hash tests |
+| M3 no saturation | red | oracle, anchors, identity, range, sweep, hashes |
+| M4 exposure ignored | red | oracle, `exposure_scales_before_the_curve`, hashes |
+| M5 exposure scales the output | red | oracle, exposure, range, sweep, hashes |
+| M6 negatives through the formula | red | oracle, negatives, sweep, hashes |
+| M7 `-0.0` kept | red | oracle, negatives, sweep, hashes |
+| M8 last bad index (`rposition`) | red | `non_finite_input_names_the_lowest_bad_index` only |
+| M9 write as you go | red | `nothing_is_written_on_any_refusal` only |
+| M10 exclusive range ends | red | both refusal tests, sweep, negatives, range |
+| always-validate `None` | red | 12 tests, including `refusals_come_in_rule_order` |
+| swap exposure and white-point checks | red | `refusals_come_in_rule_order` |
+| length check moved first | red | `refusals_come_in_rule_order` |
+| input scan before the length check | red | `refusals_come_in_rule_order` |
+| length error with expected and actual swapped | red | `refusals_come_in_rule_order` |
+| M11 `f32` arithmetic in the library | red | both hash tests, identity at `w = 1`, **and the oracle** (115 points over 1 ulp at `(1, 4)`; see FU-1) |
+| M12 running maximum as the white point | red | `slices_give_bit_identical_output`, sweep, both hash tests |
+| M13 `None` read as 2.0 | red | anchors, exposure, `no_white_point_uses_the_curve_default`, hashes |
+| `.mul_add(` planted on the path | red | `no_transcendental_on_the_encode_path` |
+| `.powf(` planted on the path | red | `no_transcendental_on_the_encode_path` |
+| `.mul_add(` in a trailing comment | green, as it should be | (comments are stripped) |
+| `f64::mul_add(l, ..)` call form on the path | **green: survives** | none (FU-3) |
+| `l / w / w` in place of `l / (w * w)` | **green: survives** | none (FU-2) |
+
+In-test red-proofs, watched: the oracle's negative control gives 0, a 2-ulp move gives exactly 1 and
+a 1-ulp move gives 0; the hash red-proof moves both hashes on the in-test `f32` mutant and on a
+one-bit flip.
+
+#### Independent checks
+
+- **The oracle is independent.** Its form `(l*w*w + l*l) / (w*w + w*w*l)` is Eq. 4 multiplied
+  through by `w²`, a different operation order from `src/tone.rs`; it reads the default 4.0 from
+  its own literal, not from the library. Its `x <= 0` and `l >= w` branches mirror rule 2 by
+  design (they are the spec's rule, not a copy of the code's arithmetic).
+- **Full-domain probe (mine, release build):** every one of the 2,139,095,040 non-negative finite
+  `f32` inputs through the shipped `tone_map_f32_into`, under the seven probe configurations plus
+  `(2, 4)`, against a third algebraic form I wrote, `l*(w*w + l) / (w*w*(1 + l))`: 0 outputs outside
+  `[0, 1]`, 0 decreasing steps, 0 bit differences (not even 1 ulp) in every configuration, and 0
+  identity failures on `[0, 1]` at `w = 1`.
+- **No FMA:** the shipped path has no `mul_add` and no transcendental. The pinned expression
+  `(l * (1.0 + l / (w * w))) / (1.0 + l)` has no `a*b + c` pair: `w*w` feeds a divide, `l/(w*w)` is
+  added to a constant, and `l*(..)` feeds the final divide.
+- **AC11:** read the rustdoc of `tone_map_f32_into` and of `ToneMapCurve::ExtendedReinhard`, not
+  only the test. Both state rule 2 in order, with the constants, `f64` with one cast, the `w = 1`
+  identity, the `+0.0` clamp as the only gamut handling, the NaN and ±inf refusal, the diffuse-white
+  scale convention and how `srgb_linear_plane_f32_into` differs, alpha, and slice invariance with a
+  slice-relative index. One sentence is wrong (FU-1).
+- **AC12:** `default_white_point()` is 4.0 by bits; `None` equals `Some(4.0)` on the sweep; M13 red.
+- **AC9:** `src/tone_table.rs`, `Cargo.toml` and every existing hash constant untouched; the widened
+  scan passes on both files.
+- **Check 10 (fuzz):** not a parser; `DEC-089` §7 replaces the target with the 23,040-case sweep,
+  which ran (asserted count).
+- **Check 11 (provenance):** the ledger row is class 2, a published paper (UUCS-02-01, Eq. 4), no
+  implementation read, both deviations recorded (per channel; default white 4.0). Honest.
+- **Check 12 (dependencies):** none added.
+- **CHANGELOG:** an Unreleased "Added" entry naming every new item and the three variants.
+- **The builder's deviations** are all sound: `tests/support/tone_map_sweep.rs` makes the AC7 sweep
+  and the hash input one generator; the extra oracle negatives make the oracle itself catch M6 and
+  M7; M4 and M5 at `(2, 4)` is the spec's own fixture-table point.
+
+#### Findings
+
+- **FU-1 (follow-up): the `f32` claim is wrong.** `ToneMapCurve::ExtendedReinhard`'s rustdoc
+  (`src/tone.rs`, the paragraph after the formula block) says "the same formula in f32 differs by up
+  to 1 ulp on some inputs". Measured over every non-negative finite `f32`: up to **3 ulps**, on
+  8,325,378 inputs at the default `(1, 4)`, 6,820,764 at `(1, 11.2)` and 8,325,378 at `(2, 4)`
+  (1 ulp at most at `w = 1`, `2^24` and `2^-24`). The same "within 1 ulp" claim is in
+  `docs/determinism.md` ("The f32 mutant stays within 1 ulp of the curve"), the M11 comment in
+  `tests/determinism.rs`, and the spec's M11 row; M11 applied in the library turns the oracle red
+  (115 points). Nothing is unprotected (the hash is M11's gate and it moved), but the sentence is
+  guidance a GPU porter would use to set a tolerance. Fix: say "up to 3 ulps" (or drop the number).
+  Doc-only.
+- **FU-2 (follow-up): the hashes do not pin the white-point arithmetic.** Both hash option sets use
+  dyadic values (`w` 4 and 1, `e` 1 and 2), where `l / (w * w)` and `l / w / w` are exact and equal.
+  That reorder survives every test (the oracle allows 1 ulp), so a later change of how `w` enters
+  the formula could change output at a non-dyadic `w` (11.2, say) with no hash moving and no
+  `TONE_MAP_VERSION` bump. Fix: a third hash over an option set with non-dyadic `w` and `e`
+  (for example `exposure 1.3, white_point Some(11.2)`), recorded on arm64 and checked on x86_64, with
+  the reorder as its red-proof row.
+- **FU-3 (follow-up): the source scan matches only the method-call form.** `banned_calls_in` looks
+  for `.mul_add(` and friends, so `f64::mul_add(l, a, b)` (or `f64::powf(x, y)`) on the shipped path
+  passes the scan (mutant survived). Fix: also ban the `::mul_add(` path forms, with a planted-string
+  row each. Applies to the existing `.powf(` ban too.
 
 ### Cost self-report
 
-Mirror what you put in the `handback:` front-matter, and say where the number
-came from. **This is the number that lands in the spec** — the orchestrator
-transcribes it via `just handback-sync`, it does not estimate it.
-
-- **Tokens (total):** <real number, or null + why>
-- **Estimated USD:** <number, or null>
-- **Duration (minutes):** <estimate>
-- **Source of the number:** `/cost` | API `usage` | harness report | none available
+- **Tokens (total):** TOKENS_PLACEHOLDER
+- **Estimated USD:** USD_PLACEHOLDER
+- **Duration (minutes):** DUR_PLACEHOLDER
+- **Source of the number:** NOTES_PLACEHOLDER
 
 ### Drift and new artifacts
 
-- **New decisions emitted:**
-  - `DEC-NNN` — <title> (if any)
-- **Deviations from spec:**
-  - [list]
-- **Follow-up work identified:**
-  - [any new specs that should be added to the stage's backlog]
+- **New decisions emitted:** none.
+- **Deviations from spec:** none in the verify. The build's three are reviewed above.
+- **Follow-up work identified:** FU-1 (doc sentence), FU-2 (a non-dyadic hash), FU-3 (scan path
+  forms). All three fit one small patch; the ship dispositions them.
 
 ### Reflection (3 questions, short answers)
 
 1. **What was unclear in the spec or handoff that slowed you down?**
-   — <answer>
+   — The handoff said to check out the verify branch, but it was already checked out in the
+   orchestrator's worktree, so I worked on my worktree branch at the same commit and pushed to the
+   remote branch by refspec. The spec's M11 row ("within 1 ulp, so the oracle is not its gate")
+   was stated as a probe result; it is true only of the in-test mutant on the dyadic hash
+   configurations.
 
 2. **Was there a constraint or decision that should have been listed but wasn't?**
-   — <answer>
+   — No. The hash-input design (which option sets) carries an implicit claim that the hash pins the
+   operation order; with dyadic parameters it pins less than it looks (FU-2).
 
 3. **If you did this task again, what would you do differently?**
-   — <answer>
+   — Run the mutant suite with `--no-fail-fast` from the start: cargo stopped at the first failing
+   binary and hid the oracle's own red until a second pass.
