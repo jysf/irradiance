@@ -14,11 +14,11 @@ handoff:
   id: HANDOFF-263
   cycle: build                 # build | verify — which cycle is delegated
   from_agent: claude-opus-5       # the orchestrator (tier_map.design; DEC-005)
-  to_agent: claude-opus-5           # from tier_map.<cycle> — the executing agent
+  to_agent: claude-opus-5-5         # corrected to the model that ran (message.model)
   from_role: architect
   to_role: implementer             # implementer | verifier
   created_at: 2026-12-27
-  status: pending                  # pending | accepted | completed | rejected
+  status: completed                # pending | accepted | completed | rejected
 
 task:
   spec_id: SPEC-101
@@ -46,19 +46,19 @@ repo:
 # write why in `notes` — then set `cost.metering_source: none` in
 # .repo-context.yaml so the gate stops asking. Do not invent a number.
 handback:
-  status: null                     # completed | blocked | rejected
-  agent: null                      # the model that ACTUALLY ran (message.model) —
+  status: completed                # completed | blocked | rejected
+  agent: claude-opus-5-5           # the model that ACTUALLY ran (message.model) —
                                    #   to_agent above is a prediction from tier_map
   verdict: null                    # verify handoffs: approved | punch-list | rejected
-  basis: null                      # transcript | agent-result | slash-cost | api-usage | estimate
-  tokens_total: null               # REAL combined count — what cost-audit reads
-  estimated_usd: null              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
-  duration_minutes: null
-  branch: null
-  pr: null
-  completed_at: null               # YYYY-MM-DD
-  notes: null                      # if unusual; double-quote it — an unquoted " #" starts a YAML comment
-  synced_at: null                  # stamped by `just handback-sync` — do not edit
+  basis: transcript                # transcript | agent-result | slash-cost | api-usage | estimate
+  tokens_total: 11246943           # REAL combined count — what cost-audit reads
+  estimated_usd: 8.79              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
+  duration_minutes: 35
+  branch: feat/spec-101-extended-reinhard-tone-map
+  pr: 524
+  completed_at: 2026-12-27         # YYYY-MM-DD
+  notes: "A FLOOR measured over transcript 84e0c442-1113-41b2-964f-c19d89390d24.jsonl (the session id in this session's tool-results and tasks paths) after the PR was opened, before the handback commit: 63 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents. Input 126, cache-creation 188,168 (all 1-hour), cache-read 11,002,406, output 56,243, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The handback commit and push come after. Determinism hashes recorded on macOS arm64; the x86_64 CI leg checks them." # if unusual; double-quote it — an unquoted " #" starts a YAML comment
+  synced_at: 2026-12-27
 ---
 
 # HANDOFF-263: Build SPEC-101, extended Reinhard tone map on scene-linear f32
@@ -187,38 +187,47 @@ this — it transcribes it. The reflection questions are part of completion.*
 
 ### Execution notes
 
-- **Branch / PR:** [link]
-- **Completed at:** YYYY-MM-DD
-- **All acceptance criteria met?** yes/no (if no, explain)
-- **For `verify`:** the verdict — ✅ APPROVED (at commit SHA) / ⚠ PUNCH LIST / ❌ REJECTED
+- **Branch / PR:** `feat/spec-101-extended-reinhard-tone-map`, https://github.com/jysf/irradiance/pull/524
+- **Completed at:** 2026-12-27
+- **All acceptance criteria met?** yes, locally on arm64. AC8's x86_64 half is the CI `determinism` leg.
+- **Commits:** `ee96f1e` holds the stubs plus every failing test and was committed alone. `097d2b5` is the implementation, docs and hashes. The last commit is the cycle advance, timeline and this handback.
+- **Tests first, seen red** (against the stubs at `ee96f1e`): 21 tests failed.
+  - `src/tone.rs` unit tests: `tone_map_defaults_are_extended_reinhard_exposure_1_white_none` (left 0 against right 1.0's bits) and `tone_map_param_bounds_are_2_pow_minus_24_and_2_pow_24` (left 0 against `2^-24`'s bits).
+  - `tests/tone_map.rs`: 15 of 16 failed. Examples: the anchors gave the sentinel bits `0x7fc0dead` for every output, the sweep reported "0x7f800000: expected NonFiniteToneMapInput { index: 0 }, got Ok(())", the refusal tests hit an overflow at the stubbed bound 0.0, and the rustdoc test failed on the missing formula.
+  - `tests/tone_map_oracle.rs`: both tests failed.
+  - `tests/determinism.rs`: both failed. The version was "0" against "1", and the control did not reproduce the placeholder constants.
+  - Green on the stubs, by design: `empty_buffers_are_ok`, the widened scan, its planted-string test (which is the scan's own red run) and `error_kind`. The error rows landed with the stub variants, because the spec puts the three variants, with their Display and kind rows, in the stub step.
+- **Determinism constants:** `TONE_MAP_COMMITTED = [0xdf02_0f30_26ab_2fb7, 0xd1e3_6667_e25c_ce30]` (Default; exposure 2 with white point 1). They were **recorded on macOS arm64** (`uname -m` = arm64), and the x86_64 CI leg checks them. A disagreement there is a finding to report, not a constant to re-record.
+- **Red-proofs:**
+  - The oracle against M1 to M7 gave 2700, 2901, 16130, 16515, 19330, 5 and 6 disagreements. The control gives 0. A 2-ulp move gives exactly 1 and a 1-ulp move gives 0.
+  - The hash: the f32 mutant (M11) differs on 641 of the 5,742 samples under Default and on 39 under the second set. It moves both hashes, and so does a one-bit output flip.
+  - M8, M9, M10 and M13 were each applied to `src/tone.rs` locally, seen red in `tests/tone_map.rs` and reverted. They failed respectively `non_finite_input_names_the_lowest_bad_index`, `nothing_is_written_on_any_refusal`, the two refusal tests plus three sweeps, and the anchors, the exposure test and `no_white_point_uses_the_curve_default`.
+- **Gates (all pass, arm64):** `just test` (exit 0, with `IRRADIANCE_CORPUS_DIR` set), `just lint`, `just lint-ci`, `just lint-no-allow`, `just fmt-check`, `just doc-check`, stable 1.101 `cargo doc` with `-D warnings` (with and without `--document-private-items`), `just wasm-check`, `just msrv`, `just validate`, and `just semver-check-offline 0.3.1 patch` (the 0.3.1 baseline was cached; "no semver update required", in both feature sets).
 
 ### Cost self-report
 
-Mirror what you put in the `handback:` front-matter, and say where the number
-came from. **This is the number that lands in the spec** — the orchestrator
-transcribes it via `just handback-sync`, it does not estimate it.
-
-- **Tokens (total):** <real number, or null + why>
-- **Estimated USD:** <number, or null>
-- **Duration (minutes):** <estimate>
-- **Source of the number:** `/cost` | API `usage` | harness report | none available
+- **Tokens (total):** 11,246,943 (a floor: measured after the PR opened, before the handback commit)
+- **Estimated USD:** 8.79
+- **Duration (minutes):** about 35 (transcript timestamps 07:22 to 07:51 UTC, plus the handback)
+- **Source of the number:** the session transcript `84e0c442-1113-41b2-964f-c19d89390d24.jsonl`, measured per `docs/cost-tracking.md` "Measuring a cycle". Each message.id is counted once at its largest output_tokens. All messages are claude-opus-5-5 and there are no subagents.
 
 ### Drift and new artifacts
 
-- **New decisions emitted:**
-  - `DEC-NNN` — <title> (if any)
+- **New decisions emitted:** none.
 - **Deviations from spec:**
-  - [list]
-- **Follow-up work identified:**
-  - [any new specs that should be added to the stage's backlog]
+  - New file `tests/support/tone_map_sweep.rs`, which the spec's file list does not name. It holds the AC7 sweep generator (the seed `0x5101_0089` and the nine mantissas), so `tests/tone_map.rs` and `tests/determinism.rs` use the same values.
+  - The oracle's input set adds six negatives and `-0.0` to the strided sweep and anchors, so M6 and M7 are caught by the oracle itself.
+  - The M4 and M5 red-proofs run under `(exposure 2, white 4)`, the spec's fixture for them, which is not one of the seven probe configurations.
+  - `tests/error_kind.rs`: the stale bucket-size comment ("17 / 26 / 33") now reads the asserted 24 / 31 / 35.
+- **Follow-up work identified:** none new. SPEC-102 (the sRGB encoders for `[0, 1]` `f32`) and SPEC-103 (Hable) remain the stage's backlog.
 
 ### Reflection (3 questions, short answers)
 
 1. **What was unclear in the spec or handoff that slowed you down?**
-   — <answer>
+   — Very little. One small gap: the spec's red for `every_variant_classified` assumes the variants exist before the table rows do, while the build order puts the variants and their kind rows in the stub step, so `error_kind` is green at the tests-first commit. Also, `Error` has no `PartialEq`, so the spec's `== Err(..)` phrasing became `matches!`-style helpers.
 
 2. **Was there a constraint or decision that should have been listed but wasn't?**
-   — <answer>
+   — No. Clippy's `useless_vec` (all-targets lint) caught one test line. It is covered by `just lint`, not a missing constraint.
 
 3. **If you did this task again, what would you do differently?**
-   — <answer>
+   — I would run `just lint` on the test files before the tests-first commit, so that commit is lint-clean as well as red.

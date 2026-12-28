@@ -6,7 +6,7 @@
 task:
   id: SPEC-101
   type: story                      # epic | story | task | bug | chore
-  cycle: build  # frame | design | build | verify | ship
+  cycle: verify  # frame | design | build | verify | ship
   blocked: false
   priority: medium                 # critical | high | medium | low
   complexity: M                    # XS | S | M | L | XL | XXL — the EXPECTED size, set at design
@@ -68,11 +68,21 @@ cost:
   # below (`just calibration`), so you learn whether you systematically
   # under- or over-estimate. null = didn't predict.
   tokens_estimate: 30000000         # [M], PROJ-005's [M] range 17-36M
-  sessions: []
+  sessions:
+    - cycle: build
+      handoff: HANDOFF-263
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 11246943
+      estimated_usd: 8.79
+      duration_minutes: 35
+      recorded_at: 2026-12-27
+      notes: "A FLOOR measured over transcript 84e0c442-1113-41b2-964f-c19d89390d24.jsonl (the session id in this session's tool-results and tasks paths) after the PR was opened, before the handback commit: 63 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents. Input 126, cache-creation 188,168 (all 1-hour), cache-read 11,002,406, output 56,243, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The handback commit and push come after. Determinism hashes recorded on macOS arm64; the x86_64 CI leg checks them."
   totals:
-    tokens_total: 0
-    estimated_usd: 0
-    session_count: 0
+    tokens_total: 11246943
+    estimated_usd: 8.79
+    session_count: 1
 ---
 
 # SPEC-101: Extended Reinhard tone map on scene-linear f32
