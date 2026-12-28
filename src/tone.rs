@@ -121,6 +121,70 @@ pub fn encode_srgb8_into(linear: &[u16], dst: &mut [u8]) -> Result<(), Error> {
     Ok(())
 }
 
+/// STUB (SPEC-101 tests-first commit): the real value is set in the build.
+pub const TONE_MAP_VERSION: &str = "0";
+
+/// STUB (SPEC-101 tests-first commit).
+pub const TONE_MAP_PARAM_MIN: f64 = 0.0;
+
+/// STUB (SPEC-101 tests-first commit).
+pub const TONE_MAP_PARAM_MAX: f64 = 1.0;
+
+/// STUB (SPEC-101 tests-first commit).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub enum ToneMapCurve {
+    /// STUB.
+    #[default]
+    ExtendedReinhard,
+}
+
+impl ToneMapCurve {
+    /// STUB (SPEC-101 tests-first commit).
+    #[must_use]
+    pub const fn default_white_point(self) -> f64 {
+        match self {
+            ToneMapCurve::ExtendedReinhard => 0.0,
+        }
+    }
+}
+
+/// STUB (SPEC-101 tests-first commit).
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct ToneMapOptions {
+    /// STUB.
+    pub curve: ToneMapCurve,
+    /// STUB.
+    pub exposure: f64,
+    /// STUB.
+    pub white_point: Option<f64>,
+}
+
+impl Default for ToneMapOptions {
+    fn default() -> Self {
+        ToneMapOptions {
+            curve: ToneMapCurve::ExtendedReinhard,
+            exposure: 0.0,
+            white_point: Some(0.0),
+        }
+    }
+}
+
+/// STUB (SPEC-101 tests-first commit): returns `Ok(())` and writes nothing.
+///
+/// # Errors
+///
+/// None yet.
+pub fn tone_map_f32_into(
+    src: &[f32],
+    dst: &mut [f32],
+    options: &ToneMapOptions,
+) -> Result<(), Error> {
+    let _ = (src, dst, options);
+    Ok(())
+}
+
 #[cfg(test)]
 #[allow(
     // Test code is not a parse/decode path exercised on untrusted input
@@ -133,7 +197,10 @@ pub fn encode_srgb8_into(linear: &[u16], dst: &mut [u8]) -> Result<(), Error> {
     clippy::arithmetic_side_effects
 )]
 mod tests {
-    use super::{encode_srgb16_into, encode_srgb8_into, to_linear_f32_into};
+    use super::{
+        encode_srgb16_into, encode_srgb8_into, to_linear_f32_into, ToneMapCurve, ToneMapOptions,
+        TONE_MAP_PARAM_MAX, TONE_MAP_PARAM_MIN, TONE_MAP_VERSION,
+    };
     use crate::tone_table::{SRGB_ENCODE_16, SRGB_ENCODE_8};
     use crate::Error;
 
@@ -228,19 +295,57 @@ mod tests {
         assert_eq!((u16_dst[1], u8_dst[1]), (65535, 255));
     }
 
+    /// Every call the source scan bans on the shipped path (`SPEC-019` AC4,
+    /// widened by `SPEC-101`): the transcendentals, so the `u16` encoders stay
+    /// table-driven and the `f32` tone map stays basic-operations `f64`
+    /// (`DEC-089` §3), and `.mul_add(`, so no fused multiply-add enters.
+    const BANNED_CALLS: [&str; 22] = [
+        ".powf(",
+        ".powi(",
+        ".exp(",
+        ".exp2(",
+        ".ln(",
+        ".log(",
+        ".sqrt(",
+        ".cbrt(",
+        ".log2(",
+        ".log10(",
+        ".ln_1p(",
+        ".exp_m1(",
+        ".tanh(",
+        ".sinh(",
+        ".cosh(",
+        ".sin(",
+        ".cos(",
+        ".tan(",
+        ".atan(",
+        ".atan2(",
+        ".hypot(",
+        ".mul_add(",
+    ];
+
+    /// The banned calls `code` contains, in `BANNED_CALLS` order.
+    fn banned_calls_in(code: &str) -> Vec<&'static str> {
+        BANNED_CALLS
+            .iter()
+            .copied()
+            .filter(|call| code.contains(call))
+            .collect()
+    }
+
     #[test]
     fn no_transcendental_on_the_encode_path() {
         // AC4 (the source-scan half): neither src/tone.rs nor src/tone_table.rs
-        // calls a transcendental on the encode path. Comments are stripped
-        // first (this module's docs mention `powf` in prose), and the scan
-        // asserts it actually read real code — not a vacuous zero-match pass
-        // (AGENTS.md §16 rule 2).
+        // calls a transcendental (or `mul_add`, SPEC-101) on the shipped path.
+        // Comments are stripped first (this module's docs mention `powf` in
+        // prose), and the scan asserts it actually read real code — not a
+        // vacuous zero-match pass (AGENTS.md §16 rule 2).
         let manifest = env!("CARGO_MANIFEST_DIR");
         for rel in ["src/tone.rs", "src/tone_table.rs"] {
             let text = std::fs::read_to_string(format!("{manifest}/{rel}")).unwrap();
-            // Scan the shipped encode path only — not this test module, whose
-            // own token list below literally contains `.powf(` (that match
-            // would be the test catching itself, not the library).
+            // Scan the shipped path only — not this test module, whose own
+            // token list above literally contains `.powf(` (that match would
+            // be the test catching itself, not the library).
             let shipped = text.split("#[cfg(test)]").next().unwrap_or(&text);
             let code: String = shipped
                 .lines()
@@ -254,14 +359,68 @@ mod tests {
                 !text.is_empty() && code.contains("["),
                 "scanned no real code in {rel}"
             );
-            for call in [
-                ".powf(", ".powi(", ".exp(", ".exp2(", ".ln(", ".log(", ".sqrt(", ".cbrt(",
-            ] {
-                assert!(
-                    !code.contains(call),
-                    "{rel} calls {call} on the encode path — the table must carry the curve"
-                );
-            }
+            let found = banned_calls_in(&code);
+            assert!(
+                found.is_empty(),
+                "{rel} calls {found:?} on the shipped path — the table carries the sRGB curve \
+                 and the tone map is basic-operations f64 (DEC-025, DEC-089)"
+            );
         }
+    }
+
+    #[test]
+    fn the_source_scan_catches_every_banned_call() {
+        // SPEC-101: the scan's own red run. A planted string holding every
+        // token once is reported in full, and each token alone is reported as
+        // exactly itself, so no token is shadowed by another (`.tan(` against
+        // `.atan(` and `.tanh(`, `.log(` against `.log2(`).
+        let planted: String = BANNED_CALLS
+            .iter()
+            .map(|call| format!("x{call}y)"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert_eq!(banned_calls_in(&planted), BANNED_CALLS.to_vec());
+        for call in BANNED_CALLS {
+            assert_eq!(
+                banned_calls_in(&format!("let v = sample{call}2.0);")),
+                vec![call],
+                "{call} alone"
+            );
+        }
+        assert!(banned_calls_in("let v = a * b + c / d;").is_empty());
+    }
+
+    #[test]
+    fn tone_map_defaults_are_extended_reinhard_exposure_1_white_none() {
+        // SPEC-101 AC12 and DEC-089 §4: the documented defaults.
+        let d = ToneMapOptions::default();
+        assert_eq!(d.curve, ToneMapCurve::ExtendedReinhard);
+        assert_eq!(d.exposure.to_bits(), 1.0f64.to_bits());
+        assert_eq!(d.white_point, None);
+        assert_eq!(ToneMapCurve::default(), ToneMapCurve::ExtendedReinhard);
+        assert_eq!(
+            ToneMapCurve::ExtendedReinhard
+                .default_white_point()
+                .to_bits(),
+            4.0f64.to_bits()
+        );
+        assert_eq!(TONE_MAP_VERSION, "1");
+    }
+
+    #[test]
+    fn tone_map_param_bounds_are_2_pow_minus_24_and_2_pow_24() {
+        // SPEC-101, DEC-089 §4: the closed range [2^-24, 2^24], by bits. An
+        // f64 power of two 2^k has biased exponent 1023 + k and a zero
+        // mantissa.
+        assert_eq!(TONE_MAP_PARAM_MIN.to_bits(), (1023u64 - 24) << 52);
+        assert_eq!(TONE_MAP_PARAM_MAX.to_bits(), (1023u64 + 24) << 52);
+        // Tied to the computation: at the smallest white point, w*w is
+        // 2^-48, a normal f64, so rule 2's l / (w * w) never divides by a
+        // subnormal or zero.
+        let ww = TONE_MAP_PARAM_MIN * TONE_MAP_PARAM_MIN;
+        assert!(ww.is_normal());
+        assert_eq!(ww.to_bits(), (1023u64 - 48) << 52);
+        // The largest exposure on the largest finite input stays finite.
+        assert!((f64::from(f32::MAX) * TONE_MAP_PARAM_MAX).is_finite());
     }
 }
