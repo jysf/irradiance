@@ -7,4 +7,7 @@ Cycle prompts live in `prompts/SPEC-101-<cycle>.md`.
 
 ## Instructions
 
-_(Timeline will be populated as the architect writes each cycle's prompt.)_
+- [x] design: DEC-089, this spec (2026-11-28)
+- [ ] build: `prompts/SPEC-101-build.md`, HANDOFF-263 (run as its own Claude Code session, started by the orchestrating session, 2026-12-27)
+- [ ] verify
+- [ ] ship

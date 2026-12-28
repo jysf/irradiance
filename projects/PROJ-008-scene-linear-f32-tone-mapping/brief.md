@@ -4,8 +4,8 @@
 
 project:
   id: PROJ-008
-  status: proposed
-  activity: requirements
+  status: active
+  activity: build
   priority: medium
   target_ship: null
 
@@ -64,7 +64,7 @@ roadmap:
 # PROJ-008: Scene-linear `f32` tone mapping
 
 > **Proposed 2026-11-28.** This is a planning frame. SPEC-101 and DEC-089 are drafted at design (2026-11-28).
-> Status stays `proposed` until jysf activates it. IDs were computed from `origin/main`
+> jysf activated it on 2026-12-27 (status `active`, activity `build`), with STAGE-039. IDs were computed from `origin/main`
 > (`17ca4f2`) on 2026-11-28 (next free: STAGE-039, SPEC-101, DEC-088; SPEC-100 took DEC-088 later that day, so this project's first DEC is DEC-089). PROJ-007 and
 > STAGE-034 are open in parallel, so mint spec and DEC IDs with `just new-spec` at design
 > time, never from this file.
@@ -230,7 +230,7 @@ nothing that exists today changes.
 
 Format: `- [status] STAGE-ID — one-line summary`
 
-- [ ] STAGE-039 (proposed) — Tone-map core. Three specs, one per PR: SPEC-101, the options
+- [ ] STAGE-039 (active) — Tone-map core. Three specs, one per PR: SPEC-101, the options
   struct, the `f32` entry, its refusals and extended Reinhard, with the oracle, red-proof,
   sweep test and hashes; SPEC-102, the `[0, 1]` `f32` to sRGB16/sRGB8 encoders through the
   existing tables; SPEC-103, Hable. ~125M tokens / ~$90.
