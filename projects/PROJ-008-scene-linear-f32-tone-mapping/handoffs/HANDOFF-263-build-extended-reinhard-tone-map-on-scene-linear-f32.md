@@ -65,8 +65,8 @@ handback:
 
 ## Delegation Summary
 
-`claude-opus-5` (acting as `architect`, here the orchestrating session) hands `SPEC-101` to
-`claude-opus-5` (acting as `implementer`, a build sub-agent of that session) for the **build**
+`claude-opus-5` (acting as `architect`, the orchestrating session) hands `SPEC-101` to
+`claude-opus-5` (acting as `implementer`, a separate Claude Code session in its own worktree) for the **build**
 cycle: add `tone::tone_map_f32_into`, its options, its three refusals and extended Reinhard,
 in the shape `DEC-089` fixes, with no change to anything that exists today.
 

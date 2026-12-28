@@ -1,6 +1,6 @@
 # SPEC-101 — build cycle prompt
 
-You are the **implementer** for SPEC-101 (PROJ-008, STAGE-039), build cycle: extended Reinhard
+You are the **implementer** for SPEC-101, running as your own Claude Code session in your own worktree, (PROJ-008, STAGE-039), build cycle: extended Reinhard
 tone map on scene-linear `f32`. Everything you need is on `main` once the setup PR (this prompt,
 HANDOFF-263, PROJ-008 and STAGE-039 set active) is merged. Cut your branch
 (`feat/spec-101-extended-reinhard-tone-map`) from `origin/main` (fetch first). Use
@@ -32,8 +32,9 @@ Order of work:
    checks them.
 5. Gates (HANDOFF-263 lists them). `just test` takes no extra flag.
 6. `just advance-cycle SPEC-101 verify`, mark the timeline's build line done, fill the
-   HANDOFF-263 handback (leave `tokens_total`, `basis` and `estimated_usd` null with
-   `notes: "metered by the orchestrator from the sub-agent result"`; the orchestrating
-   session fills them), push, and open the PR. Do not merge it.
+   HANDOFF-263 handback, including a real `tokens_total` measured from your own session
+   transcript per `docs/cost-tracking.md` "Measuring a cycle" (anchor on your session's
+   scratchpad or session UUID, not a text grep; basis: transcript) and `estimated_usd` per
+   its "Pricing", then `just handback-sync SPEC-101`. Push and open the PR. Do not merge it.
 
-Cost: the orchestrating session records the real `tokens_total` from your sub-agent result.
+Cost: you are the only party that can meter this cycle; report the real number.
