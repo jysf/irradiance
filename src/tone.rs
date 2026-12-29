@@ -346,6 +346,29 @@ pub fn tone_map_f32_into(
     Ok(())
 }
 
+/// Quantise one display-linear `f32` to `u16` full scale (`DEC-105`). Stub.
+fn quantise_unit_f32(_x: f32) -> u16 {
+    0
+}
+
+/// Display-referred 16-bit sRGB `u16` from display-linear `f32`. Stub.
+///
+/// # Errors
+///
+/// None yet: stub.
+pub fn encode_srgb16_from_f32_into(_src: &[f32], _dst: &mut [u16]) -> Result<(), Error> {
+    Ok(())
+}
+
+/// Display-referred 8-bit sRGB `u8` from display-linear `f32`. Stub.
+///
+/// # Errors
+///
+/// None yet: stub.
+pub fn encode_srgb8_from_f32_into(_src: &[f32], _dst: &mut [u8]) -> Result<(), Error> {
+    Ok(())
+}
+
 #[cfg(test)]
 #[allow(
     // Test code is not a parse/decode path exercised on untrusted input
@@ -359,8 +382,8 @@ pub fn tone_map_f32_into(
 )]
 mod tests {
     use super::{
-        encode_srgb16_into, encode_srgb8_into, to_linear_f32_into, ToneMapCurve, ToneMapOptions,
-        TONE_MAP_PARAM_MAX, TONE_MAP_PARAM_MIN, TONE_MAP_VERSION,
+        encode_srgb16_into, encode_srgb8_into, quantise_unit_f32, to_linear_f32_into, ToneMapCurve,
+        ToneMapOptions, TONE_MAP_PARAM_MAX, TONE_MAP_PARAM_MIN, TONE_MAP_VERSION,
     };
     use crate::tone_table::{SRGB_ENCODE_16, SRGB_ENCODE_8};
     use crate::Error;
@@ -583,5 +606,106 @@ mod tests {
         assert_eq!(ww.to_bits(), (1023u64 - 48) << 52);
         // The largest exposure on the largest finite input stays finite.
         assert!((f64::from(f32::MAX) * TONE_MAP_PARAM_MAX).is_finite());
+    }
+
+    /// `DEC-105`'s quantiser as integer arithmetic on the bits, written from
+    /// the decision's text, not from `quantise_unit_f32`: `x <= 0 -> 0`,
+    /// `x >= 1 -> 65535`, otherwise `x * 65535` rounded half up, with `x`
+    /// read exactly as `M * 2^E` from its sign, exponent and mantissa fields.
+    fn integer_oracle(x: f32) -> u16 {
+        if x <= 0.0 {
+            return 0;
+        }
+        if x >= 1.0 {
+            return 65535;
+        }
+        let bits = x.to_bits();
+        let field = (bits >> 23) & 0xff;
+        let mantissa = u128::from(bits & 0x7f_ffff);
+        // x = m * 2^-shift exactly: a normal has the implicit bit and the
+        // exponent field e gives 2^(e - 150); a subnormal is m * 2^-149.
+        let (m, shift) = if field == 0 {
+            (mantissa, 149u32)
+        } else {
+            (mantissa | (1 << 23), 150 - field)
+        };
+        let p = m * 65535;
+        // p < 2^40, so for shift > 41 the half-up sum stays below 2^shift and
+        // the result is 0 (this also keeps the shift inside u128).
+        if shift > 41 {
+            return 0;
+        }
+        u16::try_from((p + (1u128 << (shift - 1))) >> shift).unwrap()
+    }
+
+    /// `SPEC-128` AC4's boundary sweep: for every `k` in `0..65535`, the
+    /// `f32` nearest the boundary between `q = k` and `q = k + 1` and the bit
+    /// patterns one below and one above it.
+    fn boundary_sweep() -> Vec<f32> {
+        let mut out = Vec::with_capacity(3 * 65535);
+        for k in 0..65535u32 {
+            let c = ((f64::from(k) + 0.5) / 65535.0) as f32;
+            let b = c.to_bits();
+            out.extend([b - 1, b, b + 1].map(f32::from_bits));
+        }
+        out
+    }
+
+    /// AC4's strided sweep of `[0, 1]`: every 4,099th bit pattern of
+    /// `0..=0x3f80_0000`.
+    fn strided_unit_sweep() -> Vec<f32> {
+        (0u32..=0x3f80_0000)
+            .step_by(4099)
+            .map(f32::from_bits)
+            .collect()
+    }
+
+    #[test]
+    fn quantise_unit_f32_pins_the_anchors() {
+        // SPEC-128 AC1.
+        let below_one = f32::from_bits(1.0f32.to_bits() - 1);
+        for (x, want) in [
+            (0.0f32, 0u16),
+            (1.0, 65535),
+            (0.5, 32768),
+            (f32::from_bits(0x3700_0080), 0),
+            (f32::from_bits(0x3700_0081), 1),
+            (below_one, 65535),
+            (0.75, 49151),
+        ] {
+            assert_eq!(
+                quantise_unit_f32(x),
+                want,
+                "x = {x:e} ({:#010x})",
+                x.to_bits()
+            );
+        }
+    }
+
+    #[test]
+    fn quantise_unit_f32_matches_the_integer_oracle_on_the_boundary_sweep() {
+        // SPEC-128 AC4: exact, zero tolerance.
+        let boundary = boundary_sweep();
+        assert_eq!(boundary.len(), 196_605, "the boundary sweep's size");
+        // The sweep really straddles every boundary: among each k's three
+        // points the oracle gives both k and k + 1.
+        for (k, three) in boundary.chunks(3).enumerate() {
+            let qs: Vec<u16> = three.iter().map(|&x| integer_oracle(x)).collect();
+            let k = u16::try_from(k).unwrap();
+            assert!(
+                qs.contains(&k) && qs.contains(&(k + 1)),
+                "k = {k}: the three points give {qs:?}"
+            );
+        }
+        let strided = strided_unit_sweep();
+        assert!(strided.len() > 250_000, "the strided sweep's size");
+        for x in boundary.into_iter().chain(strided) {
+            assert_eq!(
+                quantise_unit_f32(x),
+                integer_oracle(x),
+                "x = {x:e} ({:#010x})",
+                x.to_bits()
+            );
+        }
     }
 }

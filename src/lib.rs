@@ -1479,6 +1479,16 @@ pub enum Error {
         /// ±inf.
         index: usize,
     },
+
+    /// `SPEC-128`, `DEC-105`. The `src` of [`tone::encode_srgb16_from_f32_into`]
+    /// or [`tone::encode_srgb8_from_f32_into`] holds a NaN or an infinity,
+    /// which has no display value. Checked after the length; the whole input
+    /// is scanned before the first write, so nothing is written.
+    NonFiniteSrgbEncodeInput {
+        /// The lowest index, within the `src` slice passed, holding NaN or
+        /// ±inf.
+        index: usize,
+    },
 }
 
 /// Why a preview IFD's bytes are not returned as one slice (`SPEC-062`,
@@ -2158,6 +2168,12 @@ impl fmt::Display for Error {
                     "tone map input sample {index} is NaN or infinite, which has no display value"
                 )
             }
+            Error::NonFiniteSrgbEncodeInput { index } => {
+                write!(
+                    f,
+                    "sRGB encode input sample {index} is NaN or infinite, which has no display value"
+                )
+            }
         }
     }
 }
@@ -2265,7 +2281,10 @@ impl Error {
             // the caller's arguments.
             | Error::InvalidToneMapExposure { .. }
             | Error::InvalidToneMapWhitePoint { .. }
-            | Error::NonFiniteToneMapInput { .. } => ErrorKind::CallerError,
+            | Error::NonFiniteToneMapInput { .. }
+            // SPEC-128, DEC-105: the sRGB f32 encoders' input buffer is the
+            // caller's argument.
+            | Error::NonFiniteSrgbEncodeInput { .. } => ErrorKind::CallerError,
 
             // Well-formed input this library does not decode. A non-TIFF or a
             // TIFF with no RAW sensor IFD is "not a file I read", and a file
