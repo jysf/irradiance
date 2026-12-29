@@ -400,12 +400,13 @@ fn every_sign_and_exponent_never_panics() {
     let mut cases16 = 0usize;
     let mut cases8 = 0usize;
     for x in sweep_values() {
-        let want = integer_oracle(x);
         let mut d16 = [0xa5a5u16];
         let r16 = encode_srgb16_from_f32_into(&[x], &mut d16);
         let mut d8 = [0xa5u8];
         let r8 = encode_srgb8_from_f32_into(&[x], &mut d8);
         if x.is_finite() {
+            // The oracle is defined on finite input only.
+            let want = integer_oracle(x);
             assert!(r16.is_ok(), "{:#010x}: 16-bit refused", x.to_bits());
             assert!(r8.is_ok(), "{:#010x}: 8-bit refused", x.to_bits());
             assert_eq!(d16.to_vec(), table16(&[want]), "{:#010x}", x.to_bits());

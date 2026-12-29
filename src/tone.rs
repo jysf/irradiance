@@ -18,7 +18,7 @@
 //! 61966-2-1). Honouring a per-file profile/linearization curve is the next
 //! wave (`SPEC-019` Non-Goals) — there is none here to honour. See `DEC-025`.
 //!
-//! # Three representations
+//! # The representations
 //!
 //! - [`to_linear_f32_into`] — **scene-linear** `f32` in `[0.0, 1.0]`. The tone
 //!   curve is **not** applied; this is `develop_into`'s own value rescaled
@@ -31,6 +31,11 @@
 //!   unclamped plane [`crate::color::srgb_linear_plane_f32_into`] emits
 //!   (`DEC-079`) rolls off through [`ToneMapCurve::ExtendedReinhard`] instead
 //!   of clipping at white.
+//! - [`encode_srgb16_from_f32_into`] / [`encode_srgb8_from_f32_into`] —
+//!   **display-referred** 16-bit / 8-bit sRGB from **display-linear** `f32`,
+//!   such as [`tone_map_f32_into`]'s output (`SPEC-128`, `DEC-105`): each
+//!   sample is quantised to `u16` full scale by round half up in `f64`, then
+//!   looked up in the same committed tables the `u16` encoders use.
 //!
 //! # Determinism — two bases (`AC4`/`AC7`, `DEC-002`, `DEC-089`)
 //!
@@ -43,8 +48,10 @@
 //! determinism follows from the committed integer table, not from matching a
 //! runtime float; the tone map's follows from basic `f64` operations
 //! (`+ − × ÷`, no fused multiply-add, one cast to `f32`), as the colour path's
-//! does (`DEC-033`, `DEC-089`). [`TONE_MAP_VERSION`] names the tone map's
-//! arithmetic.
+//! does (`DEC-033`, `DEC-089`). The `f32` encoders' quantiser is one exact
+//! `f64` product and one rounding before the integer lookup (`DEC-105`).
+//! [`TONE_MAP_VERSION`] names the tone map's arithmetic and the `f32`
+//! encoders' quantiser.
 //!
 //! # Caller-owned buffers (`DEC-016`)
 //!
@@ -133,8 +140,9 @@ pub fn encode_srgb8_into(linear: &[u16], dst: &mut [u8]) -> Result<(), Error> {
 /// The tone map's arithmetic version (`SPEC-101`, `DEC-089` §3).
 ///
 /// Bumped by any change to a curve's arithmetic, operation order or constants
-/// (including a curve's default white point), so a caller storing tone-mapped
-/// output can tell two versions apart. The committed determinism hashes
+/// (including a curve's default white point), and the `f32` encoders'
+/// quantiser (`SPEC-128`, `DEC-105`), so a caller storing tone-mapped or
+/// encoded output can tell two versions apart. The committed determinism hashes
 /// (`tests/determinism.rs`) are recorded at this version.
 pub const TONE_MAP_VERSION: &str = "1";
 
@@ -346,27 +354,143 @@ pub fn tone_map_f32_into(
     Ok(())
 }
 
-/// Quantise one display-linear `f32` to `u16` full scale (`DEC-105`). Stub.
-fn quantise_unit_f32(_x: f32) -> u16 {
-    0
+/// Quantise one display-linear `f32` to `u16` full scale (`SPEC-128`,
+/// `DEC-105`), in this order:
+///
+/// ```text
+/// if x <= 0.0 -> q = 0
+/// if x >= 1.0 -> q = 65535
+/// q = (f64::from(x) * 65535.0 + 0.5) as u16
+/// ```
+///
+/// The product is exact in `f64` (at most 24 + 16 significant bits), so the
+/// `+ 0.5` is the only rounding; the design probe found the rule equal to an
+/// integer round-half-up oracle on every `f32` in `[0, 1]`. The two clamps are
+/// what the saturating `as` cast would do anyway; they are written out so the
+/// rule reads as documented. NaN never reaches here: the callers refuse it.
+/// The hashes pin this order: do not rearrange it.
+fn quantise_unit_f32(x: f32) -> u16 {
+    if x <= 0.0 {
+        return 0;
+    }
+    if x >= 1.0 {
+        return 65535;
+    }
+    (f64::from(x) * 65535.0 + 0.5) as u16
 }
 
-/// Display-referred 16-bit sRGB `u16` from display-linear `f32`. Stub.
-///
-/// # Errors
-///
-/// None yet: stub.
-pub fn encode_srgb16_from_f32_into(_src: &[f32], _dst: &mut [u16]) -> Result<(), Error> {
+/// The shared body of the two `f32` encoders: the length check, then the
+/// non-finite scan over the whole input, then, only if both pass, one
+/// quantise and one table lookup per sample.
+fn encode_from_f32_into<T: Copy + Default>(
+    src: &[f32],
+    dst: &mut [T],
+    table: &[T],
+) -> Result<(), Error> {
+    require_matching_length(src.len(), dst.len())?;
+    if let Some(index) = src.iter().position(|v| !v.is_finite()) {
+        return Err(Error::NonFiniteSrgbEncodeInput { index });
+    }
+    for (out, &x) in dst.iter_mut().zip(src.iter()) {
+        // `q` is a `u16`, so it is in bounds for a `[_; 65536]` table; the
+        // `.get()` keeps the path total without `indexing_slicing`, and the
+        // default fallback is unreachable, as in `encode_srgb16_into`.
+        *out = table
+            .get(usize::from(quantise_unit_f32(x)))
+            .copied()
+            .unwrap_or_default();
+    }
     Ok(())
 }
 
-/// Display-referred 8-bit sRGB `u8` from display-linear `f32`. Stub.
+/// Display-referred 16-bit sRGB `u16` from display-linear `f32` in `[0, 1]`
+/// (`SPEC-128`, `DEC-105`), such as [`tone_map_f32_into`]'s output.
+///
+/// # The rule, exactly
+///
+/// Each sample `x` is quantised to `u16` full scale (`DEC-018`) in this
+/// order, in `f64` basic operations (no fused multiply-add, no
+/// transcendental):
+///
+/// ```text
+/// if x <= 0.0 -> q = 0
+/// if x >= 1.0 -> q = 65535
+/// q = (f64::from(x) * 65535.0 + 0.5) as u16
+/// ```
+///
+/// and then looked up in the committed `SRGB_ENCODE_16` table (`DEC-025`).
+/// So the output equals [`encode_srgb16_into`] applied to `q`, bit for bit,
+/// and for every code `v`, encoding [`to_linear_f32_into`]'s output for `v`
+/// gives the same bits as [`encode_srgb16_into`] on `v`.
+///
+/// # Out of range
+///
+/// Negatives and `-0.0` encode as `q = 0`. Finite values at or above 1.0
+/// clip to `q = 65535`: this encoder does no highlight roll-off. A caller who
+/// wants highlights rolled off, rather than clipped, calls
+/// [`tone_map_f32_into`] first. NaN and ±inf are refused, never encoded.
+///
+/// # Every sample, independently
+///
+/// Output depends on each sample alone, so encoding the input in any slices
+/// (row bands, say) gives output bit-identical to encoding it whole. A
+/// refusal's index is relative to the slice passed.
 ///
 /// # Errors
 ///
-/// None yet: stub.
-pub fn encode_srgb8_from_f32_into(_src: &[f32], _dst: &mut [u8]) -> Result<(), Error> {
-    Ok(())
+/// Checked in this order; on any refusal `dst` is not written:
+///
+/// 1. [`Error::OutputBufferWrongLength`] if `dst.len() != src.len()`.
+/// 2. [`Error::NonFiniteSrgbEncodeInput`] naming the lowest index of `src`
+///    holding NaN or ±inf. The input is scanned in full before the first
+///    write.
+pub fn encode_srgb16_from_f32_into(src: &[f32], dst: &mut [u16]) -> Result<(), Error> {
+    encode_from_f32_into(src, dst, &SRGB_ENCODE_16)
+}
+
+/// Display-referred 8-bit sRGB `u8` from display-linear `f32` in `[0, 1]`
+/// (`SPEC-128`, `DEC-105`), such as [`tone_map_f32_into`]'s output.
+///
+/// # The rule, exactly
+///
+/// Each sample `x` is quantised to the same 16-bit `q` as
+/// [`encode_srgb16_from_f32_into`], not to 8 bits directly, in this order, in
+/// `f64` basic operations (no fused multiply-add, no transcendental):
+///
+/// ```text
+/// if x <= 0.0 -> q = 0
+/// if x >= 1.0 -> q = 65535
+/// q = (f64::from(x) * 65535.0 + 0.5) as u16
+/// ```
+///
+/// and then looked up in the committed `SRGB_ENCODE_8` table (`DEC-025`).
+/// So the output equals [`encode_srgb8_into`] applied to `q`, bit for bit,
+/// and for every code `v`, encoding [`to_linear_f32_into`]'s output for `v`
+/// gives the same bits as [`encode_srgb8_into`] on `v`.
+///
+/// # Out of range
+///
+/// Negatives and `-0.0` encode as `q = 0`. Finite values at or above 1.0
+/// clip to `q = 65535` (255 out): this encoder does no highlight roll-off. A
+/// caller who wants highlights rolled off, rather than clipped, calls
+/// [`tone_map_f32_into`] first. NaN and ±inf are refused, never encoded.
+///
+/// # Every sample, independently
+///
+/// Output depends on each sample alone, so encoding the input in any slices
+/// (row bands, say) gives output bit-identical to encoding it whole. A
+/// refusal's index is relative to the slice passed.
+///
+/// # Errors
+///
+/// Checked in this order; on any refusal `dst` is not written:
+///
+/// 1. [`Error::OutputBufferWrongLength`] if `dst.len() != src.len()`.
+/// 2. [`Error::NonFiniteSrgbEncodeInput`] naming the lowest index of `src`
+///    holding NaN or ±inf. The input is scanned in full before the first
+///    write.
+pub fn encode_srgb8_from_f32_into(src: &[f32], dst: &mut [u8]) -> Result<(), Error> {
+    encode_from_f32_into(src, dst, &SRGB_ENCODE_8)
 }
 
 #[cfg(test)]
