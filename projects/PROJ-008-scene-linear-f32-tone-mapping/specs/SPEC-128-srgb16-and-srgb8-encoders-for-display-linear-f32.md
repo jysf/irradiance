@@ -77,10 +77,20 @@ cost:
       estimated_usd: null
       recorded_at: 2026-12-29
       notes: "Main-loop design on 2026-12-29 by the STAGE-039 orchestrating session (transcript 1ca9c408-059b-411f-bf83-f77669c0f8ce.jsonl), which also ran SPEC-101's cycles; its spend is recorded once, as STAGE-039 orchestration, not split here. The design ran the quantiser probe over all 1,065,353,217 f32 in [0, 1]."
+    - cycle: build
+      handoff: HANDOFF-265
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 8043727
+      estimated_usd: 6.49
+      duration_minutes: 30
+      recorded_at: 2026-12-29
+      notes: "A FLOOR measured over transcript 81eda359-4e3e-48de-b956-55bf7d191d64.jsonl (the session id in this session's tool-results and tasks paths) after the PR was opened, before the handback commit: 49 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents. Input 98, cache-creation 157,163 (all 1-hour), cache-read 7,846,672, output 39,794, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The handback commit and push come after. Determinism hashes recorded on macOS arm64; the x86_64 CI leg checks them."
   totals:
-    tokens_total: 0
-    estimated_usd: 0
-    session_count: 0
+    tokens_total: 8043727
+    estimated_usd: 6.49
+    session_count: 2
 ---
 
 # SPEC-128: sRGB16 and sRGB8 encoders for display-linear f32
