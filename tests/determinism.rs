@@ -1151,7 +1151,12 @@ fn srgb_f32_encode_hashes(input: &[f32]) -> [u64; 4] {
 /// on ubuntu-latest x86_64 too. Order: (a) 16-bit, (a) 8-bit, (b) 16-bit,
 /// (b) 8-bit. Never edit one to make a run pass; a new value needs a
 /// `TONE_MAP_VERSION` bump in the same change.
-const SRGB_F32_ENCODE_COMMITTED: [u64; 4] = [0, 0, 0, 0];
+const SRGB_F32_ENCODE_COMMITTED: [u64; 4] = [
+    0x1531_b9c0_2adf_7ad1,
+    0x9f68_f4f5_216f_ba96,
+    0x283a_3ed0_257d_e5cc,
+    0xb8bc_314e_4d2a_4b95,
+];
 
 #[test]
 fn srgb_f32_encode_hash_matches_committed() {
