@@ -154,8 +154,12 @@ evidence.
 move each hash: the curve computed in `f32` instead of `f64` (`SPEC-101` M11; measured
 at build, it differs from the true output on 641 of the 5,742 samples under `Default`
 and on 39 under the second set), and the true output with one bit of one sample in
-`(0, 1)` flipped. The `f32` mutant stays within 1 ulp of the curve, which is why the
-hash, not the oracle (`tests/tone_map_oracle.rs`, 1-ulp tolerance), is its gate.
+`(0, 1)` flipped. The hash, not the oracle (`tests/tone_map_oracle.rs`, 1-ulp tolerance),
+is the `f32` mutant's gate. The mutant is not within 1 ulp of the curve: measured over
+every non-negative finite `f32`, rule 2 computed in `f32` differs from the library by up
+to 3 ulps (8,325,378 inputs differ at the defaults, about 6.8M at white point 11.2, about
+8.3M at exposure 2; `SPEC-101/FU-1`), and applied in the library it also turns the oracle
+red. A GPU `f32` port must choose a tolerance of at least 3 ulps.
 
 ## If a hash diverges
 
