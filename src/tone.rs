@@ -184,7 +184,10 @@ pub enum ToneMapCurve {
     /// The output is in `[0, 1]` and non-decreasing in `x`. With `w = 1.0`
     /// the curve is the identity on `[0, 1]`, bit for bit, and clips above.
     /// A GPU `f32` port matches within a tolerance it chooses, not bit for
-    /// bit: the same formula in `f32` differs by up to 1 ulp on some inputs.
+    /// bit, and that tolerance must be at least 3 ulps: the same formula in
+    /// `f32` differs by up to 3 ulps, measured over every non-negative finite
+    /// `f32` (8,325,378 inputs differ at the defaults, about 6.8M at white
+    /// point 11.2, about 8.3M at exposure 2; `SPEC-101/FU-1`).
     #[default]
     ExtendedReinhard,
 }

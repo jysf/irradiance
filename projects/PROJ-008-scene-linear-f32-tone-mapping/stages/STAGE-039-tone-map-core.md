@@ -44,7 +44,12 @@ value_contribution:
 # orchestration genuinely has no observable split, add it to
 # STAGE_ORCH_COST_GRANDFATHERED by name rather than inventing a figure.
 orchestration_cost:
-  sessions: []                      # - tokens_total: N
+  sessions:                         # - tokens_total: N
+    - tokens_total: 15637789
+      estimated_usd: 12.37
+      recorded_at: 2026-12-28
+      notes: "SPEC-101 orchestration: activation, build and verify prompts and handoffs, the rustdoc 1.101 CI fix in PR 523, cycle checks. A FLOOR measured live on 2026-12-28 over the orchestrating session's transcript 1ca9c408-059b-411f-bf83-f77669c0f8ce.jsonl while it was still running (deduped by message.id, largest output each, all claude-opus-5-5, priced per docs/cost-tracking.md Pricing with 1-hour cache writes at 2x)."
+
                                     #   estimated_usd: N
                                     #   recorded_at: YYYY-MM-DD
                                     #   notes: "framing + spec breakdown"
@@ -84,11 +89,11 @@ See `PROJ-008`'s brief. This is the project's only build stage; STAGE-040 is the
 
 Format: `- [status] SPEC-ID (cycle) — one-line summary`
 
-- [ ] SPEC-101 (design) [M] — `ToneMapOptions`, `tone_map_f32_into`, its refusals and extended Reinhard, with the oracle, red-proof, sweep test and hashes; `DEC-089`
+- [x] SPEC-101 (shipped on 2026-12-28) [M] — `ToneMapOptions`, `tone_map_f32_into`, its refusals and extended Reinhard, with the oracle, red-proof, sweep test and hashes; `DEC-089`
 - [ ] (not yet written) [S] — the `[0, 1]` `f32` to sRGB16/sRGB8 encoders through the existing tables
-- [ ] (not yet written) [S] — Hable as a second `ToneMapCurve`, with default white point 11.2 through SPEC-101's shared `white_point` and no built-in exposure bias (or the bias stated in the documented formula); documents the formula exactly
+- [ ] SPEC-127 (frame) [S] — Hable as a second `ToneMapCurve`, with default white point 11.2 through SPEC-101's shared `white_point` and no built-in exposure bias (or the bias stated in the documented formula); documents the formula exactly; also owns `SPEC-101/FU-2` (a non-dyadic hash) and `FU-3` (the scan's path forms)
 
-**Count:** 0 shipped / 1 active / 2 pending
+**Count:** 1 shipped / 0 active / 2 pending
 
 ## Design Notes
 

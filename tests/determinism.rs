@@ -1056,8 +1056,10 @@ fn tone_map_hash_matches_committed() {
     );
 }
 
-/// Rule 2 computed in `f32` throughout (`SPEC-101` M11): within 1 ulp of the
-/// true curve, so the oracle cannot see it, and the hash must.
+/// Rule 2 computed in `f32` throughout (`SPEC-101` M11). Over every
+/// non-negative finite `f32` it differs from the true curve by up to 3 ulps
+/// (`SPEC-101/FU-1`), so the 1-ulp oracle does see it when it is applied in the
+/// library; the hash is still its dedicated gate.
 fn f32_arithmetic_mutant(x: f32, options: &ToneMapOptions) -> f32 {
     let e = options.exposure as f32;
     let w = options.white_point.unwrap_or(4.0) as f32;

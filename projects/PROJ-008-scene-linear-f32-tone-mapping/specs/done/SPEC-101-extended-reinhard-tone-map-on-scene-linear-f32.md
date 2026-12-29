@@ -6,19 +6,19 @@
 task:
   id: SPEC-101
   type: story                      # epic | story | task | bug | chore
-  cycle: verify  # frame | design | build | verify | ship
+  cycle: ship  # frame | design | build | verify | ship
   blocked: false
   priority: medium                 # critical | high | medium | low
   complexity: M                    # XS | S | M | L | XL | XXL — the EXPECTED size, set at design
                                    #   (XL/XXL almost certainly means it's a stage, not a spec)
-  complexity_actual: null          # stamped at ship: what it ACTUALLY took, same scale.
+  complexity_actual: M             # stamped at ship: what it ACTUALLY took, same scale.
                                    #   Expected-vs-actual drift is what `just calibration` reads.
-  verify_verdict: null             # approved | punch-list | rejected — the OUTCOME of the verify
+  verify_verdict: approved  # approved | punch-list | rejected — the OUTCOME of the verify
                                    #   cycle, stamped by `just advance-cycle` when the spec leaves
                                    #   verify (same three verdicts Prompt 4 already returns).
                                    #   Recorded in front-matter, not just prose, so "verify never
                                    #   rejects anything" stops being a hunch and becomes a number.
-  verify_rounds: []                # every verify outcome, oldest first, appended by
+  verify_rounds: [approved]  # every verify outcome, oldest first, appended by
                                    #   `just advance-cycle` each time the spec leaves verify.
                                    #   verify_verdict keeps only the LAST one, so a spec sent
                                    #   back and then approved read as "approved": irradiance's
@@ -69,30 +69,47 @@ cost:
   # under- or over-estimate. null = didn't predict.
   tokens_estimate: 30000000         # [M], PROJ-005's [M] range 17-36M
   sessions:
+    - cycle: design
+      agent: claude-opus-5
+      interface: claude-code
+      basis: null
+      tokens_total: null
+      estimated_usd: null
+      recorded_at: 2026-11-28
+      notes: "Main-loop design on 2026-11-28 (PR 378, with PROJ-008's framing and DEC-089) and the white-point revision (PR 380); not separately metered and no transcript was named for it, so no floor is recorded. The design ran the probe over all 2,139,095,040 non-negative finite f32 inputs under seven option sets."
     - cycle: build
       handoff: HANDOFF-263
       agent: claude-opus-5-5
       interface: other
       basis: transcript
-      tokens_total: 11246943
-      estimated_usd: 8.79
+      tokens_total: 13138874
+      estimated_usd: 9.99
       duration_minutes: 35
-      recorded_at: 2026-12-27
-      notes: "A FLOOR measured over transcript 84e0c442-1113-41b2-964f-c19d89390d24.jsonl (the session id in this session's tool-results and tasks paths) after the PR was opened, before the handback commit: 63 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents. Input 126, cache-creation 188,168 (all 1-hour), cache-read 11,002,406, output 56,243, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The handback commit and push come after. Determinism hashes recorded on macOS arm64; the x86_64 CI leg checks them."
+      recorded_at: 2026-12-28
+      notes: "Re-summed after the session ended, 2026-12-28, by the orchestrating session over the whole build transcript 84e0c442-1113-41b2-964f-c19d89390d24.jsonl (deduped by message.id, largest output each, all claude-opus-5-5, priced per docs/cost-tracking.md Pricing with 1-hour cache writes at 2x). The handback's 11,246,943 tokens and 8.79 USD were a live floor; duration_minutes is the handback's figure, not re-measured. The build is PR 524 (squash-merged as 88a97e2). The handback's original note follows. A FLOOR measured over transcript 84e0c442-1113-41b2-964f-c19d89390d24.jsonl (the session id in this session's tool-results and tasks paths) after the PR was opened, before the handback commit: 63 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents. Input 126, cache-creation 188,168 (all 1-hour), cache-read 11,002,406, output 56,243, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The handback commit and push come after. Determinism hashes recorded on macOS arm64; the x86_64 CI leg checks them."
     - cycle: verify
       handoff: HANDOFF-264
       agent: claude-opus-5-5
       interface: other
       basis: transcript
-      tokens_total: 7518233
-      estimated_usd: 5.97
+      tokens_total: 9402656
+      estimated_usd: 7.11
       duration_minutes: 10
       recorded_at: 2026-12-28
-      notes: "A FLOOR measured over transcript d6d8e1c7-5674-442f-aa12-65d4b011ced0.jsonl (the session id in this session's scratchpad tool-results path) after the PR was opened, before the handback commit: 48 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents. Input 98, cache-creation 154,470 (all 1-hour), cache-read 7,333,365, output 30,300, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x."
+      notes: "Re-summed after the session ended, 2026-12-28, by the orchestrating session over the whole verify transcript d6d8e1c7-5674-442f-aa12-65d4b011ced0.jsonl (deduped by message.id, largest output each, all claude-opus-5-5, priced as the build). The handback's 7,518,233 tokens and 5.97 USD were a live floor taken before the handback commit; duration_minutes is the handback's figure, not re-measured. Verdict approved at 88a97e2, one round, FU-1 to FU-3; the verify is PR 525 (squash-merged as 58ad2a8). The handback's original note follows. A FLOOR measured over transcript d6d8e1c7-5674-442f-aa12-65d4b011ced0.jsonl (the session id in this session's scratchpad tool-results path) after the PR was opened, before the handback commit: 48 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents. Input 98, cache-creation 154,470 (all 1-hour), cache-read 7,333,365, output 30,300, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x."
+    - cycle: ship
+      agent: claude-opus-5-5
+      interface: claude-code
+      basis: transcript
+      tokens_total: 4551206
+      estimated_usd: 3.72
+      recorded_at: 2026-12-28
+      notes: "A FLOOR measured live over this ship session's own transcript d6612457-8bd0-4351-8660-2ec4dd5ad6af.jsonl (the only transcript in this worktree's project directory, anchored on the session id), before the commit, push, PR and brag entry: 35 unique message.ids, largest output each, all claude-opus-5-5, no subagents. Input 70, cache-creation 107,549 (all 1-hour), cache-read 4,426,227, output 17,360, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. It fixed FU-1 (doc and comment text), framed SPEC-127 for FU-2 and FU-3, and ran the ship bookkeeping."
   totals:
-    tokens_total: 18765176
-    estimated_usd: 14.76
-    session_count: 2
+    tokens_total: 27092736
+    estimated_usd: 20.82
+    session_count: 4
+shipped_at: 2026-12-28
 ---
 
 # SPEC-101: Extended Reinhard tone map on scene-linear f32
@@ -460,7 +477,7 @@ probe or exact dyadic arithmetic):
 | M8 last bad index | `[.., NaN@3, .., inf@7]` | 3 | 7 |
 | M9 write as you go | bad at the last index | sentinel kept | `0..len−1` written |
 | M10 exclusive range ends | `exposure = MIN` | `Ok` | refused |
-| M11 `f32` arithmetic | the determinism input | committed hash | differs on 4.7M–116M inputs per configuration (probe); within 1 ulp, so the oracle is not its gate, the hash is |
+| M11 `f32` arithmetic | the determinism input | committed hash | differs on 4.7M–116M inputs per configuration (probe); up to 3 ulps over every non-negative finite `f32` (8,325,378 inputs at the defaults, about 6.8M at white point 11.2, 8.3M at exposure 2; measured at verify, `FU-1`, corrected at ship from "within 1 ulp"), so a GPU `f32` port needs a tolerance of at least 3 ulps. The hash is its gate; applied in the library it also turns the oracle red (115 points at `(1, 4)`) |
 | M12 state carried across samples (for example, a running maximum as the white point) | split at index 8 of the slice fixture | whole = sliced | the second slice differs |
 | M13 `None` read as a fixed value other than the curve's default | `x = 1, None` | 0.53125 | anything else |
 
@@ -515,4 +532,29 @@ probe or exact dyadic arithmetic):
 
 ## Reflection
 
-*Appended during **ship**.*
+*Appended during **ship**. Three questions, short answers.*
+
+1. **What would I do differently next time?**
+   — Measure an error claim over the whole input domain before writing it into a doc. The design
+   probe compared the library with an independent `f64` form over every non-negative finite
+   `f32`, but the "within 1 ulp" figure for the `f32` port came from the in-test mutant on the
+   dyadic hash configurations and was written into the rustdoc, `docs/determinism.md`, the
+   test comment and this spec's M11 row as if it were general. The verify measured up to 3 ulps
+   (FU-1). Fixed at this ship, doc and comment text only.
+
+2. **Does any template, constraint, or decision need updating?**
+   — `DEC-089` is accepted at this ship, unchanged. No template change. FU-2 shows that a hash
+   built only from dyadic option values pins less operation order than it looks; that is one
+   instance, owned by SPEC-127, not yet a pattern worth a signal.
+
+3. **Is there a follow-up spec to write now?**
+   — SPEC-127 (Hable), framed at this ship in `STAGE-039`, owns FU-2 and FU-3. The encoder spec
+   is still to be minted at its own design.
+
+## Follow-ups
+
+| id | finding | disposition |
+|---|---|---|
+| `FU-1` | The `f32`-port claim "within 1 ulp" was false: rule 2 in `f32` differs by up to 3 ulps over every non-negative finite `f32` | `fixed` at ship — `src/tone.rs` (`ToneMapCurve::ExtendedReinhard` rustdoc), `docs/determinism.md` (the tone-map red-proof paragraph), `tests/determinism.rs` (the `f32_arithmetic_mutant` comment) and this spec's M11 row |
+| `FU-2` | Both hash option sets are dyadic, so `l / (w * w)` against `l / w / w` survives every test; a third hash at a non-dyadic white point (11.2) would pin it | `spec: SPEC-127` |
+| `FU-3` | The source scan matches `.mul_add(` and `.powf(` but not the path forms `f64::mul_add(` and `f64::powf(` | `spec: SPEC-127` |
