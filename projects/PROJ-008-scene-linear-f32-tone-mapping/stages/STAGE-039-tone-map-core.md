@@ -90,10 +90,10 @@ See `PROJ-008`'s brief. This is the project's only build stage; STAGE-040 is the
 Format: `- [status] SPEC-ID (cycle) — one-line summary`
 
 - [x] SPEC-101 (shipped on 2026-12-28) [M] — `ToneMapOptions`, `tone_map_f32_into`, its refusals and extended Reinhard, with the oracle, red-proof, sweep test and hashes; `DEC-089`
-- [ ] (not yet written) [S] — the `[0, 1]` `f32` to sRGB16/sRGB8 encoders through the existing tables
+- [ ] SPEC-128 (build, after its design PR merges) [S] — `encode_srgb16_from_f32_into` / `encode_srgb8_from_f32_into`: the `[0, 1]` `f32` to sRGB16/sRGB8 encoders, quantising round half up in `f64` to `u16` and looking up the existing tables; `DEC-105`
 - [ ] SPEC-127 (frame) [S] — Hable as a second `ToneMapCurve`, with default white point 11.2 through SPEC-101's shared `white_point` and no built-in exposure bias (or the bias stated in the documented formula); documents the formula exactly; also owns `SPEC-101/FU-2` (a non-dyadic hash) and `FU-3` (the scan's path forms)
 
-**Count:** 1 shipped / 0 active / 2 pending
+**Count:** 1 shipped / 1 active / 1 pending
 
 ## Design Notes
 
@@ -106,7 +106,8 @@ Format: `- [status] SPEC-ID (cycle) — one-line summary`
   and Hable "SPEC-103", but those IDs were minted before PROJ-007 took SPEC-102 to SPEC-106.
   The encoder and Hable specs must mint their real IDs with `just new-spec` at design. SPEC-101
   is left as written; read its "SPEC-102" and "SPEC-103" as "the encoder spec" and "the Hable
-  spec".
+  spec". The encoder spec minted SPEC-128 on 2026-12-29 and Hable minted SPEC-127 at SPEC-101's
+  ship.
 
 ## Dependencies
 
