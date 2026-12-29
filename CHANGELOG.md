@@ -25,6 +25,18 @@ the patch lane files fixes here (`[Unreleased] → Fixed`), and a release spec
   (the lowest index holding NaN or an infinity); nothing is written on a refusal.
   `Error` is `#[non_exhaustive]`, so this is additive. No existing function, table,
   `develop_into` output or determinism hash changes.
+- **sRGB encoders for display-linear `f32`** (SPEC-128, PROJ-008, DEC-105).
+  `tone::encode_srgb16_from_f32_into` and `tone::encode_srgb8_from_f32_into` encode
+  `[0, 1]` `f32`, such as `tone_map_f32_into`'s output, to 16-bit and 8-bit sRGB. Each
+  sample is quantised to `u16` full scale by round half up in `f64` and looked up in the
+  same committed tables `encode_srgb16_into` / `encode_srgb8_into` use, so the output
+  equals those encoders applied to the quantised value, bit for bit. Negatives and
+  `-0.0` encode as black; values at or above 1.0 clip to white, so call
+  `tone_map_f32_into` first to roll highlights off. One new `Error` variant,
+  `NonFiniteSrgbEncodeInput` (`CallerError`), naming the lowest index holding NaN or an
+  infinity; the length is checked first and nothing is written on a refusal.
+  `TONE_MAP_VERSION` now also names the quantiser and stays `"1"`. No existing
+  function, table or determinism hash changes.
 
 ## [0.3.1] - 2026-12-10
 

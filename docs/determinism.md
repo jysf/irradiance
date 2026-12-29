@@ -53,6 +53,7 @@ local kernel mutants (each reverted) also went red: the `to_linear_f32_into` div
 | `tone::to_linear_f32_into` | **one IEEE `f32` division per sample**: `f32::from(sample) / 65535.0`. `65535.0` and every `u16` are exact in `f32`, and IEEE 754 requires division to be correctly rounded, so the result is the same on every conforming arch. No FMA (Rust never contracts `a / b` into anything else), no transcendental. | **measured** |
 | `tone::encode_srgb16_into` / `encode_srgb8_into` | integer lookup into the committed `tone_table` (the `powf` ran once, in the generator) | not hashed here; integer by construction |
 | `tone::tone_map_f32_into` (`SPEC-101`, `DEC-089`) | `f64` basic operations only, in a fixed order: `l = f64::from(x)·e`, then `(l·(1 + l/(w·w))) / (1 + l)`, one IEEE round-to-nearest-even cast to `f32`; `x ≤ 0 → +0.0`, `l ≥ w → 1.0`. No `a·b + c` pair, so nothing an FMA could fuse (the source scan bans `.mul_add(`), no transcendental. | **measured** (`SPEC-101`): two hashes on the colour fixture's `f32` plane plus the AC7 sweep, below. |
+| `tone::encode_srgb16_from_f32_into` / `encode_srgb8_from_f32_into` (`SPEC-128`, `DEC-105`) | one exact `f64` product and one rounding per sample, `(f64::from(x) * 65535.0 + 0.5) as u16` with `x <= 0 -> 0` and `x >= 1 -> 65535`, then the integer lookup into the committed `tone_table`. The product needs at most 40 significant bits, so it is exact and an FMA could not change it either; no transcendental. | **measured** (`SPEC-128`): four hashes, below. |
 | `color.rs` — the sensor-geometry plane `srgb_linear_plane_into` / `srgb_linear_plane_f32_into` (`SPEC-091`), whose `u16` pixels are `develop_color_into`'s pixels before the crop | `f64`, committed-constant matrices, basic ops only (`+ − × ÷`, polynomials as `n·n·n`), no FMA, no transcendental — `DEC-033`; the unclamped `f32` form adds one `f64 ÷ 65535` and one IEEE round-to-nearest-even cast to `f32` | **measured** (`SPEC-091`): the colour fixture below, dual-illuminant so the convergent interpolation (`DEC-076`) runs. |
 | `color.rs` — the crop/orient sink of `develop_color_into` / `develop_color_f32_into`, and `to_srgb_linear_into` | the same `f64` arithmetic; the crop is a rearrangement, `develop_color_f32_into` one more `f32 ÷` | **not hashed separately.** Same arithmetic as the measured plane (`develop_color_into`'s pixels are the plane's, cut to the crop: `tests/linear_plane.rs` AC1), but no fixture hashes these outputs themselves. |
 | `color.rs` — the mono mixer `mono_mix_row` / `mono_mix_plane_into` / `mono_mix_plane_rows_into` (`SPEC-092`, `DEC-083`) | the row: the same `f64` matrix, then `v = (w_0·M[0][i] + w_1·M[1][i]) + w_2·M[2][i]` with basic ops (no FMA) and one exact quantiser `⌊v·2^24 + 0.5⌋`; the plane: exact `i64` integer arithmetic on the traversal's integer camera triples | **measured** (`SPEC-092`): the two rows and the two mono planes of the colour fixture below. |
@@ -160,6 +161,23 @@ every non-negative finite `f32`, rule 2 computed in `f32` differs from the libra
 to 3 ulps (8,325,378 inputs differ at the defaults, about 6.8M at white point 11.2, about
 8.3M at exposure 2; `SPEC-101/FU-1`), and applied in the library it also turns the oracle
 red. A GPU `f32` port must choose a tolerance of at least 3 ulps.
+
+## The display-linear `f32` sRGB encoders (`SPEC-128`)
+
+`srgb_f32_encode_hash_matches_committed` encodes two inputs to 16-bit and 8-bit sRGB:
+(a) the tone map's hash input above, unclamped, so it holds negatives and values above
+1.0 and both clamps of the quantiser are in the hash; and (b) that input's `Default`
+tone map, the end-to-end path. Four committed hashes, asserted beside
+`TONE_MAP_VERSION == "1"`, which now also names the quantiser. The constants were
+recorded on macOS arm64; the x86_64 leg passing is the cross-arch evidence.
+
+`srgb_f32_encode_determinism_red_proof` checks the control, then requires two changes
+to move each 16-bit hash: truncation instead of round half up, computed in the test and
+put through the table (measured at build, it differs from the true output on 307 of
+input (a)'s samples and 462 of input (b)'s), and the true output with one bit of one
+sample flipped. `srgb_f32_encode_is_slice_invariant_on_the_hash_input` encodes input (a)
+in two slices at every 4,096th index and every index of the first 64, and requires the
+whole-buffer output.
 
 ## If a hash diverges
 
