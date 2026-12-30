@@ -87,10 +87,20 @@ cost:
       duration_minutes: 30
       recorded_at: 2026-12-29
       notes: "A FLOOR measured over transcript 81eda359-4e3e-48de-b956-55bf7d191d64.jsonl (the session id in this session's tool-results and tasks paths) after the PR was opened, before the handback commit: 49 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents. Input 98, cache-creation 157,163 (all 1-hour), cache-read 7,846,672, output 39,794, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The handback commit and push come after. Determinism hashes recorded on macOS arm64; the x86_64 CI leg checks them."
+    - cycle: verify
+      handoff: HANDOFF-266
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 8948735
+      estimated_usd: 6.70
+      duration_minutes: 45
+      recorded_at: 2026-12-29
+      notes: "A FLOOR measured over transcript 718b28f5-b4bf-4067-88e7-49e58d54c364.jsonl (the session id in this session's tool-results and tasks paths) before the handback commit: 56 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents. Input 112, cache-creation 156,284 (all 1-hour), cache-read 8,761,986, output 30,353, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Verdict APPROVED at 22f9f18 with FU-1 and FU-2."
   totals:
-    tokens_total: 8043727
-    estimated_usd: 6.49
-    session_count: 2
+    tokens_total: 16992462
+    estimated_usd: 13.19
+    session_count: 3
 ---
 
 # SPEC-128: sRGB16 and sRGB8 encoders for display-linear f32
