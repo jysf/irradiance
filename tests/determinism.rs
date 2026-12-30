@@ -42,7 +42,7 @@ use irradiance::develop::{develop_with_into, output_dimensions_with, DevelopOpti
 use irradiance::ifd::{Container, Rational, Sensor};
 use irradiance::plane::unpack_into;
 use irradiance::tone::{
-    encode_srgb16_from_f32_into, encode_srgb16_into, encode_srgb8_from_f32_into,
+    encode_srgb16_from_f32_into, encode_srgb16_into, encode_srgb8_from_f32_into, encode_srgb8_into,
     to_linear_f32_into, tone_map_f32_into, ToneMapOptions, TONE_MAP_VERSION,
 };
 use tiff::Order;
@@ -1179,10 +1179,11 @@ fn srgb_f32_encode_hash_matches_committed() {
     );
 }
 
-/// M1, truncation instead of round half up, computed in the test and then put
-/// through the committed table by the existing `u16` encoder.
-fn truncation_mutant_srgb16(input: &[f32]) -> Vec<u16> {
-    let q: Vec<u16> = input
+/// M1, truncation instead of round half up, computed in the test. The two
+/// mutants below put it through the committed tables by the existing `u16`
+/// encoders.
+fn truncation_quantise(input: &[f32]) -> Vec<u16> {
+    input
         .iter()
         .map(|&x| {
             if x <= 0.0 {
@@ -1193,9 +1194,22 @@ fn truncation_mutant_srgb16(input: &[f32]) -> Vec<u16> {
                 (f64::from(x) * 65535.0) as u16
             }
         })
-        .collect();
+        .collect()
+}
+
+/// M1 through `SRGB_ENCODE_16`, by `encode_srgb16_into`.
+fn truncation_mutant_srgb16(input: &[f32]) -> Vec<u16> {
+    let q = truncation_quantise(input);
     let mut out = vec![0u16; q.len()];
     encode_srgb16_into(&q, &mut out).expect("matching lengths");
+    out
+}
+
+/// M1 through `SRGB_ENCODE_8`, by `encode_srgb8_into` (`SPEC-128/FU-2`).
+fn truncation_mutant_srgb8(input: &[f32]) -> Vec<u8> {
+    let q = truncation_quantise(input);
+    let mut out = vec![0u8; q.len()];
+    encode_srgb8_into(&q, &mut out).expect("matching lengths");
     out
 }
 
@@ -1226,6 +1240,37 @@ fn srgb_f32_encode_determinism_red_proof() {
             "sRGB16 hash {i} blind to a one-bit output change"
         );
     }
+    // SPEC-128/FU-2: the two 8-bit hashes move too, so a `hash_u8` that
+    // ignored its input could not still match its constant.
+    for (i, src) in [(1usize, &input), (3, &mapped)] {
+        let truth = srgb8_from_f32(src);
+        let mutant = truncation_mutant_srgb8(src);
+        let differing = mutant.iter().zip(&truth).filter(|(m, t)| m != t).count();
+        eprintln!("srgb8 hash {i}: the truncation mutant differs on {differing} samples");
+        assert_ne!(
+            hash_u8(&mutant),
+            SRGB_F32_ENCODE_COMMITTED[i],
+            "sRGB8 hash {i} blind to truncation"
+        );
+        let mut flipped = truth;
+        flipped[0] ^= 1;
+        assert_ne!(
+            hash_u8(&flipped),
+            SRGB_F32_ENCODE_COMMITTED[i],
+            "sRGB8 hash {i} blind to a one-bit output change"
+        );
+    }
+}
+
+/// `hash_u8` reads its input: it is pinned to the same FNV-1a 64 reference
+/// vectors as `fnv1a`, and two inputs one bit apart hash apart
+/// (`SPEC-128/FU-2`).
+#[test]
+fn hash_u8_reads_its_input() {
+    assert_eq!(hash_u8(b""), 0xcbf2_9ce4_8422_2325);
+    assert_eq!(hash_u8(b"a"), 0xaf63_dc4c_8601_ec8c);
+    assert_eq!(hash_u8(b"foobar"), 0x8594_4171_f739_67e8);
+    assert_ne!(hash_u8(&[0u8, 1]), hash_u8(&[0u8, 0]));
 }
 
 #[test]
