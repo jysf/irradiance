@@ -6,19 +6,19 @@
 task:
   id: SPEC-128
   type: story                      # epic | story | task | bug | chore
-  cycle: verify  # frame | design | build | verify | ship
+  cycle: ship  # frame | design | build | verify | ship
   blocked: false
   priority: medium                 # critical | high | medium | low
   complexity: S                    # XS | S | M | L | XL | XXL — the EXPECTED size, set at design
                                    #   (XL/XXL almost certainly means it's a stage, not a spec)
-  complexity_actual: null          # stamped at ship: what it ACTUALLY took, same scale.
+  complexity_actual: S             # stamped at ship: what it ACTUALLY took, same scale.
                                    #   Expected-vs-actual drift is what `just calibration` reads.
-  verify_verdict: null             # approved | punch-list | rejected — the OUTCOME of the verify
+  verify_verdict: approved  # approved | punch-list | rejected — the OUTCOME of the verify
                                    #   cycle, stamped by `just advance-cycle` when the spec leaves
                                    #   verify (same three verdicts Prompt 4 already returns).
                                    #   Recorded in front-matter, not just prose, so "verify never
                                    #   rejects anything" stops being a hunch and becomes a number.
-  verify_rounds: []                # every verify outcome, oldest first, appended by
+  verify_rounds: [approved]  # every verify outcome, oldest first, appended by
                                    #   `just advance-cycle` each time the spec leaves verify.
                                    #   verify_verdict keeps only the LAST one, so a spec sent
                                    #   back and then approved read as "approved": irradiance's
@@ -82,25 +82,34 @@ cost:
       agent: claude-opus-5-5
       interface: other
       basis: transcript
-      tokens_total: 8043727
-      estimated_usd: 6.49
+      tokens_total: 10099510
+      estimated_usd: 7.77
       duration_minutes: 30
       recorded_at: 2026-12-29
-      notes: "A FLOOR measured over transcript 81eda359-4e3e-48de-b956-55bf7d191d64.jsonl (the session id in this session's tool-results and tasks paths) after the PR was opened, before the handback commit: 49 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents. Input 98, cache-creation 157,163 (all 1-hour), cache-read 7,846,672, output 39,794, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The handback commit and push come after. Determinism hashes recorded on macOS arm64; the x86_64 CI leg checks them."
+      notes: "Re-summed after the session ended, 2026-12-29, by the orchestrating session over the whole build transcript 81eda359-4e3e-48de-b956-55bf7d191d64.jsonl (deduped by message.id, largest output each, all claude-opus-5-5, priced per docs/cost-tracking.md Pricing with 1-hour cache writes at 2x). The handback's 8,043,727 tokens and 6.49 USD were a live floor; duration_minutes is the handback's figure, not re-measured. The build is PR 528 (squash-merged as 22f9f18). The handback's original note follows. A FLOOR measured over transcript 81eda359-4e3e-48de-b956-55bf7d191d64.jsonl (the session id in this session's tool-results and tasks paths) after the PR was opened, before the handback commit: 49 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents. Input 98, cache-creation 157,163 (all 1-hour), cache-read 7,846,672, output 39,794, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The handback commit and push come after. Determinism hashes recorded on macOS arm64; the x86_64 CI leg checks them."
     - cycle: verify
       handoff: HANDOFF-266
       agent: claude-opus-5-5
       interface: other
       basis: transcript
-      tokens_total: 8948735
-      estimated_usd: 6.70
+      tokens_total: 11372816
+      estimated_usd: 8.11
       duration_minutes: 45
       recorded_at: 2026-12-29
-      notes: "A FLOOR measured over transcript 718b28f5-b4bf-4067-88e7-49e58d54c364.jsonl (the session id in this session's tool-results and tasks paths) before the handback commit: 56 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents. Input 112, cache-creation 156,284 (all 1-hour), cache-read 8,761,986, output 30,353, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Verdict APPROVED at 22f9f18 with FU-1 and FU-2."
+      notes: "Re-summed after the session ended, 2026-12-29, by the orchestrating session over the whole verify transcript 718b28f5-b4bf-4067-88e7-49e58d54c364.jsonl (deduped by message.id, largest output each, all claude-opus-5-5, priced as the build). The handback's 8,948,735 tokens and 6.70 USD were a live floor taken before the handback commit; duration_minutes is the handback's figure, not re-measured. Verdict approved at 22f9f18, one round, FU-1 and FU-2; the verify is PR 529 (squash-merged as f63c787). The handback's original note follows. A FLOOR measured over transcript 718b28f5-b4bf-4067-88e7-49e58d54c364.jsonl (the session id in this session's tool-results and tasks paths) before the handback commit: 56 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents. Input 112, cache-creation 156,284 (all 1-hour), cache-read 8,761,986, output 30,353, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Verdict APPROVED at 22f9f18 with FU-1 and FU-2."
+    - cycle: ship
+      agent: claude-opus-5-5
+      interface: claude-code
+      basis: transcript
+      tokens_total: 4729868
+      estimated_usd: 3.72
+      recorded_at: 2026-12-29
+      notes: "A FLOOR measured live over this ship session's own transcript d406f1f6-8c23-4eff-9aa0-91bb34e90c65.jsonl (the only transcript in this worktree's project directory, anchored on the session id and on this session's scratch red-proof path), before the commit, push, PR and brag entry: 40 unique message.ids, largest output each, all claude-opus-5-5, no subagents. Input 80, cache-creation 94,485 (all 1-hour), cache-read 4,616,782, output 18,521, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. It fixed FU-1 (doc text) and FU-2 (test code, shown red on a scratch copy) and ran the ship bookkeeping."
   totals:
-    tokens_total: 16992462
-    estimated_usd: 13.19
-    session_count: 3
+    tokens_total: 26202194
+    estimated_usd: 19.60
+    session_count: 4
+shipped_at: 2026-12-29
 ---
 
 # SPEC-128: sRGB16 and sRGB8 encoders for display-linear f32
@@ -417,31 +426,44 @@ truncates.
 *Appended during **ship**. Three questions, short answers.*
 
 1. **What would I do differently next time?**
-   — <answer>
+   — Give every committed hash its own red-proof at design, not only the ones the probe was
+   about. The design's red-proof shape named only the two 16-bit hashes, so the two 8-bit
+   hashes and the new `hash_u8` helper landed with nothing showing they could move (FU-2), and
+   the module doc's "the length is the one check" claim was not re-read when the `f32`
+   encoders added a second check (FU-1). Both were fixed at this ship.
 
 2. **Does any template, constraint, or decision need updating?**
-   — <answer — if yes but not done this session, record it in
-   `/guidance/signals.yaml`: `type: lesson` (with its N-count) for a recurring
-   coding pattern, `type: process-debt` for tooling/process friction. A close
-   then forces the decision. See `docs/signals.md`.>
+   — `DEC-105` is accepted at this ship, unchanged. No template or constraint change. FU-2 is
+   the same shape as `named-tests-can-pass-vacuously` (a check that would pass whatever its
+   input), but one hash helper missing a reference vector is one instance, fixed here, not new
+   evidence worth a signal entry.
 
 3. **Is there a follow-up spec I should write now before I forget?**
-   — <answer>
+   — No. Both follow-ups are fixed at this ship. SPEC-127 (Hable) is already framed in
+   `STAGE-039`, and the tone mapper's release belongs to `STAGE-040`.
 
-4. **Where was the worst defect caught?** — one word from a fixed vocabulary so
-   the defect-escape distribution is greppable across specs:
-   `design` | `build` | `verify` | `ship` | `escaped` (reached prod/runtime) |
-   `none` (clean first try).
-   — <one word>
-   *(Runtime/operational defects — the escape-prone class — only exist once the
-   artifact meets its real host. `escaped` here is a signal to strengthen the
-   §12 behavioral pre-flight for that surface.)*
+4. **Where was the worst defect caught?**
+   — verify
+   *(FU-2, a hash with no red-proof, and FU-1, a stale doc claim. Neither is a code defect, and
+   the build's one test fix in `4136c33` was caught in build.)*
 
-5. **What can a user do now that they couldn't before?** — one sentence,
-   before → after; quote the confirming number if one exists, name the outcome
-   if not. Write `none` if this spec has no user-visible outcome — that is a
-   real, greppable result, not a blank. This is the line a downstream work-log's
-   `impact` field is transcribed from, and both halves are already written above
-   (## Context is the before, ## Goal is the after): confirm the prediction,
-   don't reconstruct it from memory.
-   — <answer | none>
+5. **What can a user do now that they couldn't before?**
+   — Before, `tone_map_f32_into`'s `[0, 1]` output could not be displayed without the caller
+   writing their own quantiser. After, `tone::encode_srgb16_from_f32_into` and
+   `encode_srgb8_from_f32_into` encode it to sRGB through the committed tables, with an exact
+   round-half-up quantiser shown equal to an integer oracle over all 1,065,353,217 `f32` in
+   `[0, 1]`, deterministic across arches and refusing non-finite input.
+
+## Follow-ups
+
+| id | finding | disposition |
+|---|---|---|
+| `FU-1` | The module docs' "Caller-owned buffers" section and the `require_matching_length` doc said the length is the only check before an encoder writes; the `f32` encoders and `tone_map_f32_into` also refuse non-finite input (and the tone map bad options) first | `fixed` at ship — `src/tone.rs:56-67` (module docs) and `src/tone.rs:72-77` (`require_matching_length` doc), doc text only |
+| `FU-2` | `srgb_f32_encode_determinism_red_proof` moved only the two 16-bit hashes; the two 8-bit hashes and `hash_u8` had no red-proof, so a `hash_u8` that ignored its input would still match its constant | `fixed` at ship — `tests/determinism.rs:1208` (`truncation_mutant_srgb8`, M1 through `SRGB_ENCODE_8`), `tests/determinism.rs:1243` (the 8-bit loop: truncation and a one-LSB flip move hashes 1 and 3), `tests/determinism.rs:1269` (`hash_u8_reads_its_input`: the FNV-1a 64 reference vectors and two inputs one bit apart). Test code only, no constant changed. Shown red on a scratch copy outside the worktree: a `hash_u8` that returns a constant fails `hash_u8_reads_its_input`, the red-proof's control and the committed-hash test; a no-op flip fails the new 8-bit loop with "sRGB8 hash 1 blind to a one-bit output change" |
+
+**The verify's note (not a finding).** None of the four hashes catches M3, the rule computed
+in `f32`: it differs on only 32,768 inputs in `[0, 1]`, and none of them is in the hash
+inputs. The oracle (`encoders_match_the_integer_oracle`) and the anchors catch it exactly,
+which is where `DEC-105` puts the exactness guarantee; the hashes are a cross-arch check, not
+the exactness proof. The verify's nit (`.unwrap_or_default()` against `DEC-105`'s
+`.unwrap_or(0)`, the same value and unreachable) needs no change.

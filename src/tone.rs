@@ -56,18 +56,25 @@
 //! # Caller-owned buffers (`DEC-016`)
 //!
 //! Each encoder writes a `dst` the caller owns and sized, exactly as
-//! `plane::unpack_into` / `develop::develop_into` do. The one thing an encoder
-//! can check before writing is the length: a `dst` whose length does not equal
-//! the `linear` source returns [`Error::OutputBufferWrongLength`] — a typed
-//! error, never a panic (`no-panics-on-untrusted-input`).
+//! `plane::unpack_into` / `develop::develop_into` do. Every function here
+//! checks its preconditions before it writes anything, and reports a failed
+//! one as a typed error, never a panic (`no-panics-on-untrusted-input`). Each
+//! checks the length: a `dst` whose length does not equal the source returns
+//! [`Error::OutputBufferWrongLength`]. The length is not the only check. The
+//! `f32` encoders also refuse non-finite input
+//! ([`Error::NonFiniteSrgbEncodeInput`]), and [`tone_map_f32_into`] refuses bad
+//! options and non-finite input; each function's `# Errors` section gives its
+//! order. On any refusal `dst` is not written (`SPEC-128/FU-1`).
 
 use crate::tone_table::{SRGB_ENCODE_16, SRGB_ENCODE_8};
 use crate::Error;
 
 /// Error unless `dst` holds exactly as many elements as the `linear` source.
 ///
-/// The length is the one precondition the encoders can verify without writing
-/// into the caller's buffer; a mismatch is reported, never panicked on.
+/// Every function in this module checks the length before writing into the
+/// caller's buffer; a mismatch is reported, never panicked on. It is not the
+/// only precondition: the `f32` paths also check their input (and the tone map
+/// its options) before the first write (`SPEC-128/FU-1`).
 fn require_matching_length(expected: usize, actual: usize) -> Result<(), Error> {
     if expected != actual {
         return Err(Error::OutputBufferWrongLength { expected, actual });
