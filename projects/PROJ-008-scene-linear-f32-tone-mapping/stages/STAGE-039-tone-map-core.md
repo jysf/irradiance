@@ -49,6 +49,10 @@ orchestration_cost:
       estimated_usd: 12.37
       recorded_at: 2026-12-28
       notes: "SPEC-101 orchestration: activation, build and verify prompts and handoffs, the rustdoc 1.101 CI fix in PR 523, cycle checks. A FLOOR measured live on 2026-12-28 over the orchestrating session's transcript 1ca9c408-059b-411f-bf83-f77669c0f8ce.jsonl while it was still running (deduped by message.id, largest output each, all claude-opus-5-5, priced per docs/cost-tracking.md Pricing with 1-hour cache writes at 2x)."
+    - tokens_total: 16902531
+      estimated_usd: 16.41
+      recorded_at: 2026-12-29
+      notes: "SPEC-128 orchestration and design: the quantiser probe, SPEC-128, DEC-105, HANDOFF-265/266, the build/verify/ship prompts and cycle checks. A FLOOR: the orchestrating session 1ca9c408-059b-411f-bf83-f77669c0f8ce measured live on 2026-12-29 at 32,540,320 tokens / 28.78 USD, minus its SPEC-101 entry above (15,637,789 / 12.37), so the two entries do not double-count."
 
                                     #   estimated_usd: N
                                     #   recorded_at: YYYY-MM-DD
@@ -90,10 +94,10 @@ See `PROJ-008`'s brief. This is the project's only build stage; STAGE-040 is the
 Format: `- [status] SPEC-ID (cycle) — one-line summary`
 
 - [x] SPEC-101 (shipped on 2026-12-28) [M] — `ToneMapOptions`, `tone_map_f32_into`, its refusals and extended Reinhard, with the oracle, red-proof, sweep test and hashes; `DEC-089`
-- [ ] SPEC-128 (build, after its design PR merges) [S] — `encode_srgb16_from_f32_into` / `encode_srgb8_from_f32_into`: the `[0, 1]` `f32` to sRGB16/sRGB8 encoders, quantising round half up in `f64` to `u16` and looking up the existing tables; `DEC-105`
+- [x] SPEC-128 (shipped on 2026-12-29) [S] — `encode_srgb16_from_f32_into` / `encode_srgb8_from_f32_into`: the `[0, 1]` `f32` to sRGB16/sRGB8 encoders, quantising round half up in `f64` to `u16` and looking up the existing tables; `DEC-105`
 - [ ] SPEC-127 (frame) [S] — Hable as a second `ToneMapCurve`, with default white point 11.2 through SPEC-101's shared `white_point` and no built-in exposure bias (or the bias stated in the documented formula); documents the formula exactly; also owns `SPEC-101/FU-2` (a non-dyadic hash) and `FU-3` (the scan's path forms)
 
-**Count:** 1 shipped / 1 active / 1 pending
+**Count:** 2 shipped / 0 active / 1 pending
 
 ## Design Notes
 

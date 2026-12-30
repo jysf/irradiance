@@ -21,7 +21,7 @@ repo:
 created_at: 2026-12-29
 supersedes: null                   # additive; DEC-018, DEC-025 and DEC-089 stay active and unamended
 superseded_by: null
-status: proposed                   # proposed at SPEC-128's design, 2026-12-29
+status: accepted                   # proposed at SPEC-128's design, 2026-12-29; accepted at its ship
 deciders: [claude, jysf]
 
 affected_scope:
