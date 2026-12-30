@@ -48,7 +48,7 @@ It is deliberately a **library, not an application**
 - **Edition 2021**, MSRV `1.90` (the measured floor; the true floor is lower
   but unmeasured — see [`Cargo.toml`](Cargo.toml)).
 
-> **Status:** early (0.3.0, on crates.io). Uncompressed **monochrome** and
+> **Status:** early (0.3.2, on crates.io). Uncompressed **monochrome** and
 > **Bayer** DNG develop work end to end. Sensor planes stored as strips or
 > **tiles**, uncompressed or `Compression 7` (lossless-JPEG, SOF-3), decode
 > bit-exact through the public `plane::unpack_into`, and can be split into
@@ -71,7 +71,11 @@ It is deliberately a **library, not an application**
 > ([below](#mixing-a-colour-dng-to-monochrome)), adds a threaded develop, applies
 > the Leica colour opcodes so the Leica Q2, Q3, SL3, M10 and M11 colour files
 > develop, and is a minor release because some results change: see
-> [`CHANGELOG.md`](CHANGELOG.md). Size the plane
+> [`CHANGELOG.md`](CHANGELOG.md). 0.3.1 skips an optional colour opcode whose
+> parameters cannot be read, as 0.2.7 did. 0.3.2 adds a scene-linear `f32` tone
+> map (`tone::tone_map_f32_into`, extended Reinhard), so values above 1.0 roll
+> off instead of clipping at white, and encoders from its `[0, 1]` `f32` output
+> to 8- and 16-bit sRGB through the existing tables. Size the plane
 > buffer with `plane::validate` first: it checks the layout and your own pixel budget
 > before you allocate. See
 > [tested DNG modes](#tested-dng-modes), [`CHANGELOG.md`](CHANGELOG.md) and
@@ -420,9 +424,11 @@ waves:
 - **`PROJ-007` — colour CFA DNG writer** *(active, design)*: extend the opt-in
   `write` feature to write a colour filter array plane with its colour tags.
   Not released.
-- **`PROJ-008` — scene-linear `f32` tone mapping** *(proposed)*: a `tone` entry
-  that display-encodes scene-linear `f32` values above 1.0 instead of clipping
-  them. Not started.
+- **`PROJ-008` — scene-linear `f32` tone mapping** *(active; first part released
+  in 0.3.2)*: a `tone` entry that display-encodes scene-linear `f32` values above
+  1.0 instead of clipping them. Extended Reinhard and the `f32` sRGB encoders are
+  released in 0.3.2 (`SPEC-101`, `SPEC-128`); Hable (`SPEC-127`) is planned for a
+  later release.
 
 Intentionally **not** implemented yet (by design, not omission): lossless-JPEG
 component layouts other than `Nf = 1` and `Nf = 2`, compressions other than `1` and `7`,

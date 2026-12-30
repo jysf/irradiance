@@ -112,6 +112,10 @@ Format: `- [status] SPEC-ID (cycle) — one-line summary`
   is left as written; read its "SPEC-102" and "SPEC-103" as "the encoder spec" and "the Hable
   spec". The encoder spec minted SPEC-128 on 2026-12-29 and Hable minted SPEC-127 at SPEC-101's
   ship.
+- **Release split (2026-12-30).** The maintainer chose to release SPEC-101 and SPEC-128 as 0.3.2
+  (STAGE-040) without waiting for Hable. SPEC-127 moves to a later release, and this stage
+  stays active for it; it does not gate STAGE-040. `ToneMapCurve` is `#[non_exhaustive]`, so
+  Hable is additive whenever it ships.
 
 ## Dependencies
 
@@ -119,7 +123,8 @@ Format: `- [status] SPEC-ID (cycle) — one-line summary`
 - PROJ-001's `tone` module and tables (`DEC-025`); PROJ-006's unclamped `f32` plane (`DEC-079`).
 
 ### Enables
-- STAGE-040, the 0.2.x release of the tone mapper.
+- STAGE-040, the 0.3.2 release of SPEC-101 and SPEC-128 (written "0.2.x" before 0.3.0
+  shipped). Since 2026-12-30 it no longer waits for this stage; Hable ships in a later release.
 
 ## Stage-Level Reflection
 
