@@ -41,7 +41,10 @@ use irradiance::demosaic::demosaic_into;
 use irradiance::develop::{develop_with_into, output_dimensions_with, DevelopOptions};
 use irradiance::ifd::{Container, Rational, Sensor};
 use irradiance::plane::unpack_into;
-use irradiance::tone::{to_linear_f32_into, tone_map_f32_into, ToneMapOptions, TONE_MAP_VERSION};
+use irradiance::tone::{
+    encode_srgb16_from_f32_into, encode_srgb16_into, encode_srgb8_from_f32_into,
+    to_linear_f32_into, tone_map_f32_into, ToneMapOptions, TONE_MAP_VERSION,
+};
 use tiff::Order;
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -71,6 +74,11 @@ fn hash_u16(samples: &[u16]) -> u64 {
 /// comparison, so `-0.0`/`0.0` or a one-ulp difference changes the hash.
 fn hash_f32(values: &[f32]) -> u64 {
     fnv1a(values.iter().flat_map(|v| v.to_le_bytes()))
+}
+
+/// Hash a `u8` buffer as its bytes.
+fn hash_u8(samples: &[u8]) -> u64 {
+    fnv1a(samples.iter().copied())
 }
 
 /// The hash itself is pinned to the published FNV-1a 64 test vectors, so a
@@ -1108,5 +1116,137 @@ fn tone_map_determinism_red_proof() {
             TONE_MAP_COMMITTED[i],
             "tone-map hash {i} blind to a one-bit output change"
         );
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// The display-linear f32 sRGB encoders (`SPEC-128` AC7, `DEC-105`)
+// ─────────────────────────────────────────────────────────────────────────────
+
+fn srgb16_from_f32(input: &[f32]) -> Vec<u16> {
+    let mut out = vec![0u16; input.len()];
+    encode_srgb16_from_f32_into(input, &mut out).expect("the encode input is finite");
+    out
+}
+
+fn srgb8_from_f32(input: &[f32]) -> Vec<u8> {
+    let mut out = vec![0u8; input.len()];
+    encode_srgb8_from_f32_into(input, &mut out).expect("the encode input is finite");
+    out
+}
+
+/// The four hashes: the 16-bit and 8-bit encodes of (a) `tone_map_input()`
+/// itself, unclamped, and (b) its `Default` tone map, the end-to-end path.
+fn srgb_f32_encode_hashes(input: &[f32]) -> [u64; 4] {
+    let mapped = tone_map_output(input, &ToneMapOptions::default());
+    [
+        hash_u16(&srgb16_from_f32(input)),
+        hash_u8(&srgb8_from_f32(input)),
+        hash_u16(&srgb16_from_f32(&mapped)),
+        hash_u8(&srgb8_from_f32(&mapped)),
+    ]
+}
+
+/// Recorded on macOS arm64 at `SPEC-128`'s build; the CI matrix asserts them
+/// on ubuntu-latest x86_64 too. Order: (a) 16-bit, (a) 8-bit, (b) 16-bit,
+/// (b) 8-bit. Never edit one to make a run pass; a new value needs a
+/// `TONE_MAP_VERSION` bump in the same change.
+const SRGB_F32_ENCODE_COMMITTED: [u64; 4] = [
+    0x1531_b9c0_2adf_7ad1,
+    0x9f68_f4f5_216f_ba96,
+    0x283a_3ed0_257d_e5cc,
+    0xb8bc_314e_4d2a_4b95,
+];
+
+#[test]
+fn srgb_f32_encode_hash_matches_committed() {
+    assert_eq!(TONE_MAP_VERSION, "1", "recorded at TONE_MAP_VERSION 1");
+    let input = tone_map_input();
+    // Input (a) exercises both clamps of rule 2.
+    assert!(input.iter().any(|&v| v < 0.0), "the input holds a negative");
+    assert!(
+        input.iter().any(|&v| v > 1.0),
+        "the input holds a value above 1.0"
+    );
+    let actual = srgb_f32_encode_hashes(&input);
+    eprintln!(
+        "srgb f32 encode (a) 16 {:#018x} (a) 8 {:#018x} (b) 16 {:#018x} (b) 8 {:#018x}",
+        actual[0], actual[1], actual[2], actual[3]
+    );
+    assert_eq!(
+        actual, SRGB_F32_ENCODE_COMMITTED,
+        "sRGB f32 encoder hashes diverged from the committed constants"
+    );
+}
+
+/// M1, truncation instead of round half up, computed in the test and then put
+/// through the committed table by the existing `u16` encoder.
+fn truncation_mutant_srgb16(input: &[f32]) -> Vec<u16> {
+    let q: Vec<u16> = input
+        .iter()
+        .map(|&x| {
+            if x <= 0.0 {
+                0
+            } else if x >= 1.0 {
+                65535
+            } else {
+                (f64::from(x) * 65535.0) as u16
+            }
+        })
+        .collect();
+    let mut out = vec![0u16; q.len()];
+    encode_srgb16_into(&q, &mut out).expect("matching lengths");
+    out
+}
+
+#[test]
+fn srgb_f32_encode_determinism_red_proof() {
+    let input = tone_map_input();
+    let control = srgb_f32_encode_hashes(&input);
+    assert_eq!(
+        control, SRGB_F32_ENCODE_COMMITTED,
+        "control run must reproduce the committed sRGB f32 encode hashes before the red-proof means anything"
+    );
+    let mapped = tone_map_output(&input, &ToneMapOptions::default());
+    for (i, src) in [(0usize, &input), (2, &mapped)] {
+        let truth = srgb16_from_f32(src);
+        let mutant = truncation_mutant_srgb16(src);
+        let differing = mutant.iter().zip(&truth).filter(|(m, t)| m != t).count();
+        eprintln!("srgb16 hash {i}: the truncation mutant differs on {differing} samples");
+        assert_ne!(
+            hash_u16(&mutant),
+            SRGB_F32_ENCODE_COMMITTED[i],
+            "sRGB16 hash {i} blind to truncation"
+        );
+        let mut flipped = truth;
+        flipped[0] ^= 1;
+        assert_ne!(
+            hash_u16(&flipped),
+            SRGB_F32_ENCODE_COMMITTED[i],
+            "sRGB16 hash {i} blind to a one-bit output change"
+        );
+    }
+}
+
+#[test]
+fn srgb_f32_encode_is_slice_invariant_on_the_hash_input() {
+    // SPEC-128 AC8 on input (a) exactly: splits at every 4,096th index and at
+    // every index of the first 64, for both encoders.
+    let input = tone_map_input();
+    let whole16 = srgb16_from_f32(&input);
+    let whole8 = srgb8_from_f32(&input);
+    let mut splits: Vec<usize> = (1..)
+        .map(|k| k * 4096)
+        .take_while(|&s| s < input.len())
+        .collect();
+    splits.extend(0..64);
+    for at in splits {
+        let (a, b) = input.split_at(at);
+        let mut s16 = srgb16_from_f32(a);
+        s16.extend(srgb16_from_f32(b));
+        assert_eq!(s16, whole16, "16-bit, split at {at}");
+        let mut s8 = srgb8_from_f32(a);
+        s8.extend(srgb8_from_f32(b));
+        assert_eq!(s8, whole8, "8-bit, split at {at}");
     }
 }

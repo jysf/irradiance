@@ -18,7 +18,7 @@
 //! 61966-2-1). Honouring a per-file profile/linearization curve is the next
 //! wave (`SPEC-019` Non-Goals) — there is none here to honour. See `DEC-025`.
 //!
-//! # Three representations
+//! # The representations
 //!
 //! - [`to_linear_f32_into`] — **scene-linear** `f32` in `[0.0, 1.0]`. The tone
 //!   curve is **not** applied; this is `develop_into`'s own value rescaled
@@ -31,6 +31,11 @@
 //!   unclamped plane [`crate::color::srgb_linear_plane_f32_into`] emits
 //!   (`DEC-079`) rolls off through [`ToneMapCurve::ExtendedReinhard`] instead
 //!   of clipping at white.
+//! - [`encode_srgb16_from_f32_into`] / [`encode_srgb8_from_f32_into`] —
+//!   **display-referred** 16-bit / 8-bit sRGB from **display-linear** `f32`,
+//!   such as [`tone_map_f32_into`]'s output (`SPEC-128`, `DEC-105`): each
+//!   sample is quantised to `u16` full scale by round half up in `f64`, then
+//!   looked up in the same committed tables the `u16` encoders use.
 //!
 //! # Determinism — two bases (`AC4`/`AC7`, `DEC-002`, `DEC-089`)
 //!
@@ -43,8 +48,10 @@
 //! determinism follows from the committed integer table, not from matching a
 //! runtime float; the tone map's follows from basic `f64` operations
 //! (`+ − × ÷`, no fused multiply-add, one cast to `f32`), as the colour path's
-//! does (`DEC-033`, `DEC-089`). [`TONE_MAP_VERSION`] names the tone map's
-//! arithmetic.
+//! does (`DEC-033`, `DEC-089`). The `f32` encoders' quantiser is one exact
+//! `f64` product and one rounding before the integer lookup (`DEC-105`).
+//! [`TONE_MAP_VERSION`] names the tone map's arithmetic and the `f32`
+//! encoders' quantiser.
 //!
 //! # Caller-owned buffers (`DEC-016`)
 //!
@@ -133,8 +140,9 @@ pub fn encode_srgb8_into(linear: &[u16], dst: &mut [u8]) -> Result<(), Error> {
 /// The tone map's arithmetic version (`SPEC-101`, `DEC-089` §3).
 ///
 /// Bumped by any change to a curve's arithmetic, operation order or constants
-/// (including a curve's default white point), so a caller storing tone-mapped
-/// output can tell two versions apart. The committed determinism hashes
+/// (including a curve's default white point), and the `f32` encoders'
+/// quantiser (`SPEC-128`, `DEC-105`), so a caller storing tone-mapped or
+/// encoded output can tell two versions apart. The committed determinism hashes
 /// (`tests/determinism.rs`) are recorded at this version.
 pub const TONE_MAP_VERSION: &str = "1";
 
@@ -346,6 +354,145 @@ pub fn tone_map_f32_into(
     Ok(())
 }
 
+/// Quantise one display-linear `f32` to `u16` full scale (`SPEC-128`,
+/// `DEC-105`), in this order:
+///
+/// ```text
+/// if x <= 0.0 -> q = 0
+/// if x >= 1.0 -> q = 65535
+/// q = (f64::from(x) * 65535.0 + 0.5) as u16
+/// ```
+///
+/// The product is exact in `f64` (at most 24 + 16 significant bits), so the
+/// `+ 0.5` is the only rounding; the design probe found the rule equal to an
+/// integer round-half-up oracle on every `f32` in `[0, 1]`. The two clamps are
+/// what the saturating `as` cast would do anyway; they are written out so the
+/// rule reads as documented. NaN never reaches here: the callers refuse it.
+/// The hashes pin this order: do not rearrange it.
+fn quantise_unit_f32(x: f32) -> u16 {
+    if x <= 0.0 {
+        return 0;
+    }
+    if x >= 1.0 {
+        return 65535;
+    }
+    (f64::from(x) * 65535.0 + 0.5) as u16
+}
+
+/// The shared body of the two `f32` encoders: the length check, then the
+/// non-finite scan over the whole input, then, only if both pass, one
+/// quantise and one table lookup per sample.
+fn encode_from_f32_into<T: Copy + Default>(
+    src: &[f32],
+    dst: &mut [T],
+    table: &[T],
+) -> Result<(), Error> {
+    require_matching_length(src.len(), dst.len())?;
+    if let Some(index) = src.iter().position(|v| !v.is_finite()) {
+        return Err(Error::NonFiniteSrgbEncodeInput { index });
+    }
+    for (out, &x) in dst.iter_mut().zip(src.iter()) {
+        // `q` is a `u16`, so it is in bounds for a `[_; 65536]` table; the
+        // `.get()` keeps the path total without `indexing_slicing`, and the
+        // default fallback is unreachable, as in `encode_srgb16_into`.
+        *out = table
+            .get(usize::from(quantise_unit_f32(x)))
+            .copied()
+            .unwrap_or_default();
+    }
+    Ok(())
+}
+
+/// Display-referred 16-bit sRGB `u16` from display-linear `f32` in `[0, 1]`
+/// (`SPEC-128`, `DEC-105`), such as [`tone_map_f32_into`]'s output.
+///
+/// # The rule, exactly
+///
+/// Each sample `x` is quantised to `u16` full scale (`DEC-018`) in this
+/// order, in `f64` basic operations (no fused multiply-add, no
+/// transcendental):
+///
+/// ```text
+/// if x <= 0.0 -> q = 0
+/// if x >= 1.0 -> q = 65535
+/// q = (f64::from(x) * 65535.0 + 0.5) as u16
+/// ```
+///
+/// and then looked up in the committed `SRGB_ENCODE_16` table (`DEC-025`).
+/// So the output equals [`encode_srgb16_into`] applied to `q`, bit for bit,
+/// and for every code `v`, encoding [`to_linear_f32_into`]'s output for `v`
+/// gives the same bits as [`encode_srgb16_into`] on `v`.
+///
+/// # Out of range
+///
+/// Negatives and `-0.0` encode as `q = 0`. Finite values at or above 1.0
+/// clip to `q = 65535`: this encoder does no highlight roll-off. A caller who
+/// wants highlights rolled off, rather than clipped, calls
+/// [`tone_map_f32_into`] first. NaN and ±inf are refused, never encoded.
+///
+/// # Every sample, independently
+///
+/// Output depends on each sample alone, so encoding the input in any slices
+/// (row bands, say) gives output bit-identical to encoding it whole. A
+/// refusal's index is relative to the slice passed.
+///
+/// # Errors
+///
+/// Checked in this order; on any refusal `dst` is not written:
+///
+/// 1. [`Error::OutputBufferWrongLength`] if `dst.len() != src.len()`.
+/// 2. [`Error::NonFiniteSrgbEncodeInput`] naming the lowest index of `src`
+///    holding NaN or ±inf. The input is scanned in full before the first
+///    write.
+pub fn encode_srgb16_from_f32_into(src: &[f32], dst: &mut [u16]) -> Result<(), Error> {
+    encode_from_f32_into(src, dst, &SRGB_ENCODE_16)
+}
+
+/// Display-referred 8-bit sRGB `u8` from display-linear `f32` in `[0, 1]`
+/// (`SPEC-128`, `DEC-105`), such as [`tone_map_f32_into`]'s output.
+///
+/// # The rule, exactly
+///
+/// Each sample `x` is quantised to the same 16-bit `q` as
+/// [`encode_srgb16_from_f32_into`], not to 8 bits directly, in this order, in
+/// `f64` basic operations (no fused multiply-add, no transcendental):
+///
+/// ```text
+/// if x <= 0.0 -> q = 0
+/// if x >= 1.0 -> q = 65535
+/// q = (f64::from(x) * 65535.0 + 0.5) as u16
+/// ```
+///
+/// and then looked up in the committed `SRGB_ENCODE_8` table (`DEC-025`).
+/// So the output equals [`encode_srgb8_into`] applied to `q`, bit for bit,
+/// and for every code `v`, encoding [`to_linear_f32_into`]'s output for `v`
+/// gives the same bits as [`encode_srgb8_into`] on `v`.
+///
+/// # Out of range
+///
+/// Negatives and `-0.0` encode as `q = 0`. Finite values at or above 1.0
+/// clip to `q = 65535` (255 out): this encoder does no highlight roll-off. A
+/// caller who wants highlights rolled off, rather than clipped, calls
+/// [`tone_map_f32_into`] first. NaN and ±inf are refused, never encoded.
+///
+/// # Every sample, independently
+///
+/// Output depends on each sample alone, so encoding the input in any slices
+/// (row bands, say) gives output bit-identical to encoding it whole. A
+/// refusal's index is relative to the slice passed.
+///
+/// # Errors
+///
+/// Checked in this order; on any refusal `dst` is not written:
+///
+/// 1. [`Error::OutputBufferWrongLength`] if `dst.len() != src.len()`.
+/// 2. [`Error::NonFiniteSrgbEncodeInput`] naming the lowest index of `src`
+///    holding NaN or ±inf. The input is scanned in full before the first
+///    write.
+pub fn encode_srgb8_from_f32_into(src: &[f32], dst: &mut [u8]) -> Result<(), Error> {
+    encode_from_f32_into(src, dst, &SRGB_ENCODE_8)
+}
+
 #[cfg(test)]
 #[allow(
     // Test code is not a parse/decode path exercised on untrusted input
@@ -359,8 +506,8 @@ pub fn tone_map_f32_into(
 )]
 mod tests {
     use super::{
-        encode_srgb16_into, encode_srgb8_into, to_linear_f32_into, ToneMapCurve, ToneMapOptions,
-        TONE_MAP_PARAM_MAX, TONE_MAP_PARAM_MIN, TONE_MAP_VERSION,
+        encode_srgb16_into, encode_srgb8_into, quantise_unit_f32, to_linear_f32_into, ToneMapCurve,
+        ToneMapOptions, TONE_MAP_PARAM_MAX, TONE_MAP_PARAM_MIN, TONE_MAP_VERSION,
     };
     use crate::tone_table::{SRGB_ENCODE_16, SRGB_ENCODE_8};
     use crate::Error;
@@ -583,5 +730,106 @@ mod tests {
         assert_eq!(ww.to_bits(), (1023u64 - 48) << 52);
         // The largest exposure on the largest finite input stays finite.
         assert!((f64::from(f32::MAX) * TONE_MAP_PARAM_MAX).is_finite());
+    }
+
+    /// `DEC-105`'s quantiser as integer arithmetic on the bits, written from
+    /// the decision's text, not from `quantise_unit_f32`: `x <= 0 -> 0`,
+    /// `x >= 1 -> 65535`, otherwise `x * 65535` rounded half up, with `x`
+    /// read exactly as `M * 2^E` from its sign, exponent and mantissa fields.
+    fn integer_oracle(x: f32) -> u16 {
+        if x <= 0.0 {
+            return 0;
+        }
+        if x >= 1.0 {
+            return 65535;
+        }
+        let bits = x.to_bits();
+        let field = (bits >> 23) & 0xff;
+        let mantissa = u128::from(bits & 0x7f_ffff);
+        // x = m * 2^-shift exactly: a normal has the implicit bit and the
+        // exponent field e gives 2^(e - 150); a subnormal is m * 2^-149.
+        let (m, shift) = if field == 0 {
+            (mantissa, 149u32)
+        } else {
+            (mantissa | (1 << 23), 150 - field)
+        };
+        let p = m * 65535;
+        // p < 2^40, so for shift > 41 the half-up sum stays below 2^shift and
+        // the result is 0 (this also keeps the shift inside u128).
+        if shift > 41 {
+            return 0;
+        }
+        u16::try_from((p + (1u128 << (shift - 1))) >> shift).unwrap()
+    }
+
+    /// `SPEC-128` AC4's boundary sweep: for every `k` in `0..65535`, the
+    /// `f32` nearest the boundary between `q = k` and `q = k + 1` and the bit
+    /// patterns one below and one above it.
+    fn boundary_sweep() -> Vec<f32> {
+        let mut out = Vec::with_capacity(3 * 65535);
+        for k in 0..65535u32 {
+            let c = ((f64::from(k) + 0.5) / 65535.0) as f32;
+            let b = c.to_bits();
+            out.extend([b - 1, b, b + 1].map(f32::from_bits));
+        }
+        out
+    }
+
+    /// AC4's strided sweep of `[0, 1]`: every 4,099th bit pattern of
+    /// `0..=0x3f80_0000`.
+    fn strided_unit_sweep() -> Vec<f32> {
+        (0u32..=0x3f80_0000)
+            .step_by(4099)
+            .map(f32::from_bits)
+            .collect()
+    }
+
+    #[test]
+    fn quantise_unit_f32_pins_the_anchors() {
+        // SPEC-128 AC1.
+        let below_one = f32::from_bits(1.0f32.to_bits() - 1);
+        for (x, want) in [
+            (0.0f32, 0u16),
+            (1.0, 65535),
+            (0.5, 32768),
+            (f32::from_bits(0x3700_0080), 0),
+            (f32::from_bits(0x3700_0081), 1),
+            (below_one, 65535),
+            (0.75, 49151),
+        ] {
+            assert_eq!(
+                quantise_unit_f32(x),
+                want,
+                "x = {x:e} ({:#010x})",
+                x.to_bits()
+            );
+        }
+    }
+
+    #[test]
+    fn quantise_unit_f32_matches_the_integer_oracle_on_the_boundary_sweep() {
+        // SPEC-128 AC4: exact, zero tolerance.
+        let boundary = boundary_sweep();
+        assert_eq!(boundary.len(), 196_605, "the boundary sweep's size");
+        // The sweep really straddles every boundary: among each k's three
+        // points the oracle gives both k and k + 1.
+        for (k, three) in boundary.chunks(3).enumerate() {
+            let qs: Vec<u16> = three.iter().map(|&x| integer_oracle(x)).collect();
+            let k = u16::try_from(k).unwrap();
+            assert!(
+                qs.contains(&k) && qs.contains(&(k + 1)),
+                "k = {k}: the three points give {qs:?}"
+            );
+        }
+        let strided = strided_unit_sweep();
+        assert!(strided.len() > 250_000, "the strided sweep's size");
+        for x in boundary.into_iter().chain(strided) {
+            assert_eq!(
+                quantise_unit_f32(x),
+                integer_oracle(x),
+                "x = {x:e} ({:#010x})",
+                x.to_bits()
+            );
+        }
     }
 }

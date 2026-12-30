@@ -18,7 +18,7 @@ handoff:
   from_role: architect
   to_role: implementer             # implementer | verifier
   created_at: 2026-12-29
-  status: pending                  # pending | accepted | completed | rejected
+  status: completed                # pending | accepted | completed | rejected
 
 task:
   spec_id: SPEC-128
@@ -46,19 +46,19 @@ repo:
 # write why in `notes` — then set `cost.metering_source: none` in
 # .repo-context.yaml so the gate stops asking. Do not invent a number.
 handback:
-  status: null                     # completed | blocked | rejected
-  agent: null                      # the model that ACTUALLY ran (message.model) —
+  status: completed                     # completed | blocked | rejected
+  agent: claude-opus-5-5                      # the model that ACTUALLY ran (message.model) —
                                    #   to_agent above is a prediction from tier_map
   verdict: null                    # verify handoffs: approved | punch-list | rejected
-  basis: null                      # transcript | agent-result | slash-cost | api-usage | estimate
-  tokens_total: null               # REAL combined count — what cost-audit reads
-  estimated_usd: null              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
-  duration_minutes: null
-  branch: null
-  pr: null
-  completed_at: null               # YYYY-MM-DD
-  notes: null                      # if unusual; double-quote it — an unquoted " #" starts a YAML comment
-  synced_at: null                  # stamped by `just handback-sync` — do not edit
+  basis: transcript                      # transcript | agent-result | slash-cost | api-usage | estimate
+  tokens_total: 8043727               # REAL combined count — what cost-audit reads
+  estimated_usd: 6.49              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
+  duration_minutes: 30
+  branch: feat/spec-128-srgb-f32-encoders
+  pr: 528
+  completed_at: 2026-12-29               # YYYY-MM-DD
+  notes: "A FLOOR measured over transcript 81eda359-4e3e-48de-b956-55bf7d191d64.jsonl (the session id in this session's tool-results and tasks paths) after the PR was opened, before the handback commit: 49 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents. Input 98, cache-creation 157,163 (all 1-hour), cache-read 7,846,672, output 39,794, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The handback commit and push come after. Determinism hashes recorded on macOS arm64; the x86_64 CI leg checks them."                      # if unusual; double-quote it — an unquoted " #" starts a YAML comment
+  synced_at: 2026-12-29
 ---
 
 # HANDOFF-265: Build SPEC-128, sRGB16 and sRGB8 encoders for display-linear f32
@@ -204,43 +204,60 @@ If you cannot complete the task:
 
 ## Handback
 
-*Filled in by the receiving agent. The orchestrator does not reconstruct any of
-this — it transcribes it. The reflection questions are part of completion.*
-
 ### Execution notes
 
-- **Branch / PR:** [link]
-- **Completed at:** YYYY-MM-DD
-- **All acceptance criteria met?** yes/no (if no, explain)
-- **For `verify`:** the verdict — ✅ APPROVED (at commit SHA) / ⚠ PUNCH LIST / ❌ REJECTED
+- **Branch / PR:** `feat/spec-128-srgb-f32-encoders`, https://github.com/jysf/irradiance/pull/528
+- **Completed at:** 2026-12-29
+- **All acceptance criteria met?** yes. AC1 to AC10 are covered by the tests the spec lists, and all of them pass locally.
+- **Commits:** `78a7a39` has the stubs and every failing test, committed alone. `4136c33` is the implementation and rustdoc. `fad28f5` has the determinism and provenance rows and the CHANGELOG entry. `853ce3f` records the four hashes on macOS arm64. `489716a` advances the cycle to verify. The handback commit follows.
+- **Red at the tests-first commit (against the stubs).** 14 tests failed:
+  - in the unit tests: `quantise_unit_f32_pins_the_anchors` (`x = 1e0` gave 0, not 65535) and `quantise_unit_f32_matches_the_integer_oracle_on_the_boundary_sweep` (failed at `0x37000081`);
+  - in `tests/determinism.rs`: `srgb_f32_encode_hash_matches_committed` and `srgb_f32_encode_determinism_red_proof` (the placeholder constants);
+  - in `tests/srgb_f32_encode.rs`: `anchors_encode_through_the_tables`, `to_linear_f32_output_encodes_like_the_u16_encoders`, `out_of_range_finite_input_clamps`, `encoders_match_the_integer_oracle`, `refusals_come_in_rule_order`, `non_finite_input_names_the_lowest_bad_index`, `nothing_is_written_on_any_refusal`, `every_sign_and_exponent_never_panics`, `slices_give_bit_identical_output` and `rustdoc_states_the_contract`.
+
+  Three tests were green by construction at that commit, as SPEC-101's build handback predicted. The `error_kind` row landed with the stub variant. `the_oracle_is_red_on_each_designed_fault` computes its mutants in the test. `empty_buffers_are_ok` matches what a stub returning `Ok` does.
+- **Red-proof counts on the 196,605-point boundary sweep.** They match the spec exactly: M1 truncation 98,303, M2 · 65536 98,812, M3 `f32` 32,768. The reference copy of the rule gives 0 (the negative control), and one element moved by 1 gives exactly 1.
+- **Determinism hashes, recorded on macOS arm64 (aarch64).** The x86_64 CI leg checks them:
+  - (a) 16-bit: `0x1531_b9c0_2adf_7ad1`
+  - (a) 8-bit: `0x9f68_f4f5_216f_ba96`
+  - (b) 16-bit: `0x283a_3ed0_257d_e5cc`
+  - (b) 8-bit: `0xb8bc_314e_4d2a_4b95`
+
+  On the hashed inputs, the truncation mutant differs on 307 samples of input (a) and 462 of input (b).
+- **Gates, run locally on arm64, all exit 0:**
+  - `just test`: 1,330 passed, 0 failed, 1 ignored, with the Tier-B corpus at `$IRRADIANCE_CORPUS_DIR`;
+  - `just lint`, `just lint-ci`, `just lint-no-allow`, `just fmt-check`;
+  - `just doc-check`, plus stable 1.101.0 `cargo doc` with `-D warnings`;
+  - `just wasm-check`, `just msrv`, `just validate`;
+  - `just semver-check-offline 0.3.1 patch`: 229 pass, with the baseline cached.
+
+  `[dependencies]` is unchanged, the source scan's token list was not touched, and no existing hash, table or tone function changed.
 
 ### Cost self-report
 
-Mirror what you put in the `handback:` front-matter, and say where the number
-came from. **This is the number that lands in the spec** — the orchestrator
-transcribes it via `just handback-sync`, it does not estimate it.
-
-- **Tokens (total):** <real number, or null + why>
-- **Estimated USD:** <number, or null>
-- **Duration (minutes):** <estimate>
-- **Source of the number:** `/cost` | API `usage` | harness report | none available
+- **Tokens (total):** 8,043,727. This is a floor, measured before the handback commit.
+- **Estimated USD:** 6.49
+- **Duration (minutes):** about 30
+- **Source of the number:** the session transcript `81eda359-4e3e-48de-b956-55bf7d191d64.jsonl` (`basis: transcript`). Each `message.id` was counted once, at its largest `output_tokens`. There were no subagents.
 
 ### Drift and new artifacts
 
-- **New decisions emitted:**
-  - `DEC-NNN` — <title> (if any)
+- **New decisions emitted:** none. DEC-105 was proposed at design and stays proposed until ship.
 - **Deviations from spec:**
-  - [list]
-- **Follow-up work identified:**
-  - [any new specs that should be added to the stage's backlog]
+  - AC8 says "AC7's input (a)", but `tone_map_input()` is built in `tests/determinism.rs`, which `tests/srgb_f32_encode.rs` cannot reach without copying the colour fixture.
+    - `slices_give_bit_identical_output` in `tests/srgb_f32_encode.rs` therefore uses the SPEC-101 sweep's finite values (the second half of input (a)), reversed and appended, plus a ramp across `[-0.5, 1.5]`. It also keeps the relative-index refusal check.
+    - One extra test, `srgb_f32_encode_is_slice_invariant_on_the_hash_input` in `tests/determinism.rs`, checks AC8 on input (a) exactly, with splits at every 4,096th index and every index of the first 64, for both encoders.
+  - One test fix landed after the tests-first commit, in `4136c33`. `every_sign_and_exponent_never_panics` called the integer oracle before its finite check, and the oracle underflowed on NaN, whose exponent field is 255. The call now sits inside the finite branch. The stubs had failed that test earlier, on its first finite assertion, so it was red for the right reason either way.
+  - The `error_kind` count assertion moved from 90 to 91, and the `CallerError` bucket from 24 to 25. This is the moved assertion the spec lists.
+- **Follow-up work identified:** none new.
 
 ### Reflection (3 questions, short answers)
 
 1. **What was unclear in the spec or handoff that slowed you down?**
-   — <answer>
+   — Only AC8's "input (a)", because it lives in a different test binary from the test that is meant to check it. The spec could have placed that check in `tests/determinism.rs`.
 
 2. **Was there a constraint or decision that should have been listed but wasn't?**
-   — <answer>
+   — No. One small note: `cargo +1.101` does not work here, because `cargo` is not the rustup proxy. `rustup run stable cargo doc` is the working form, and stable is 1.101.0.
 
 3. **If you did this task again, what would you do differently?**
-   — <answer>
+   — I would write the oracle helpers to return `Option` on non-finite input, so the sweep test cannot misuse them, and I would start the long `just test` run in the background earlier.
