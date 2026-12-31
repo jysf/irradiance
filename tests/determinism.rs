@@ -43,7 +43,7 @@ use irradiance::ifd::{Container, Rational, Sensor};
 use irradiance::plane::unpack_into;
 use irradiance::tone::{
     encode_srgb16_from_f32_into, encode_srgb16_into, encode_srgb8_from_f32_into, encode_srgb8_into,
-    to_linear_f32_into, tone_map_f32_into, ToneMapOptions, TONE_MAP_VERSION,
+    to_linear_f32_into, tone_map_f32_into, ToneMapCurve, ToneMapOptions, TONE_MAP_VERSION,
 };
 use tiff::Order;
 
@@ -1117,6 +1117,276 @@ fn tone_map_determinism_red_proof() {
             "tone-map hash {i} blind to a one-bit output change"
         );
     }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Hable and the non-dyadic Reinhard hash (`SPEC-127` AC10, `DEC-107`,
+// `SPEC-101/FU-2`)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// Hable's two hash option sets: its defaults (exposure 1, white point `None`,
+/// so 11.2), and exposure 1.3 at white point 4, where normalising by `h(11.2)`
+/// instead of `h(w)` shows.
+fn hable_option_sets() -> [ToneMapOptions; 2] {
+    let mut defaults = ToneMapOptions::default();
+    defaults.curve = ToneMapCurve::Hable;
+    let mut white_4 = defaults;
+    white_4.exposure = 1.3;
+    white_4.white_point = Some(4.0);
+    [defaults, white_4]
+}
+
+/// Extended Reinhard at exposure 1.3 and white point 11.2: neither is a
+/// power of two, so `l / (w * w)` is not exact (`SPEC-101/FU-2`).
+fn non_dyadic_option_set() -> ToneMapOptions {
+    let mut o = ToneMapOptions::default();
+    o.exposure = 1.3;
+    o.white_point = Some(11.2);
+    o
+}
+
+fn hable_hashes(input: &[f32]) -> [u64; 2] {
+    let [a, b] = hable_option_sets();
+    [
+        hash_f32(&tone_map_output(input, &a)),
+        hash_f32(&tone_map_output(input, &b)),
+    ]
+}
+
+/// Recorded on macOS arm64 at `SPEC-127`'s build; the CI matrix asserts them
+/// on ubuntu-latest x86_64 too. Never edit one to make a run pass; a new value
+/// needs a `TONE_MAP_VERSION` bump in the same change.
+const HABLE_COMMITTED: [u64; 2] = [0, 0];
+
+/// Recorded with `HABLE_COMMITTED`, under the same rule.
+const TONE_MAP_NON_DYADIC_COMMITTED: u64 = 0;
+
+#[test]
+fn hable_hash_matches_committed() {
+    assert_eq!(TONE_MAP_VERSION, "1", "recorded at TONE_MAP_VERSION 1");
+    let input = tone_map_input();
+    // Every branch of the rule runs: x <= 0, l in (0, w), and l >= w at both
+    // white points.
+    assert!(input.iter().any(|&v| v < 0.0), "the input holds a negative");
+    assert!(
+        input.iter().any(|&v| v > 4.0 && v < 11.2),
+        "the input holds a value in (4, 11.2)"
+    );
+    assert!(
+        input.iter().any(|&v| v >= 11.2),
+        "the input holds a value >= 11.2"
+    );
+    let actual = hable_hashes(&input);
+    eprintln!(
+        "hable default {:#018x} exposure-1.3-white-4 {:#018x}",
+        actual[0], actual[1]
+    );
+    assert_eq!(
+        actual, HABLE_COMMITTED,
+        "Hable hashes diverged from the committed constants"
+    );
+}
+
+#[test]
+fn non_dyadic_tone_map_hash_matches_committed() {
+    assert_eq!(TONE_MAP_VERSION, "1", "recorded at TONE_MAP_VERSION 1");
+    let actual = hash_f32(&tone_map_output(
+        &tone_map_input(),
+        &non_dyadic_option_set(),
+    ));
+    eprintln!("tone map exposure-1.3-white-11.2 {actual:#018x}");
+    assert_eq!(
+        actual, TONE_MAP_NON_DYADIC_COMMITTED,
+        "the non-dyadic tone-map hash diverged from its committed constant"
+    );
+}
+
+/// `DEC-107`'s `h`, the base of the Hable mutants below.
+fn hable_h_rule(t: f64) -> f64 {
+    (t * (42.0 * t + 5.0)) / (t * (45.0 * t + 150.0) + 18.0)
+}
+
+/// A Hable mutant: the rule with the given `h` and a fixed normaliser choice.
+fn hable_mutant(
+    x: f32,
+    options: &ToneMapOptions,
+    h: fn(f64) -> f64,
+    bias: f64,
+    norm_w: Option<f64>,
+) -> f32 {
+    let e = options.exposure;
+    let w = options.white_point.unwrap_or(11.2);
+    if x <= 0.0 {
+        return 0.0;
+    }
+    let l = f64::from(x) * e;
+    if l >= w {
+        return 1.0;
+    }
+    (h(bias * l) / h(norm_w.unwrap_or(w))) as f32
+}
+
+/// H8: the rule computed in `f32` throughout.
+fn hable_f32_mutant(x: f32, options: &ToneMapOptions) -> f32 {
+    let h = |t: f32| (t * (42.0 * t + 5.0)) / (t * (45.0 * t + 150.0) + 18.0);
+    let e = options.exposure as f32;
+    let w = options.white_point.unwrap_or(11.2) as f32;
+    if x <= 0.0 {
+        return 0.0;
+    }
+    let l = x * e;
+    if l >= w {
+        return 1.0;
+    }
+    h(l) / h(w)
+}
+
+/// H9's `h`: the post's literal one-line form, A..F as its decimals.
+fn hable_h_literal(t: f64) -> f64 {
+    let (a, b, c, d, e, f) = (0.15, 0.50, 0.10, 0.20, 0.02, 0.30);
+    ((t * (a * t + c * b) + d * e) / (t * (a * t + b) + d * f)) - e / f
+}
+
+fn differing(a: &[f32], b: &[f32]) -> usize {
+    a.iter()
+        .zip(b)
+        .filter(|(x, y)| x.to_bits() != y.to_bits())
+        .count()
+}
+
+/// One LSB flipped in the first output strictly inside `(0, 1)`.
+fn one_lsb_flipped(mut truth: Vec<f32>) -> Vec<f32> {
+    let at = truth
+        .iter()
+        .position(|&y| y > 0.0 && y < 1.0)
+        .expect("an output strictly inside (0, 1)");
+    truth[at] = f32::from_bits(truth[at].to_bits() ^ 1);
+    truth
+}
+
+#[test]
+fn hable_determinism_red_proof() {
+    let input = tone_map_input();
+    assert_eq!(
+        hable_hashes(&input),
+        HABLE_COMMITTED,
+        "control run must reproduce the committed Hable hashes before the red-proof means anything"
+    );
+    let sets = hable_option_sets();
+    for (i, o) in sets.iter().enumerate() {
+        let truth = tone_map_output(&input, o);
+        // H8: the rule in f32.
+        let mutant: Vec<f32> = input.iter().map(|&x| hable_f32_mutant(x, o)).collect();
+        eprintln!(
+            "Hable option set {i}: the f32 mutant differs on {} samples",
+            differing(&mutant, &truth)
+        );
+        assert_ne!(
+            hash_f32(&mutant),
+            HABLE_COMMITTED[i],
+            "Hable hash {i} blind to f32 arithmetic"
+        );
+        assert_ne!(
+            hash_f32(&one_lsb_flipped(truth)),
+            HABLE_COMMITTED[i],
+            "Hable hash {i} blind to a one-bit output change"
+        );
+    }
+    let map = |o: &ToneMapOptions, h: fn(f64) -> f64, bias: f64, norm_w: Option<f64>| -> Vec<f32> {
+        input
+            .iter()
+            .map(|&x| hable_mutant(x, o, h, bias, norm_w))
+            .collect()
+    };
+    // HABLE_COMMITTED[0] moves under H2 (bias 2.0) and H9 (the literal form).
+    let [defaults, white_4] = sets;
+    assert_ne!(
+        hash_f32(&map(&defaults, hable_h_rule, 2.0, None)),
+        HABLE_COMMITTED[0],
+        "Hable hash 0 blind to a built-in exposure bias"
+    );
+    assert_ne!(
+        hash_f32(&map(&defaults, hable_h_literal, 1.0, None)),
+        HABLE_COMMITTED[0],
+        "Hable hash 0 blind to the post's literal form"
+    );
+    // HABLE_COMMITTED[1] moves under H4 (normalised by h(11.2)), and H4 at
+    // the defaults reproduces HABLE_COMMITTED[0] exactly: that is why the
+    // second option set exists.
+    assert_ne!(
+        hash_f32(&map(&white_4, hable_h_rule, 1.0, Some(11.2))),
+        HABLE_COMMITTED[1],
+        "Hable hash 1 blind to normalising by h(11.2)"
+    );
+    assert_eq!(
+        hash_f32(&map(&defaults, hable_h_rule, 1.0, Some(11.2))),
+        HABLE_COMMITTED[0],
+        "H4 at the default white point is the rule itself"
+    );
+    // The mutant base is the rule: with no fault it reproduces both hashes.
+    assert_eq!(
+        hash_f32(&map(&defaults, hable_h_rule, 1.0, None)),
+        HABLE_COMMITTED[0]
+    );
+    assert_eq!(
+        hash_f32(&map(&white_4, hable_h_rule, 1.0, None)),
+        HABLE_COMMITTED[1]
+    );
+}
+
+#[test]
+fn non_dyadic_tone_map_determinism_red_proof() {
+    let input = tone_map_input();
+    let o = non_dyadic_option_set();
+    let truth = tone_map_output(&input, &o);
+    assert_eq!(
+        hash_f32(&truth),
+        TONE_MAP_NON_DYADIC_COMMITTED,
+        "control run must reproduce the committed non-dyadic hash before the red-proof means anything"
+    );
+    // Reinhard in f32 (SPEC-101 M11).
+    let mutant: Vec<f32> = input
+        .iter()
+        .map(|&x| f32_arithmetic_mutant(x, &o))
+        .collect();
+    eprintln!(
+        "non-dyadic option set: the f32 mutant differs on {} samples",
+        differing(&mutant, &truth)
+    );
+    assert_ne!(
+        hash_f32(&mutant),
+        TONE_MAP_NON_DYADIC_COMMITTED,
+        "the non-dyadic hash is blind to f32 arithmetic"
+    );
+    assert_ne!(
+        hash_f32(&one_lsb_flipped(truth)),
+        TONE_MAP_NON_DYADIC_COMMITTED,
+        "the non-dyadic hash is blind to a one-bit output change"
+    );
+    // SPEC-101/FU-2's closure. SPEC-127's design probe found that reordering
+    // l / (w * w) to l / w / w changes 0 outputs over every non-negative finite
+    // f32 at eight option sets, (1.3, 11.2) among them: the f64 difference
+    // never crosses an f32 rounding boundary. This pins that finding. If it
+    // ever fails, the probe was wrong.
+    let (e, w) = (o.exposure, 11.2);
+    let reordered: Vec<f32> = input
+        .iter()
+        .map(|&x| {
+            if x <= 0.0 {
+                return 0.0;
+            }
+            let l = f64::from(x) * e;
+            if l >= w {
+                return 1.0;
+            }
+            ((l * (1.0 + l / w / w)) / (1.0 + l)) as f32
+        })
+        .collect();
+    assert_eq!(
+        hash_f32(&reordered),
+        TONE_MAP_NON_DYADIC_COMMITTED,
+        "Reinhard with l / w / w no longer reproduces the non-dyadic hash: SPEC-127's probe was wrong"
+    );
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

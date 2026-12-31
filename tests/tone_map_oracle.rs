@@ -20,8 +20,21 @@
 //! the test and fed to the same comparison; the shipped crate carries no
 //! fault switch and no crate copy is rebuilt. The true outputs are the green
 //! negative control (`DEC-009`).
+//!
+//! # Hable (`SPEC-127`, `DEC-107`)
+//!
+//! John Hable, "Filmic Tonemapping Operators" (filmicworlds.com, 5 May 2010):
+//! `h(x) = ((x(Ax + CB) + DE) / (x(Ax + B) + DF)) − E/F` with A 0.15, B 0.50,
+//! C 0.10, D 0.20, E 0.02, F 0.30, normalised by `h(W)`. Over a common
+//! denominator the `DE·F` and `E·DF` terms cancel, so the oracle evaluates
+//! `t((F − E)A·t + (FC − E)B) / (F(t(At + B) + DF))` with the post's decimals
+//! as written, not the library's integer coefficients, and compares within 1
+//! `f32` ulp. Its red-proof runs the same in-process shape, with each designed
+//! fault's exact disagreement count pre-registered in SPEC-127 AC4.
 
-use irradiance::tone::{tone_map_f32_into, ToneMapOptions, TONE_MAP_PARAM_MAX, TONE_MAP_PARAM_MIN};
+use irradiance::tone::{
+    tone_map_f32_into, ToneMapCurve, ToneMapOptions, TONE_MAP_PARAM_MAX, TONE_MAP_PARAM_MIN,
+};
 
 fn opts(exposure: f64, white_point: Option<f64>) -> ToneMapOptions {
     let mut o = ToneMapOptions::default();
@@ -260,6 +273,332 @@ fn the_oracle_is_red_on_each_designed_fault() {
         moved[at] = f32::from_bits(moved[at].to_bits() + step);
         assert_eq!(
             disagreements(&src, &moved, &o),
+            want,
+            "one output moved {step} ulp(s)"
+        );
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Hable (`SPEC-127` AC4, `DEC-107`)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// The post's constants, as its decimals.
+const A: f64 = 0.15;
+const B: f64 = 0.50;
+const C: f64 = 0.10;
+const D: f64 = 0.20;
+const E: f64 = 0.02;
+const F: f64 = 0.30;
+
+fn hable(exposure: f64, white_point: Option<f64>) -> ToneMapOptions {
+    let mut o = opts(exposure, white_point);
+    o.curve = ToneMapCurve::Hable;
+    o
+}
+
+/// The exposure and white point the Hable oracle reads. `None` is the post's
+/// `W = 11.2`, restated here, not read from the library.
+fn hable_params(options: &ToneMapOptions) -> (f64, f64) {
+    (options.exposure, options.white_point.unwrap_or(11.2))
+}
+
+/// The post's operator over a common denominator, from its symbols.
+fn hs(t: f64) -> f64 {
+    t * ((F - E) * A * t + (F * C - E) * B) / (F * (t * (A * t + B) + D * F))
+}
+
+/// The independent form for one input.
+fn hable_oracle(x: f32, options: &ToneMapOptions) -> f32 {
+    let (e, w) = hable_params(options);
+    if x <= 0.0 {
+        return 0.0;
+    }
+    let l = f64::from(x) * e;
+    if l >= w {
+        return 1.0;
+    }
+    (hs(l) / hs(w)) as f32
+}
+
+/// How many `(input, output)` pairs lie more than 1 ulp from the Hable oracle.
+fn hable_disagreements(inputs: &[f32], outputs: &[f32], options: &ToneMapOptions) -> usize {
+    assert_eq!(inputs.len(), outputs.len());
+    inputs
+        .iter()
+        .zip(outputs)
+        .filter(|(&x, &y)| bit_distance(y, hable_oracle(x, options)) > 1)
+        .count()
+}
+
+/// The design probe's nine Hable option sets; the first leaves the white point
+/// at `None`.
+fn nine_hable_configs() -> [ToneMapOptions; 9] {
+    [
+        hable(1.0, None),
+        hable(1.0, Some(4.0)),
+        hable(1.3, Some(11.2)),
+        hable(1.0, Some(1.0)),
+        hable(1.0, Some(TONE_MAP_PARAM_MIN)),
+        hable(1.0, Some(TONE_MAP_PARAM_MAX)),
+        hable(TONE_MAP_PARAM_MAX, Some(11.2)),
+        hable(TONE_MAP_PARAM_MIN, Some(11.2)),
+        hable(1.3, Some(4.0)),
+    ]
+}
+
+#[test]
+fn hable_matches_the_independent_form() {
+    // AC4's green run, with more than 10,000 outputs strictly inside (0, 1)
+    // at each option set.
+    let src = inputs();
+    for o in nine_hable_configs() {
+        let out = library(&src, &o);
+        assert_eq!(hable_disagreements(&src, &out, &o), 0, "{o:?}");
+        let inside = out.iter().filter(|&&y| y > 0.0 && y < 1.0).count();
+        eprintln!("{o:?}: {inside} outputs strictly inside (0, 1)");
+        assert!(
+            inside > 10_000,
+            "{o:?}: only {inside} outputs strictly inside (0, 1)"
+        );
+    }
+}
+
+// The designed faults, each the library's rule (DEC-107 §3) with one fault.
+
+/// The library's integer form, as the mutants' base.
+fn h_rule(t: f64) -> f64 {
+    (t * (42.0 * t + 5.0)) / (t * (45.0 * t + 150.0) + 18.0)
+}
+
+/// The post's literal form with the given A, B, C, D, E, F.
+fn h_literal(t: f64, k: [f64; 6]) -> f64 {
+    let [a, b, c, d, e, f] = k;
+    ((t * (a * t + c * b) + d * e) / (t * (a * t + b) + d * f)) - e / f
+}
+
+fn h1_gdc_slide_constants(x: f32, e: f64, w: f64) -> f32 {
+    // A 0.22, B 0.30, E 0.01; C, D and F as in the post.
+    let k = [0.22, 0.30, 0.10, 0.20, 0.01, 0.30];
+    if x <= 0.0 {
+        return 0.0;
+    }
+    let l = f64::from(x) * e;
+    if l >= w {
+        return 1.0;
+    }
+    (h_literal(l, k) / h_literal(w, k)) as f32
+}
+
+fn h2_bias_built_in(x: f32, e: f64, w: f64) -> f32 {
+    if x <= 0.0 {
+        return 0.0;
+    }
+    let l = f64::from(x) * e;
+    if l >= w {
+        return 1.0;
+    }
+    (h_rule(2.0 * l) / h_rule(w)) as f32
+}
+
+fn h3_not_normalised(x: f32, e: f64, w: f64) -> f32 {
+    if x <= 0.0 {
+        return 0.0;
+    }
+    let l = f64::from(x) * e;
+    if l >= w {
+        return 1.0;
+    }
+    h_rule(l) as f32
+}
+
+fn h4_normalised_at_11_2(x: f32, e: f64, w: f64) -> f32 {
+    if x <= 0.0 {
+        return 0.0;
+    }
+    let l = f64::from(x) * e;
+    if l >= w {
+        return 1.0;
+    }
+    (h_rule(l) / h_rule(11.2)) as f32
+}
+
+fn h5_no_saturation_no_clamp(x: f32, e: f64, w: f64) -> f32 {
+    if x <= 0.0 {
+        return 0.0;
+    }
+    let l = f64::from(x) * e;
+    (h_rule(l) / h_rule(w)) as f32
+}
+
+fn h6_reinhard_in_the_hable_arm(x: f32, e: f64, w: f64) -> f32 {
+    if x <= 0.0 {
+        return 0.0;
+    }
+    let l = f64::from(x) * e;
+    if l >= w {
+        return 1.0;
+    }
+    ((l * (1.0 + l / (w * w))) / (1.0 + l)) as f32
+}
+
+fn h7_exposure_ignored(x: f32, _e: f64, w: f64) -> f32 {
+    if x <= 0.0 {
+        return 0.0;
+    }
+    let l = f64::from(x);
+    if l >= w {
+        return 1.0;
+    }
+    (h_rule(l) / h_rule(w)) as f32
+}
+
+fn h8_rule_in_f32(x: f32, e: f64, w: f64) -> f32 {
+    let h = |t: f32| (t * (42.0 * t + 5.0)) / (t * (45.0 * t + 150.0) + 18.0);
+    let (e, w) = (e as f32, w as f32);
+    if x <= 0.0 {
+        return 0.0;
+    }
+    let l = x * e;
+    if l >= w {
+        return 1.0;
+    }
+    h(l) / h(w)
+}
+
+fn h9_literal_form(x: f32, e: f64, w: f64) -> f32 {
+    let k = [A, B, C, D, E, F];
+    if x <= 0.0 {
+        return 0.0;
+    }
+    let l = f64::from(x) * e;
+    if l >= w {
+        return 1.0;
+    }
+    (h_literal(l, k) / h_literal(w, k)) as f32
+}
+
+fn h10_negatives_through_the_formula(x: f32, e: f64, w: f64) -> f32 {
+    if x == 0.0 {
+        return 0.0;
+    }
+    let l = f64::from(x) * e;
+    if l >= w {
+        return 1.0;
+    }
+    (h_rule(l) / h_rule(w)) as f32
+}
+
+#[test]
+fn the_hable_oracle_is_red_on_each_designed_fault() {
+    let src = inputs();
+
+    // The negative control: the true outputs give 0 at every option set.
+    for o in nine_hable_configs() {
+        assert_eq!(
+            hable_disagreements(&src, &library(&src, &o), &o),
+            0,
+            "{o:?}"
+        );
+    }
+
+    // SPEC-127 AC4's table, each count exact.
+    let mutants: [(&str, Mutant, ToneMapOptions, usize); 11] = [
+        (
+            "H1 GDC slide constants",
+            h1_gdc_slide_constants,
+            hable(1.0, Some(11.2)),
+            16_696,
+        ),
+        (
+            "H2 exposure bias 2.0 built in",
+            h2_bias_built_in,
+            hable(1.0, Some(11.2)),
+            16_696,
+        ),
+        (
+            "H3 no normalisation by h(w)",
+            h3_not_normalised,
+            hable(1.0, Some(11.2)),
+            16_696,
+        ),
+        (
+            "H4 normalised by h(11.2)",
+            h4_normalised_at_11_2,
+            hable(1.0, Some(4.0)),
+            16_515,
+        ),
+        (
+            "H4 at the default white point",
+            h4_normalised_at_11_2,
+            hable(1.0, Some(11.2)),
+            0,
+        ),
+        (
+            "H5 no saturation and no clamp",
+            h5_no_saturation_no_clamp,
+            hable(1.0, Some(11.2)),
+            15_950,
+        ),
+        (
+            "H6 Reinhard in the Hable arm",
+            h6_reinhard_in_the_hable_arm,
+            hable(1.0, Some(11.2)),
+            16_696,
+        ),
+        (
+            "H7 exposure ignored",
+            h7_exposure_ignored,
+            hable(2.0, Some(11.2)),
+            16_696,
+        ),
+        (
+            "H8 the rule in f32",
+            h8_rule_in_f32,
+            hable(1.0, Some(11.2)),
+            329,
+        ),
+        (
+            "H9 the post's literal form",
+            h9_literal_form,
+            hable(1.0, Some(11.2)),
+            12_028,
+        ),
+        (
+            "H10 negatives through the formula",
+            h10_negatives_through_the_formula,
+            hable(1.0, Some(11.2)),
+            5,
+        ),
+    ];
+    let mut measured = Vec::new();
+    for (name, mutant, o, want) in mutants {
+        let (e, w) = hable_params(&o);
+        let out: Vec<f32> = src.iter().map(|&x| mutant(x, e, w)).collect();
+        let n = hable_disagreements(&src, &out, &o);
+        eprintln!("{name}: {n} disagreements under {o:?} (pre-registered {want})");
+        measured.push((name, n, want));
+    }
+    for (name, n, want) in measured {
+        assert_eq!(
+            n, want,
+            "{name}: measured {n}, SPEC-127 AC4 pre-registers {want}"
+        );
+    }
+
+    // The 1-ulp tolerance has teeth: one output moved 2 ulps is exactly one
+    // disagreement, and moved 1 ulp is none.
+    let o = hable(1.0, None);
+    let truth = library(&src, &o);
+    let at = truth
+        .iter()
+        .position(|&y| y > 0.25 && y < 0.75)
+        .expect("an output strictly inside (0, 1)");
+    for (step, want) in [(1u32, 0usize), (2, 1)] {
+        let mut moved = truth.clone();
+        moved[at] = f32::from_bits(moved[at].to_bits() + step);
+        assert_eq!(
+            hable_disagreements(&src, &moved, &o),
             want,
             "one output moved {step} ulp(s)"
         );

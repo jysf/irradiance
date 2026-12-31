@@ -4,6 +4,10 @@
 //! per-curve default, slice invariance, the documented contract and the
 //! no-panic sweep that stands in for a fuzz target (`DEC-089` §7).
 //!
+//! `SPEC-127` adds the same checks for [`ToneMapCurve::Hable`] (`DEC-107`):
+//! its anchors, range and order, the tiny inputs the literal form cancels on,
+//! exposure, the shared clamp and refusals, its 11.2 default and its rustdoc.
+//!
 //! Tier A only: every input is built in-test. The independent-form oracle and
 //! its red-proof are in `tests/tone_map_oracle.rs`; the cross-arch hashes are
 //! in `tests/determinism.rs`.
@@ -31,6 +35,13 @@ fn map(src: &[f32], options: &ToneMapOptions) -> Vec<f32> {
     let mut dst = vec![f32::from_bits(0x7fc0_dead); src.len()];
     tone_map_f32_into(src, &mut dst, options).expect("a valid call maps");
     dst
+}
+
+/// Hable options with the given exposure and white point.
+fn hable(exposure: f64, white_point: Option<f64>) -> ToneMapOptions {
+    let mut o = opts(exposure, white_point);
+    o.curve = ToneMapCurve::Hable;
+    o
 }
 
 fn bits(values: &[f32]) -> Vec<u32> {
@@ -371,7 +382,11 @@ fn slices_give_bit_identical_output() {
         .collect();
     splits.extend(0..64);
 
-    for o in [ToneMapOptions::default(), opts(2.0, Some(1.0))] {
+    for o in [
+        ToneMapOptions::default(),
+        opts(2.0, Some(1.0)),
+        hable(1.0, None),
+    ] {
         let whole = bits(&map(&src, &o));
         for &at in &splits {
             let (a, b) = src.split_at(at);
@@ -421,6 +436,9 @@ fn rustdoc_states_the_contract() {
         "alpha",
         "+0.0",
         "slice",
+        "(t * (42.0 * t + 5.0)) / (t * (45.0 * t + 150.0) + 18.0)",
+        "h(l) / h(w)",
+        "11.2",
     ] {
         assert!(
             doc.contains(phrase),
@@ -432,14 +450,22 @@ fn rustdoc_states_the_contract() {
 #[test]
 fn every_sign_and_exponent_never_panics() {
     // AC7, the fuzz substitute (DEC-089 §7): both signs x all 256 exponents x
-    // nine mantissas x five option sets, one sample per call.
-    let option_sets = [
-        ToneMapOptions::default(),
-        opts(TONE_MAP_PARAM_MIN, Some(TONE_MAP_PARAM_MIN)),
-        opts(TONE_MAP_PARAM_MAX, Some(TONE_MAP_PARAM_MAX)),
-        opts(TONE_MAP_PARAM_MAX, Some(TONE_MAP_PARAM_MIN)),
-        opts(TONE_MAP_PARAM_MIN, Some(TONE_MAP_PARAM_MAX)),
-    ];
+    // nine mantissas x five option sets x both curves (SPEC-127 AC8), one
+    // sample per call.
+    let mut option_sets = Vec::new();
+    for curve in [ToneMapCurve::ExtendedReinhard, ToneMapCurve::Hable] {
+        for (e, w) in [
+            (1.0, None),
+            (TONE_MAP_PARAM_MIN, Some(TONE_MAP_PARAM_MIN)),
+            (TONE_MAP_PARAM_MAX, Some(TONE_MAP_PARAM_MAX)),
+            (TONE_MAP_PARAM_MAX, Some(TONE_MAP_PARAM_MIN)),
+            (TONE_MAP_PARAM_MIN, Some(TONE_MAP_PARAM_MAX)),
+        ] {
+            let mut o = opts(e, w);
+            o.curve = curve;
+            option_sets.push(o);
+        }
+    }
     let values = sweep_values();
     assert_eq!(values.len(), SWEEP_CASES_PER_OPTION_SET);
     let mut cases = 0usize;
@@ -468,5 +494,221 @@ fn every_sign_and_exponent_never_panics() {
         let finite: Vec<f32> = values.iter().copied().filter(|v| v.is_finite()).collect();
         assert_eq!(bits(&map(&finite, o)), bits(&per_sample), "{o:?}");
     }
-    assert_eq!(cases, 23_040);
+    assert_eq!(cases, 46_080);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Hable (`SPEC-127`, `DEC-107`)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// The design probe's nine Hable `(exposure, white_point)` option sets.
+fn nine_hable_configs() -> [ToneMapOptions; 9] {
+    [
+        hable(1.0, Some(11.2)),
+        hable(1.0, Some(4.0)),
+        hable(1.3, Some(11.2)),
+        hable(1.0, Some(1.0)),
+        hable(1.0, Some(TONE_MAP_PARAM_MIN)),
+        hable(1.0, Some(TONE_MAP_PARAM_MAX)),
+        hable(TONE_MAP_PARAM_MAX, Some(11.2)),
+        hable(TONE_MAP_PARAM_MIN, Some(11.2)),
+        hable(1.3, Some(4.0)),
+    ]
+}
+
+#[test]
+fn hable_anchors_are_exact() {
+    // AC1: exact output bits, from the design probe.
+    let src = [0.5f32, 1.0, 2.0, 4.0, 8.0, 11.2, 12.0];
+    let want = [
+        0x3e30_18cfu32,
+        0x3e9b_cd48,
+        0x3efc_5fd2,
+        0x3f36_96c4,
+        0x3f6b_0405,
+        0x3f80_0000,
+        0x3f80_0000,
+    ];
+    assert_eq!(bits(&map(&src, &hable(1.0, None))), want);
+    // The f32 11.2 is below the f64 white point, so it is computed, not
+    // saturated, and the ratio rounds to 1.0.
+    assert!(f64::from(11.2f32) < 11.2);
+
+    let src = [0.5f32, 1.0, 2.0, 3.0, 4.0];
+    let want = [
+        0x3e76_e5d8u32,
+        0x3eda_716c,
+        0x3f30_ebe8,
+        0x3f5e_d3c6,
+        0x3f80_0000,
+    ];
+    assert_eq!(bits(&map(&src, &hable(1.0, Some(4.0)))), want);
+}
+
+#[test]
+fn hable_output_is_in_range_and_monotonic_on_the_strided_sweep() {
+    // AC2, at the nine probe option sets.
+    let src = strided_sweep();
+    for o in nine_hable_configs() {
+        let out = map(&src, &o);
+        for (x, y) in src.iter().zip(&out) {
+            assert!(
+                (0.0..=1.0).contains(y) && y.to_bits() != 0x8000_0000,
+                "{o:?}: {x:e} -> {y:e} is outside [0, 1]"
+            );
+        }
+        for (pair, xs) in out.windows(2).zip(src.windows(2)) {
+            assert!(
+                pair[0] <= pair[1],
+                "{o:?}: decreasing step {:e} -> {:e} at inputs {:e}, {:e}",
+                pair[0],
+                pair[1],
+                xs[0],
+                xs[1]
+            );
+        }
+    }
+}
+
+#[test]
+fn hable_tiny_inputs_do_not_cancel() {
+    // AC3: the cancellation-free form keeps tiny inputs (the post's literal
+    // form gives 0 at 1e-30).
+    let src = [1e-30f32, f32::from_bits(0x007f_ffff), f32::from_bits(1)];
+    let want = [0x0cf8_a0fdu32, 0x0031_088c, 0x0000_0000];
+    assert_eq!(bits(&map(&src, &hable(1.0, None))), want);
+}
+
+#[test]
+fn hable_exposure_scales_before_the_curve() {
+    // AC5: exposure multiplies the input, and there is no built-in bias.
+    let at_2 = map(&[0.5, 1.0, 2.0, 4.0], &hable(2.0, None));
+    let at_1 = map(&[1.0, 2.0, 4.0, 8.0], &hable(1.0, None));
+    assert_eq!(bits(&at_2), bits(&at_1));
+    assert_eq!(map(&[1.0], &hable(2.0, None))[0].to_bits(), 0x3efc_5fd2);
+    // Unbiased: exposure 1 at x = 1 is h(1) / h(w), not h(2) / h(w).
+    assert_eq!(map(&[1.0], &hable(1.0, None))[0].to_bits(), 0x3e9b_cd48);
+}
+
+#[test]
+fn hable_shares_the_clamp_and_the_refusals() {
+    // AC6: the clamp to +0.0, and DEC-089 §2's refusals in their order, with
+    // dst untouched.
+    let negatives = [
+        -0.0f32,
+        -f32::from_bits(1),
+        -f32::MIN_POSITIVE,
+        -0.5,
+        -1e30,
+        f32::MIN,
+    ];
+    for o in [
+        hable(1.0, None),
+        hable(TONE_MAP_PARAM_MAX, Some(TONE_MAP_PARAM_MIN)),
+    ] {
+        assert_eq!(bits(&map(&negatives, &o)), vec![0u32; negatives.len()]);
+    }
+
+    let sentinel = f32::from_bits(0x3f12_3456);
+    let src = [1.0f32, 2.0, 0.5, f32::NAN, 1.0, 1.0, 1.0, f32::INFINITY];
+    let untouched = |dst: &[f32]| dst.iter().all(|v| v.to_bits() == sentinel.to_bits());
+
+    let mut short = [sentinel; 7];
+    let r = tone_map_f32_into(&src, &mut short, &hable(0.0, Some(0.0)));
+    assert!(
+        matches!(r, Err(Error::InvalidToneMapExposure { .. })),
+        "{r:?}"
+    );
+    assert!(untouched(&short));
+
+    let r = tone_map_f32_into(
+        &src,
+        &mut short,
+        &hable(1.0, Some(TONE_MAP_PARAM_MAX * 2.0)),
+    );
+    assert!(
+        matches!(r, Err(Error::InvalidToneMapWhitePoint { .. })),
+        "{r:?}"
+    );
+    assert!(untouched(&short));
+
+    let r = tone_map_f32_into(&src, &mut short, &hable(1.0, None));
+    assert!(
+        matches!(
+            r,
+            Err(Error::OutputBufferWrongLength {
+                expected: 8,
+                actual: 7
+            })
+        ),
+        "{r:?}"
+    );
+    assert!(untouched(&short));
+
+    let mut exact = [sentinel; 8];
+    let r = tone_map_f32_into(&src, &mut exact, &hable(1.0, None));
+    assert_non_finite_at(r, 3, "Hable, NaN at 3 and inf at 7");
+    assert!(untouched(&exact));
+}
+
+#[test]
+fn hable_none_uses_white_point_11_2() {
+    // AC7: the per-curve default.
+    assert_eq!(
+        ToneMapCurve::Hable.default_white_point().to_bits(),
+        11.2f64.to_bits()
+    );
+    let src = strided_sweep();
+    assert_eq!(
+        bits(&map(&src, &hable(1.0, None))),
+        bits(&map(&src, &hable(1.0, Some(11.2))))
+    );
+    // The comparison can fail: white point 4 differs at x = 1.
+    assert_eq!(map(&[1.0], &hable(1.0, None))[0].to_bits(), 0x3e9b_cd48);
+    assert_eq!(
+        map(&[1.0], &hable(1.0, Some(4.0)))[0].to_bits(),
+        0x3eda_716c
+    );
+    assert_eq!(
+        ToneMapOptions::default().curve,
+        ToneMapCurve::ExtendedReinhard
+    );
+}
+
+#[test]
+fn hable_rustdoc_states_the_source() {
+    // AC13: the doc comment directly above the `Hable` variant.
+    let source = include_str!("../src/tone.rs");
+    let lines: Vec<&str> = source.lines().collect();
+    let at = lines
+        .iter()
+        .position(|l| l.trim() == "Hable,")
+        .expect("src/tone.rs declares the Hable variant");
+    let doc: Vec<&str> = lines[..at]
+        .iter()
+        .rev()
+        .take_while(|l| l.trim_start().starts_with("///"))
+        .map(|l| l.trim_start().trim_start_matches("///"))
+        .collect();
+    let doc: String = doc.into_iter().rev().collect::<Vec<_>>().join("\n");
+    for phrase in [
+        "Filmic Tonemapping Operators",
+        "2010",
+        "A = 0.15",
+        "B = 0.50",
+        "C = 0.10",
+        "D = 0.20",
+        "E = 0.02",
+        "F = 0.30",
+        "W = 11.2",
+        "E/F",
+        "42.0",
+        "ExposureBias",
+        "pow",
+    ] {
+        assert!(
+            doc.contains(phrase),
+            "the Hable variant's rustdoc does not state {phrase:?}"
+        );
+    }
 }
