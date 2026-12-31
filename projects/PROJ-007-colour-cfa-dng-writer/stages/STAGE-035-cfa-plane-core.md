@@ -23,7 +23,7 @@ shipped_at: null
 value_contribution:
   advances: "The writer can write a colour raw file at all: a 2×2 Bayer CFA plane with the colour tags a reader needs to develop it, re-wrapped from any held colour DNG bit for bit"
   delivers:
-    - "An optional CFA value on `WriteOptions`: `PhotometricInterpretation` 32803, `CFARepeatPatternDim`, `CFAPattern`, `CFAPlaneColor` and `CFALayout` 1. With `None`, the mono write is byte-identical to 0.2.7"
+    - "An optional CFA value on `WriteOptions`: `PhotometricInterpretation` 32803, `CFARepeatPatternDim`, `CFAPattern`, `CFAPlaneColor` and `CFALayout` 1. With `None`, the mono write is byte-identical to the writer's output before this stage"
     - "The colour tags as typed options, copied verbatim and shape-checked as DEC-078 reads them: `ColorMatrix1/2`, `CalibrationIlluminant1/2`, `ForwardMatrix1/2`, `CameraCalibration1/2` and their signatures, `AnalogBalance`, `AsShotNeutral`. `ColorMatrix1` is required for a CFA write"
     - "Per-channel levels under a 2×2 `BlackLevelRepeatDim`, and a RATIONAL `BlackLevel` (the Pixel 7 Pro) written exactly"
     - "All three framings (DEC-073) with the phase kept by the `ActiveArea` origin rule (DEC-040), proven on a synthetic odd-origin fixture"
@@ -82,8 +82,8 @@ and every later converter need exactly this. The held colour DNGs give it an exa
 - **Round trip.** At each framing, every held colour DNG the reader decodes is written and
   re-parsed. Samples (over the written region), levels, CFA tags, colour tags, opcode-list
   bytes, `Orientation` and crop match the source bit for bit. That is the Canon 5D3, the
-  Nikon D300S and the Pixel 3a/4a/7 Pro, plus the Leica M10 and Q2 once PROJ-006 STAGE-034
-  lands.
+  Nikon D300S and the Pixel 3a/4a/7 Pro, plus the Leica M10 and Q2 (PROJ-006 STAGE-034,
+  shipped).
 - **Develop equality.** `develop_color_into` on the written file equals the source's develop
   at the same framing. The Pixels' `GainMap` (`OpcodeList2`) and the Q2's `WarpRectilinear`
   are included.
@@ -97,7 +97,8 @@ and every later converter need exactly this. The held colour DNGs give it an exa
 - **Digest.** A written `NewRawImageDigest` is the one dng_validate computes for the file, on
   held re-wraps and on a processed plane. A red-proof shows that a digest copied from the source
   onto changed samples fails dng_validate.
-- **Mono unchanged.** Every existing mono output hash is the same as 0.2.7's.
+- **Mono unchanged.** Every existing mono output hash is the same as on `main` at SPEC-102's
+  base (DEC-099 changed some of 0.2.7's version bytes).
 - **Panic-freedom, determinism, semver.** As for STAGE-017: the fuzz target covers the CFA
   and colour options, identical input gives identical bytes, and new types are
   `#[non_exhaustive]`.
@@ -118,7 +119,7 @@ and every later converter need exactly this. The held colour DNGs give it an exa
 
 Format: `- [status] SPEC-ID (cycle) — one-line summary`
 
-- [ ] SPEC-102 (design) — [M] CFA plane core: `CfaPattern` on `WriteOptions` (`None` is the 0.2.7 mono write), the four CFA tags for the 2×2 Bayer phases, `ColorMatrix1` (required) and `AsShotNeutral` (moved here from SPEC-103: dng_validate fails a CFA file without `ColorMatrix1`), RATIONAL `BlackLevel`, all three framings with the phase kept, `FixBadPixelsConstant` refused under an odd-origin cut, mono pins, fuzz, held-file round trip and dng_validate. DEC-090
+- [ ] SPEC-102 (design) — [M] CFA plane core: `CfaPattern` on `WriteOptions` (`None` is the existing mono write), the four CFA tags for the 2×2 Bayer phases, `ColorMatrix1` (required) and `AsShotNeutral` (moved here from SPEC-103: dng_validate fails a CFA file without `ColorMatrix1`), RATIONAL `BlackLevel`, all three framings with the phase kept, `FixBadPixelsConstant` refused under an odd-origin cut, mono pins, fuzz, held-file round trip and dng_validate. DEC-090. Refreshed 2026-12-31 for DEC-099
 - [ ] SPEC-103 (frame) — [M] Colour tags as typed options (`ColorMatrix1` and `AsShotNeutral` moved to SPEC-102): `ColorMatrix2`, `CalibrationIlluminant1/2`, `ForwardMatrix1/2`, `CameraCalibration1/2` and both signatures, `AnalogBalance`, `AsShotWhiteXY` (never with `AsShotNeutral`), checked to DEC-078's shapes; develop equality through `develop_color_into` on held files at each framing. A DEC for which tags are required and the refusal order
 - [ ] SPEC-104 (frame) — [S] Rendering and profile tags the held files carry: `DefaultScale`, `BestQualityScale`, `BayerGreenSplit`, `AntiAliasStrength`, `ShadowScale`, `NoiseProfile`, `ProfileName`, `ProfileEmbedPolicy`, and the opaque profile tables (`ProfileHueSatMap*`, `ProfileLookTable*`, `ProfileToneCurve`) as length-checked payloads. **May be M** if the tables need per-tag shape rules; split at design if so
 
@@ -163,7 +164,7 @@ Format: `- [status] SPEC-ID (cycle) — one-line summary`
 ### Depends on
 - PROJ-005 STAGE-017: the public mono writer.
 - PROJ-002 / DEC-040 / DEC-078: the colour develop, the phase origin and the tag shapes.
-- PROJ-006 STAGE-034 (in flight), only for the two Leica files in the oracle set.
+- PROJ-006 STAGE-034 (shipped), only for the two Leica files in the oracle set.
 
 ### Enables
 - STAGE-036 (non-Bayer patterns), STAGE-037 (compressed CFA), the demo's Bayer file.

@@ -45,7 +45,10 @@ tags:
 ## Decision
 
 The public writer (`irradiance::dng::write`, feature `write`) learns to write a CFA plane.
-A `WriteOptions` with no CFA is the 0.2.7 mono write, byte for byte.
+A `WriteOptions` with no CFA is the existing mono write, byte for byte.
+
+*Refreshed 2026-12-31, before the build, for DEC-099 (SPEC-118): item 2's version tags,
+item 4's allow-list and item 5's last bullet. No other rule changed.*
 
 1. **API shape.** These additions are all additive:
    - `WriteOptions::cfa: Option<CfaPattern<'a>>`. `None` (the default) writes
@@ -81,8 +84,8 @@ A `WriteOptions` with no CFA is the 0.2.7 mono write, byte for byte.
    | `ColorMatrix1` (50721) | SRATIONAL | 3 × colours | verbatim |
    | `AsShotNeutral` (50728) | RATIONAL | colours | verbatim, when given |
 
-   `SamplesPerPixel` stays 1, and `DNGVersion` and `DNGBackwardVersion` stay as DEC-075 §3
-   sets them. The layout is DEC-075 §1's, unchanged. The IFD's fixed array grows from 41
+   `SamplesPerPixel` stays 1, and `DNGVersion` and `DNGBackwardVersion` follow
+   DEC-099 (which amends DEC-075 §3), as for mono. The layout is DEC-075 §1's, unchanged. The IFD's fixed array grows from 41
    to 47 slots.
 3. **What STAGE-035 accepts.** Exactly the patterns irradiance's develop accepts
    (`BayerPhase::from_cfa`): `repeat_dim` `[2, 2]`, `plane_color` `[0, 1, 2]`, and a
@@ -99,7 +102,8 @@ A `WriteOptions` with no CFA is the 0.2.7 mono write, byte for byte.
    origins included. **Amends DEC-075 §5:** `FixBadPixelsConstant`'s `BayerPhase` is read
    by Adobe's SDK from the *stored plane's* origin (DEC-086, measured). On a CFA write
    under a cutting framing whose `ActiveArea` top or left is odd, a cut would change what
-   that phase means to Adobe readers. In that case the allow-list is empty, and the opcode
+   that phase means to Adobe readers. In that case the allow-list passed
+   to list 1's walk (DEC-099 item 5) is empty, and the opcode
    is `UnsupportedOpcodeForFraming { list: 1, opcode_id: 4, framing }`. For even origins
    (every held file), for `FullSensor`, and for every mono write, DEC-075 §5 is unchanged.
 5. **Checks and order.** These are added to DEC-075's sequence. `written_len` and
@@ -128,8 +132,9 @@ A `WriteOptions` with no CFA is the 0.2.7 mono write, byte for byte.
        4. `ColorTagCount { field: "AsShotNeutral", expected: colours, actual }`.
        5. `RationalInvalid { field: "AsShotNeutral" }` unless each numerator and
           denominator is positive.
-   - **5 onward:** the orientation and everything after it, unchanged. The `OpcodeList1`
-     walk applies item 4's empty allow-list.
+   - **5 onward:** the orientation and everything after it, unchanged. Item 4's
+     refusal keeps DEC-099 item 5's place: after every list is walked and after the version
+     ceiling.
 
    These shapes mirror DEC-078 §7 (counts by ColorPlanes, no zero denominators) or are
    stricter, so the develop never reads a written tag as malformed. Every new payload is
@@ -204,7 +209,7 @@ DEC-040 sets the phase origin, DEC-078 §7 the tag shapes, and DEC-086 the SDK's
   `Error` gains one variant, all additive under `#[non_exhaustive]`.
 - SPEC-103 no longer owns `ColorMatrix1` or `AsShotNeutral`. It adds the rest of the
   colour set and the develop-equality oracle.
-- Mono output is unchanged for every input the 0.2.7 writer accepted. An input that sets
+- Mono output is unchanged for every input the writer accepted before this decision. An input that sets
   only the new fields is new.
 - The odd-origin `FixBadPixelsConstant` refusal affects no held file.
 
@@ -224,5 +229,5 @@ SPEC-102's acceptance criteria cover:
 ## References
 
 - SPEC-102 (design, Implementation Context).
-- DEC-040, DEC-071, DEC-073, DEC-075 (§1, §3, §5, §9), DEC-078 §7, DEC-080, DEC-086.
+- DEC-040, DEC-071, DEC-073, DEC-075 (§1, §3, §5, §9), DEC-078 §7, DEC-080, DEC-086, DEC-099.
 - The PROJ-007 brief, its considerations 1 and 4 (dropped tags, camera name).
