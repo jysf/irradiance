@@ -1483,9 +1483,14 @@ pub enum Error {
         white_point: f64,
     },
 
-    /// `SPEC-130`, `DEC-108` §2, §3. Stub.
+    /// `SPEC-130`, `DEC-108` §2, §3. A constant of
+    /// [`tone::ToneMapOptions::hable`] is NaN, infinite or outside its range
+    /// (A, B, D and F in `2^-24..=2^24`, C in `2^-24..=1`, E in `0..=2^24`),
+    /// or `E < F·C` fails, which names `'E'`. Checked third by
+    /// [`tone::tone_map_f32_into`], and only under
+    /// [`tone::ToneMapCurve::Hable`]; nothing is written.
     InvalidHableConstant {
-        /// The constant's letter.
+        /// The first failing constant, in the order checked: `'A'` to `'F'`.
         constant: char,
         /// The value as given.
         value: f64,
@@ -2191,7 +2196,10 @@ impl fmt::Display for Error {
                 )
             }
             Error::InvalidHableConstant { constant, value } => {
-                write!(f, "Hable constant {constant} is {value}")
+                write!(
+                    f,
+                    "Hable constant {constant} = {value} is not accepted (A, B, D and F must be finite, from 2^-24 to 2^24; C finite, from 2^-24 to 1; E finite, from 0 to 2^24; and E below F*C)"
+                )
             }
             Error::NonFiniteToneMapInput { index } => {
                 write!(

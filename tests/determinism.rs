@@ -1438,7 +1438,7 @@ fn hable_tuned_hashes(input: &[f32]) -> [u64; 2] {
 /// Recorded on macOS arm64 at `SPEC-130`'s build; the CI matrix asserts them
 /// on ubuntu-latest x86_64 too. Never edit one to make a run pass; a new value
 /// needs a `TONE_MAP_VERSION` bump in the same change.
-const HABLE_TUNED_COMMITTED: [u64; 2] = [0, 0];
+const HABLE_TUNED_COMMITTED: [u64; 2] = [0x0ec1_de1a_ad9a_bfe9, 0x0aa6_4e5f_4aa5_eabf];
 
 #[test]
 fn hable_tuned_hash_matches_committed() {
@@ -1578,6 +1578,51 @@ fn hable_tuned_determinism_red_proof() {
         HABLE_TUNED_COMMITTED[0],
         "tuned Hable hash 0 blind to the constants being ignored"
     );
+
+    // HABLE_TUNED_COMMITTED[1] moves under T2, the rounded F·C (measured at
+    // build: it changes 603 of the 5,742 samples).
+    let [_, k6] = sets;
+    let rounded: Vec<f32> = input
+        .iter()
+        .map(|&x| tuned_mutant(x, &k6, TunedForm::RoundedFc))
+        .collect();
+    assert_ne!(
+        hash_f32(&rounded),
+        HABLE_TUNED_COMMITTED[1],
+        "tuned Hable hash 1 blind to the rounded F·C"
+    );
+
+    // AC10's two rows that the build dropped, pinned as the findings they
+    // are (as SPEC-127 pinned SPEC-101/FU-2's closure). Contracting every
+    // a·b + c in g to a fused multiply-add changes no sample of the hash
+    // input at either tuned set, so no hash can see it: the source scan's
+    // mul_add ban is the pin. The general form at the default constants
+    // changes no sample at either of HABLE_COMMITTED's option sets, so that
+    // hash cannot see the switch dropped: AC1's two pinned inputs are the pin.
+    // If either equality ever fails, the build's measurement was wrong.
+    for (i, o) in sets.iter().enumerate() {
+        let fused: Vec<f32> = input
+            .iter()
+            .map(|&x| tuned_mutant(x, o, TunedForm::Fused))
+            .collect();
+        assert_eq!(
+            hash_f32(&fused),
+            HABLE_TUNED_COMMITTED[i],
+            "the fused form now changes a sample of tuned hash {i}: add it as a red-proof row"
+        );
+    }
+    for (i, mut o) in hable_option_sets().into_iter().enumerate() {
+        o.hable = HableConstants::default();
+        let general: Vec<f32> = input
+            .iter()
+            .map(|&x| tuned_mutant(x, &o, TunedForm::Rule))
+            .collect();
+        assert_eq!(
+            hash_f32(&general),
+            HABLE_COMMITTED[i],
+            "the general form at the defaults now changes a sample of HABLE_COMMITTED[{i}]: add it as a red-proof row"
+        );
+    }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

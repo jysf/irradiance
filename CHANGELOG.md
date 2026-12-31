@@ -25,6 +25,17 @@ the patch lane files fixes here (`[Unreleased] → Fixed`), and a release spec
   `FixBadPixelsConstant` under a framing that cuts, because the cut would shift the Bayer
   phase it names; full-sensor framing writes it. A write with no CFA is byte-identical to
   before.
+- **Tunable Hable constants** (SPEC-130, PROJ-008, DEC-108). `tone::HableConstants`
+  holds Hable's A to F (shoulder strength, linear strength, linear angle, toe strength, toe
+  numerator, toe denominator), `#[non_exhaustive]` and built from `Default`, which is the
+  2010 post's set. `tone::ToneMapOptions::hable` carries it and is read only under
+  `ToneMapCurve::Hable`. A, B, D and F must be finite in `[2^-24, 2^24]`, C in
+  `[2^-24, 1]`, E in `[0, 2^24]`, and E below `F*C`, so every accepted curve is strictly
+  increasing; otherwise the new `Error::InvalidHableConstant` (`CallerError`) names the
+  first failing constant, checked third, after the exposure and the white point. At the
+  defaults the output is unchanged, bit for bit; any other set is evaluated in a general
+  cancellation-free form with `F*C` computed exactly, within 1 `f32` ulp of the exact
+  operator. `TONE_MAP_VERSION` stays `"1"`.
 - **Hable as a second tone-map curve** (SPEC-127, PROJ-008, DEC-107).
   `tone::ToneMapCurve::Hable` is John Hable's Uncharted 2 filmic operator ("Filmic
   Tonemapping Operators", 2010; A 0.15, B 0.50, C 0.10, D 0.20, E 0.02, F 0.30),
