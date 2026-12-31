@@ -5,7 +5,7 @@ the adoption pitch, so the losses are listed as plainly as the wins.
 
 ## Short version
 
-- **The PROJ-007 claim is false.** irradiance is not, and after PROJ-007 would not be,
+- **The original PROJ-007 claim was false.** irradiance is not, and after PROJ-007 would not be,
   "the only permissive pure-Rust crate" that writes a colour raw. `gamut-dng` 2.0.0
   writes colour CFA DNGs today, and Adobe's validator accepts them with the samples
   intact. irradiance 0.3.2 cannot write one at all.
@@ -197,8 +197,8 @@ How to read these:
 
 ## What this means for the pitch
 
-- **Drop** "the only permissive pure-Rust crate that writes a colour raw", in the PROJ-007
-  brief and anywhere it was repeated. gamut-dng 1.0.0 was published on 2026-07-21, four
+- **Do not use** "the only permissive pure-Rust crate that writes a colour raw". The PROJ-007
+  brief said it until this comparison, and has been corrected. gamut-dng 1.0.0 was published on 2026-07-21, four
   months before that brief, though only 2.0.0 was tested here.
 - **PROJ-007 still has a case, but a different one:** one crate that writes both mono and colour,
   with no dependencies, and that lets the caller keep a camera file's crop and orientation.
