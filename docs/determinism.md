@@ -53,6 +53,7 @@ local kernel mutants (each reverted) also went red: the `to_linear_f32_into` div
 | `tone::to_linear_f32_into` | **one IEEE `f32` division per sample**: `f32::from(sample) / 65535.0`. `65535.0` and every `u16` are exact in `f32`, and IEEE 754 requires division to be correctly rounded, so the result is the same on every conforming arch. No FMA (Rust never contracts `a / b` into anything else), no transcendental. | **measured** |
 | `tone::encode_srgb16_into` / `encode_srgb8_into` | integer lookup into the committed `tone_table` (the `powf` ran once, in the generator) | not hashed here; integer by construction |
 | `tone::tone_map_f32_into` (`SPEC-101`, `DEC-089`) | `f64` basic operations only, in a fixed order: `l = f64::from(x)·e`, then `(l·(1 + l/(w·w))) / (1 + l)`, one IEEE round-to-nearest-even cast to `f32`; `x ≤ 0 → +0.0`, `l ≥ w → 1.0`. No `a·b + c` pair, so nothing an FMA could fuse (the source scan bans `.mul_add(`), no transcendental. | **measured** (`SPEC-101`): two hashes on the colour fixture's `f32` plane plus the AC7 sweep, below. |
+| `tone::tone_map_f32_into` with `ToneMapCurve::Hable` (`SPEC-127`, `DEC-107`) | `f64` basic operations only, in a fixed order: `h(t) = (t·(42t + 5)) / (t·(45t + 150) + 18)`, `l = f64::from(x)·e`, then `h(l) / h(w)` with `h(w)` computed once per call, one IEEE round-to-nearest-even cast to `f32`; `x ≤ 0 → +0.0`, `l ≥ w → 1.0`. Every coefficient is an integer, exact in `f64`. No fused multiply-add (the source scan bans `mul_add` in the method and path forms; the design probe found contracting every `a·b + c` in `h` changes 0 outputs anyway), no transcendental. | **measured** (`SPEC-127`): two hashes, below. |
 | `tone::encode_srgb16_from_f32_into` / `encode_srgb8_from_f32_into` (`SPEC-128`, `DEC-105`) | one exact `f64` product and one rounding per sample, `(f64::from(x) * 65535.0 + 0.5) as u16` with `x <= 0 -> 0` and `x >= 1 -> 65535`, then the integer lookup into the committed `tone_table`. The product needs at most 40 significant bits, so it is exact and an FMA could not change it either; no transcendental. | **measured** (`SPEC-128`): four hashes, below. |
 | `color.rs` — the sensor-geometry plane `srgb_linear_plane_into` / `srgb_linear_plane_f32_into` (`SPEC-091`), whose `u16` pixels are `develop_color_into`'s pixels before the crop | `f64`, committed-constant matrices, basic ops only (`+ − × ÷`, polynomials as `n·n·n`), no FMA, no transcendental — `DEC-033`; the unclamped `f32` form adds one `f64 ÷ 65535` and one IEEE round-to-nearest-even cast to `f32` | **measured** (`SPEC-091`): the colour fixture below, dual-illuminant so the convergent interpolation (`DEC-076`) runs. |
 | `color.rs` — the crop/orient sink of `develop_color_into` / `develop_color_f32_into`, and `to_srgb_linear_into` | the same `f64` arithmetic; the crop is a rearrangement, `develop_color_f32_into` one more `f32 ÷` | **not hashed separately.** Same arithmetic as the measured plane (`develop_color_into`'s pixels are the plane's, cut to the crop: `tests/linear_plane.rs` AC1), but no fixture hashes these outputs themselves. |
@@ -161,6 +162,33 @@ every non-negative finite `f32`, rule 2 computed in `f32` differs from the libra
 to 3 ulps (8,325,378 inputs differ at the defaults, about 6.8M at white point 11.2, about
 8.3M at exposure 2; `SPEC-101/FU-1`), and applied in the library it also turns the oracle
 red. A GPU `f32` port must choose a tolerance of at least 3 ulps.
+
+## Hable and the non-dyadic Reinhard hash (`SPEC-127`)
+
+`hable_hash_matches_committed` maps the same input as the tone map above under
+`ToneMapCurve::Hable` at its defaults (exposure 1, white point `None`, so 11.2) and at
+exposure 1.3 with white point 4. `non_dyadic_tone_map_hash_matches_committed` maps it
+under extended Reinhard at exposure 1.3 with white point 11.2, where neither parameter is
+a power of two and `l / (w·w)` is not exact (`SPEC-101/FU-2`). Three committed hashes,
+asserted beside `TONE_MAP_VERSION == "1"`. The constants were recorded on macOS arm64;
+the x86_64 leg passing is the cross-arch evidence.
+
+`hable_determinism_red_proof` checks the control, then requires each Hable hash to move
+under the rule computed in `f32` (measured at build: it differs from the true output on
+991 of the 5,742 samples at the defaults and on 1,569 at the second set) and under one
+bit of one output in `(0, 1)` flipped. The first hash also moves under a built-in
+exposure bias of 2.0 and under the post's literal form, which cancels near zero. The
+second moves under normalising by `h(11.2)` whatever the white point is; at the defaults
+that mutant reproduces the first hash exactly, which is why the second option set
+exists.
+
+`non_dyadic_tone_map_determinism_red_proof` checks the control, then requires the hash to
+move under extended Reinhard in `f32` (measured at build: 1,286 of the 5,742 samples differ)
+and under a one-bit flip. It also pins `SPEC-101/FU-2`'s closure as an equality:
+Reinhard with `l / w / w` instead of `l / (w·w)` reproduces the hash exactly. `SPEC-127`'s
+design probe found that reorder changes 0 outputs over every non-negative finite `f32` at
+eight option sets, (1.3, 11.2) among them, because the `f64` difference never crosses an
+`f32` rounding boundary, so no hash can see it.
 
 ## The display-linear `f32` sRGB encoders (`SPEC-128`)
 

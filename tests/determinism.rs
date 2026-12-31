@@ -1156,10 +1156,10 @@ fn hable_hashes(input: &[f32]) -> [u64; 2] {
 /// Recorded on macOS arm64 at `SPEC-127`'s build; the CI matrix asserts them
 /// on ubuntu-latest x86_64 too. Never edit one to make a run pass; a new value
 /// needs a `TONE_MAP_VERSION` bump in the same change.
-const HABLE_COMMITTED: [u64; 2] = [0, 0];
+const HABLE_COMMITTED: [u64; 2] = [0x339a_e6b9_88f9_3c69, 0xa2bf_7e42_9921_890c];
 
 /// Recorded with `HABLE_COMMITTED`, under the same rule.
-const TONE_MAP_NON_DYADIC_COMMITTED: u64 = 0;
+const TONE_MAP_NON_DYADIC_COMMITTED: u64 = 0x8a44_eeb2_3d3e_527d;
 
 #[test]
 fn hable_hash_matches_committed() {
