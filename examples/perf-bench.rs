@@ -63,6 +63,7 @@ use irradiance::develop::{
 };
 use irradiance::ifd::{Container, Rational, Sensor};
 use irradiance::plane::unpack_into;
+use irradiance::warp::WarpKernel;
 use perf_bench::{
     baseline_mismatches, best_and_median, check_against, child_digest_mismatches, entries_for,
     first_run_mismatch, fnv1a_f32, fnv1a_u16, format_child_line, hex, merge_children,
@@ -283,10 +284,16 @@ fn run_entry(c: &ChildArgs, s: &Sensor, src: &[u16]) -> Measured {
     let threads = c.threads as usize;
     let mut mix = DevelopOptions::default();
     mix.mono_mix = Some(LUMA);
+    let mut catmull = DevelopOptions::default();
+    catmull.warp_kernel = WarpKernel::CatmullRom;
     match c.entry.as_str() {
         "develop" => run_u16(c, out()?, |d| develop_into(s, src, d)),
         "develop_threaded" => run_u16(c, out()?, |d| {
             develop_with_into_threaded(s, src, d, &DevelopOptions::default(), threads)
+        }),
+        "develop_catmull" => run_u16(c, out()?, |d| develop_with_into(s, src, d, &catmull)),
+        "develop_catmull_threaded" => run_u16(c, out()?, |d| {
+            develop_with_into_threaded(s, src, d, &catmull, threads)
         }),
         "developed_mix_threaded" => {
             let (w, h) =
