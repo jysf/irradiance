@@ -114,6 +114,31 @@
 use crate::opcode::WarpRect;
 use crate::Error;
 
+/// The resampling kernel of the lens-correction warp
+/// ([`crate::develop::DevelopOptions::warp_kernel`], [`apply_warp_with_into`]):
+/// how a source position between photosites becomes one sample (`SPEC-129`,
+/// `DEC-106`).
+///
+/// Both kernels sample the same source positions, so they give the same
+/// geometry; only the interpolation differs. A source position that is a whole
+/// pixel returns that pixel exactly under either.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub enum WarpKernel {
+    /// Bilinear over the nearest 2x2 samples (`DEC-024`), the default. The
+    /// output never leaves the range of the samples it reads, and fine detail
+    /// is softened.
+    #[default]
+    Bilinear,
+    /// Catmull-Rom, a separable cubic over the nearest 4x4 samples: sharper
+    /// than [`WarpKernel::Bilinear`], and slower. It keeps more of the finest
+    /// detail and also more of the noise (about 0.82 of white noise's standard
+    /// deviation, against 0.67), and it can overshoot at a hard edge: by up to
+    /// about 7.4% of the step at a straight edge and 15.4% at a corner. The
+    /// result is clamped to `[0, 65535]`.
+    CatmullRom,
+}
+
 /// Whether `warp`'s coefficients produce the identity transform: `kr0 = 1.0`,
 /// `kr1 = kr2 = kr3 = kt0 = kt1 = 0.0` exactly (`AC5`). Exact float equality
 /// is deliberate — this is a literal-coefficient short-circuit for a camera
@@ -333,6 +358,24 @@ fn bilinear_round(v: f64) -> u16 {
     rounded as u16
 }
 
+/// STUB (SPEC-129): bilinear's weights.
+#[cfg(test)]
+fn catmull_rom_weights(t: f64) -> [f64; 4] {
+    [0.0, 1.0 - t, t, 0.0]
+}
+
+/// STUB (SPEC-129): the bilinear sample.
+#[cfg(test)]
+fn catmull_rom_sample(
+    src: &[u16],
+    (width, height): (u32, u32),
+    _stride: usize,
+    x: f64,
+    y: f64,
+) -> u16 {
+    bilinear_sample(src, width, height, x, y)
+}
+
 /// Inverse-map destination pixel `(x, y)` to its source coordinate, per DNG
 /// 1.7.0.0 §6.4.1 (module docs). Never calls `sqrt` — the radial polynomial
 /// is expressed in `r^2` throughout.
@@ -386,13 +429,35 @@ fn source_coord(
     Ok((xp, yp))
 }
 
-/// Apply `warp` to `src` (`width x height`), writing the resampled image
+/// Apply `warp` to `src` with the [`WarpKernel::Bilinear`] kernel: exactly
+/// [`apply_warp_with_into`] with that kernel, whose docs state the contract
+/// and the errors.
+///
+/// # Errors
+///
+/// Those of [`apply_warp_with_into`].
+pub fn apply_warp_into(
+    warp: &WarpRect,
+    width: u32,
+    height: u32,
+    src: &[u16],
+    dst: &mut [u16],
+) -> Result<(), Error> {
+    apply_warp_with_into(warp, WarpKernel::Bilinear, width, height, src, dst)
+}
+
+/// Apply `warp` to `src` (`width x height`) with `kernel`, writing the resampled image
 /// into `dst` — same shape as `src` (DNG 1.7.0.0 §6.4.1: the warp maps the
 /// input extent to itself, `AC6`).
 ///
 /// A no-op (`is_identity`) copies `src` into `dst` unchanged, bit-for-bit
 /// (`AC5`) — no coordinate arithmetic, no rounding, so there is no floating-
-/// point path that could disagree with an exact copy.
+/// point path that could disagree with an exact copy, and `kernel` has no
+/// effect.
+///
+/// Under [`WarpKernel::CatmullRom`] the output can go past the samples it is
+/// made from at a hard edge (see the kernel's docs); it is clamped to
+/// `[0, 65535]`. Every `kernel` value is valid, so none is refused.
 ///
 /// # Required processing — the caller validates
 ///
@@ -411,8 +476,9 @@ fn source_coord(
 /// - [`Error::NonFiniteWarpCoefficients`] if any coefficient or the optical
 ///   centre is NaN or infinite (checked before the identity shortcut).
 /// - [`Error::UnsupportedWarpTangentialTerms`] if `warp.kt != [0.0, 0.0]`.
-pub fn apply_warp_into(
+pub fn apply_warp_with_into(
     warp: &WarpRect,
+    kernel: WarpKernel,
     width: u32,
     height: u32,
     src: &[u16],
@@ -458,17 +524,35 @@ pub fn apply_warp_into(
     // `width > 0` here (`RadialPlan::Empty` covers an empty plane), and
     // `dst.len() == width·height`, so the rows tile `dst` exactly.
     let row_len = usize::try_from(width).unwrap_or(usize::MAX);
-    for (y, out_row) in (0..height).zip(dst.chunks_exact_mut(row_len)) {
-        let row = map.row(y);
-        for (x, slot) in (0..width).zip(out_row.iter_mut()) {
-            *slot = map.sample(src, row, x);
+    // The kernel is chosen here, outside the pixel loop (`DEC-106`).
+    match kernel {
+        // STUB (SPEC-129): Catmull-Rom runs bilinear until the sampler lands.
+        WarpKernel::Bilinear | WarpKernel::CatmullRom => {
+            warp_rows(&map, dst, row_len, |row, x| map.sample(src, row, x));
         }
     }
 
     Ok(())
 }
 
-/// What [`apply_warp_into`] does with a warp over a `width × height` plane once
+/// [`apply_warp_with_into`]'s pixel loop, one instance per kernel: `sample` of
+/// every pixel of the map's plane into `dst`, rows of `row_len` samples.
+#[inline(always)]
+fn warp_rows(
+    map: &RadialMap,
+    dst: &mut [u16],
+    row_len: usize,
+    sample: impl Fn(RadialRow, u32) -> u16,
+) {
+    for (y, out_row) in (0..map.height).zip(dst.chunks_exact_mut(row_len)) {
+        let row = map.row(y);
+        for (x, slot) in (0..map.width).zip(out_row.iter_mut()) {
+            *slot = sample(row, x);
+        }
+    }
+}
+
+/// What [`apply_warp_with_into`] does with a warp over a `width × height` plane once
 /// the buffer lengths are checked (`SPEC-112`, `DEC-095` item 1).
 pub(crate) enum RadialPlan {
     /// [`is_identity`]: an exact copy, no arithmetic.
@@ -478,6 +562,17 @@ pub(crate) enum RadialPlan {
     Empty,
     /// Every pixel through the hoisted map.
     Map(RadialMap),
+}
+
+impl RadialPlan {
+    /// The same plan sampling with `kernel` (`SPEC-129`, `DEC-106` item 4). An
+    /// identity or empty plan resamples nothing, so it has no kernel.
+    pub(crate) fn with_kernel(self, kernel: WarpKernel) -> RadialPlan {
+        match self {
+            RadialPlan::Map(map) => RadialPlan::Map(RadialMap { kernel, ..map }),
+            other => other,
+        }
+    }
 }
 
 /// [`apply_warp_into`]'s checks after the lengths, in its order: the finite
@@ -522,6 +617,9 @@ pub(crate) struct RadialMap {
     /// plane's width from [`RadialMap::with_stride`] (`SPEC-120`, `DEC-101`
     /// item 2).
     stride: usize,
+    /// The kernel the framed warp samples with: [`WarpKernel::Bilinear`] from
+    /// [`RadialMap::new`], or [`RadialPlan::with_kernel`]'s (`SPEC-129`).
+    kernel: WarpKernel,
 }
 
 /// [`RadialMap`]'s per-row geometry: `fy`, `fy − cy` and `dy·dy`.
@@ -553,7 +651,14 @@ impl RadialMap {
             width,
             height,
             stride: usize::try_from(width).unwrap_or(usize::MAX),
+            kernel: WarpKernel::Bilinear,
         }
+    }
+
+    /// The kernel this map was planned with. It is read once, outside a pixel
+    /// loop, to pick the sampler; no sampler reads it.
+    pub(crate) fn kernel(&self) -> WarpKernel {
+        self.kernel
     }
 
     /// The same map reading its source at row stride `stride` (`SPEC-120`,
@@ -1448,6 +1553,50 @@ mod tests {
             4242,
             "clamp-to-edge must sample the edge pixel, not 0 or a wrapped index"
         );
+    }
+
+    // ── SPEC-129 / DEC-106 item 3: the Catmull-Rom kernel ──────────────────
+
+    /// The weights at the quarters and the half, by hand from `DEC-106` item 3.
+    /// Every one is a dyadic rational, so the equality is exact.
+    #[test]
+    fn catmull_rom_weights_are_exact() {
+        assert_eq!(catmull_rom_weights(0.0), [0.0, 1.0, 0.0, 0.0]);
+        assert_eq!(
+            catmull_rom_weights(0.5),
+            [-1.0 / 16.0, 9.0 / 16.0, 9.0 / 16.0, -1.0 / 16.0]
+        );
+        assert_eq!(
+            catmull_rom_weights(0.25),
+            [-9.0 / 128.0, 111.0 / 128.0, 29.0 / 128.0, -3.0 / 128.0]
+        );
+        assert_eq!(
+            catmull_rom_weights(0.75),
+            [-3.0 / 128.0, 29.0 / 128.0, 111.0 / 128.0, -9.0 / 128.0]
+        );
+    }
+
+    /// SPEC-129 AC4: at every whole-pixel position of F1's 61x47 plane, the
+    /// border included, the sampler returns the source sample.
+    #[test]
+    fn catmull_rom_at_integers_is_the_source() {
+        let (w, h) = (61u32, 47u32);
+        let src: Vec<u16> = (0..h)
+            .flat_map(|y| (0..w).map(move |x| (x, y)))
+            .map(|(x, y)| u16::try_from((7919 * x + 104_729 * y + 31 * x * y) % 65_536).unwrap())
+            .collect();
+        let mut checked = 0;
+        for y in 0..h {
+            for x in 0..w {
+                assert_eq!(
+                    catmull_rom_sample(&src, (w, h), w as usize, f64::from(x), f64::from(y)),
+                    src[(y * w + x) as usize],
+                    "({x}, {y})"
+                );
+                checked += 1;
+            }
+        }
+        assert_eq!(checked, 61 * 47);
     }
 
     // ── SPEC-112 / DEC-095 item 1: the hoisted radial map ───────────────────
