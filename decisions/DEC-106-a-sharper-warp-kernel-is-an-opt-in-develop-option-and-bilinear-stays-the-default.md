@@ -21,7 +21,7 @@ repo:
 created_at: 2026-12-30
 supersedes: null                   # additive; amends DEC-024's "no sharper kernel" reasoning, which stays the default's record
 superseded_by: null
-status: proposed                   # proposed at SPEC-129's design, 2026-12-30
+status: accepted                   # proposed at SPEC-129's design, 2026-12-30; accepted at its ship, 2026-12-31
 deciders: [claude, jysf]
 
 affected_scope:
