@@ -218,7 +218,9 @@ nothing that exists today changes.
 - AgX (roadmap, `later`), a luminance-preserving mode and any gamut mapping beyond the
   clamp at 0 (roadmap, `later`).
 - Auto-exposure, histograms or any reduction over the image (DEC-002).
-- Exposing Hable's shoulder and toe constants, or any other tuning surface.
+- Exposing Hable's shoulder and toe constants, or any other tuning surface. *(Moved to
+  STAGE-047, SPEC-130, at the maintainer's request on 2026-12-30: Hable's A to F as an option
+  whose defaults keep SPEC-127's output. Any other tuning surface stays out.)*
 - **Parked, not this project:** exposing the DNG `BaselineExposure` tag on `Sensor`, so the
   app could start a DNG at `2^(BaselineExposure + user EV)` instead of guessing. Suggested by
   the app's author on 2026-11-28 as a future idea; it belongs to the parser, not `tone`, and
@@ -230,15 +232,20 @@ nothing that exists today changes.
 
 Format: `- [status] STAGE-ID — one-line summary`
 
-- [ ] STAGE-039 (active) — Tone-map core. Three specs, one per PR: SPEC-101, the options
+- [x] STAGE-039 (shipped on 2026-12-31) — Tone-map core. Three specs, one per PR: SPEC-101, the options
   struct, the `f32` entry, its refusals and extended Reinhard, with the oracle, red-proof,
   sweep test and hashes; SPEC-102, the `[0, 1]` `f32` to sRGB16/sRGB8 encoders through the
   existing tables; SPEC-103, Hable. ~125M tokens / ~$90.
-  SPEC-101 and the encoder spec (minted SPEC-128) shipped; Hable minted SPEC-127.
+  SPEC-101 and the encoder spec (minted SPEC-128) shipped; Hable minted SPEC-127 and
+  shipped on 2026-12-31, for a later 0.3.x release.
 - [ ] STAGE-040 (active) — The 0.3.2 release of SPEC-101 and SPEC-128 (written "0.2.x"
   before 0.3.0 shipped). ~45M / ~$30 estimated for a release stage; this one is one PR.
 
-**Count:** 0 shipped / 2 active / 0 pending
+- [ ] STAGE-047 (proposed) — Tunable Hable constants: SPEC-130, Hable's A to F as an option
+  defaulting to the post's values, with range checks, the general cancellation-free form and
+  a determinism story. Framed at SPEC-127's ship (2026-12-31) at the maintainer's request.
+
+**Count:** 1 shipped / 1 active / 1 pending
 
 **Release split (2026-12-30).** The maintainer chose to release 0.3.2 now with SPEC-101
 and SPEC-128 only, and to move SPEC-127 (Hable) to a later release. STAGE-040 is that

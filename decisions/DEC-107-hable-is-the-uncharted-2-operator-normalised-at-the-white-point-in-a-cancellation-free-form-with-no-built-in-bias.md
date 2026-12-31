@@ -21,7 +21,7 @@ repo:
 created_at: 2026-12-30
 supersedes: null                   # additive; DEC-089 stays active and unamended, this fills its open questions 4 and 5
 superseded_by: null
-status: proposed                   # proposed at SPEC-127's design, 2026-12-30; accepted at its ship
+status: accepted                   # proposed at SPEC-127's design, 2026-12-30; accepted at its ship
 deciders: [claude, jysf]
 
 affected_scope:
@@ -122,9 +122,9 @@ form did not: near zero it loses every significant bit to cancellation.
 - **Option A: the post's literal form, `((t(At + CB) + DE) / (t(At + B) + DF)) − E/F`.**
   - What it is: the operator exactly as printed, in `f64`.
   - Why rejected: `DE/DF − E/F` cancels near zero. At the defaults the literal form is more
-    than 1 ulp from the true curve on 787,882,244 inputs, and on every input below about
-    6.0e-10 (for example at `x = 1e-30` the literal form gives exactly 0, where the true output
-    is about 3.8e-31). Its largest absolute error over all inputs and nine option sets is 6.0e-8, far
+    than 1 ulp from the true curve on 787,882,244 inputs, the largest of them about 6.08e-10
+    (for example at `x = 1e-30` the literal form gives exactly 0, where the true output is
+    about 3.8e-31). Its largest absolute error over all inputs and nine option sets is 6.0e-8, far
     below one `u16` step (1.5e-5), so a GPU port of the literal form looks the same on
     screen. But a library whose output is pinned by hash and checked by a 1-ulp oracle should
     compute the function, not the function plus rounding noise.

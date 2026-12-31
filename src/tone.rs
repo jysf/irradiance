@@ -364,8 +364,11 @@ fn hable(x: f32, e: f64, w: f64, hw: f64) -> f32 {
 /// ```
 ///
 /// The constants are `1.0`, the default `e = 1.0` and the default `w = 4.0`.
-/// No clamp follows the formula: below `w` it stays below 1.0. A GPU `f32`
-/// port matches within a tolerance it must choose, not bit for bit.
+/// No clamp follows the formula: below `w`, `y` stays below 1.0 in `f64`,
+/// but the cast can round it to exactly 1.0 just below `w` (at the defaults,
+/// the largest `f32` below 4.0 gives 1.0). So the output never exceeds 1.0
+/// and reaches it at or just below `w`. A GPU `f32` port matches within a
+/// tolerance it must choose, not bit for bit.
 ///
 /// [`ToneMapCurve::Hable`] (Hable 2010, `DEC-107`) maps each sample `x` in
 /// this operation order, also in `f64` basic operations with one final cast,
@@ -382,8 +385,11 @@ fn hable(x: f32, e: f64, w: f64, hw: f64) -> f32 {
 ///
 /// `h` is the post's operator over a common denominator, free of the literal
 /// form's cancellation near zero; `h(w)` is computed once per call. There is
-/// no built-in exposure bias. Below `w` the ratio stays below 1.0, since `h`
-/// is strictly increasing.
+/// no built-in exposure bias. Below `w` the `f64` ratio stays below 1.0,
+/// since `h` is strictly increasing, but the cast can round it to exactly 1.0
+/// just below `w`: at the defaults `11.2f32`, which is below the `f64` 11.2,
+/// gives 1.0. So the output never exceeds 1.0 and reaches it at or just below
+/// `w`.
 ///
 /// - `white_point = Some(1.0)` is the identity on `[0, 1]`, bit for bit, and
 ///   clips everything above 1.0 to 1.0.
@@ -707,10 +713,13 @@ mod tests {
     /// widened by `SPEC-101` and `SPEC-127`), as bare names: the
     /// transcendentals, so the `u16` encoders stay table-driven and the `f32`
     /// tone map stays basic-operations `f64` (`DEC-089` §3, `DEC-107`), and
-    /// `mul_add`, so no fused multiply-add enters.
-    const BANNED_CALLS: [&str; 22] = [
+    /// `mul_add`, so no fused multiply-add enters. The inverse and paired
+    /// trigonometric names (`sin_cos` to `atanh`) were added at `SPEC-127`'s
+    /// ship (its verify's FU-2).
+    const BANNED_CALLS: [&str; 28] = [
         "powf", "powi", "exp", "exp2", "ln", "log", "sqrt", "cbrt", "log2", "log10", "ln_1p",
-        "exp_m1", "tanh", "sinh", "cosh", "sin", "cos", "tan", "atan", "atan2", "hypot", "mul_add",
+        "exp_m1", "tanh", "sinh", "cosh", "sin", "cos", "tan", "sin_cos", "asin", "acos", "atan",
+        "atan2", "asinh", "acosh", "atanh", "hypot", "mul_add",
     ];
 
     /// The banned names `code` calls, in `BANNED_CALLS` order (`SPEC-127`
@@ -805,6 +814,12 @@ mod tests {
             ("f64::exp_m1(", "exp_m1"),
             ("f64::ln_1p(", "ln_1p"),
             ("f64::sinh(", "sinh"),
+            ("f64::asinh(", "asinh"),
+            ("f64::acosh(", "acosh"),
+            ("f64::atanh(", "atanh"),
+            ("f64::sin_cos(", "sin_cos"),
+            ("a.asin()", "asin"),
+            ("a.acos()", "acos"),
         ] {
             assert_eq!(banned_calls_in(code), vec![name], "{code}");
         }
