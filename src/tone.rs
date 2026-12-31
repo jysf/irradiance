@@ -274,10 +274,26 @@ fn extended_reinhard(x: f32, e: f64, w: f64) -> f32 {
     y as f32
 }
 
-/// Hable's curve (stub, SPEC-127 build: replaced by the rule).
-#[allow(dead_code)]
-fn hable_h(_t: f64) -> f64 {
-    0.0
+/// Hable's operator in `DEC-107` §3's cancellation-free form,
+/// `h(t) = (t * (42.0 * t + 5.0)) / (t * (45.0 * t + 150.0) + 18.0)`. The
+/// committed determinism hashes pin this operation order: do not rearrange it,
+/// and do not "simplify" it back to the post's literal form, which cancels
+/// near zero.
+fn hable_h(t: f64) -> f64 {
+    (t * (42.0 * t + 5.0)) / (t * (45.0 * t + 150.0) + 18.0)
+}
+
+/// Hable for one sample, in `DEC-107` §3's exact order. `hw` is `hable_h(w)`,
+/// computed once per call.
+fn hable(x: f32, e: f64, w: f64, hw: f64) -> f32 {
+    if x <= 0.0 {
+        return 0.0;
+    }
+    let l = f64::from(x) * e;
+    if l >= w {
+        return 1.0;
+    }
+    (hable_h(l) / hw) as f32
 }
 
 /// Tone map scene-linear `f32` into display-linear `f32` in `[0, 1]`
@@ -366,10 +382,10 @@ pub fn tone_map_f32_into(
                 *out = extended_reinhard(x, e, w);
             }
         }
-        // Stub (SPEC-127 build): runs Reinhard's formula, the H6 fault.
         ToneMapCurve::Hable => {
+            let hw = hable_h(w);
             for (out, &x) in dst.iter_mut().zip(src.iter()) {
-                *out = extended_reinhard(x, e, w);
+                *out = hable(x, e, w, hw);
             }
         }
     }
@@ -635,14 +651,28 @@ mod tests {
         "exp_m1", "tanh", "sinh", "cosh", "sin", "cos", "tan", "atan", "atan2", "hypot", "mul_add",
     ];
 
-    /// The banned names `code` calls, in `BANNED_CALLS` order. A name is found
-    /// in the method-call form `.name(` only.
+    /// The banned names `code` calls, in `BANNED_CALLS` order (`SPEC-127`
+    /// AC11). A name is found in the method-call form `.name(`, or as a path,
+    /// `::name` followed by a character that is not ASCII alphanumeric or `_`
+    /// (or by the end of the text): that covers `f64::name(..)` and a function
+    /// path such as `map(f64::name)`, but not `::name_table` or `::names`.
     fn banned_calls_in(code: &str) -> Vec<&'static str> {
         BANNED_CALLS
             .iter()
             .copied()
-            .filter(|name| code.contains(&format!(".{name}(")))
+            .filter(|name| code.contains(&format!(".{name}(")) || has_path_call(code, name))
             .collect()
+    }
+
+    /// Whether `code` holds `::name` not followed by an identifier character.
+    fn has_path_call(code: &str, name: &str) -> bool {
+        let path = format!("::{name}");
+        code.match_indices(&path).any(|(at, _)| {
+            code[at + path.len()..]
+                .chars()
+                .next()
+                .is_none_or(|c| !(c.is_ascii_alphanumeric() || c == '_'))
+        })
     }
 
     #[test]
