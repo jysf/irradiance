@@ -1483,6 +1483,14 @@ pub enum Error {
         white_point: f64,
     },
 
+    /// `SPEC-130`, `DEC-108` §2, §3. Stub.
+    InvalidHableConstant {
+        /// The constant's letter.
+        constant: char,
+        /// The value as given.
+        value: f64,
+    },
+
     /// `SPEC-101`, `DEC-089` §5. [`tone::tone_map_f32_into`]'s `src` holds a
     /// NaN or an infinity, which has no display value. The whole input is
     /// scanned before the first write, so nothing is written.
@@ -2182,6 +2190,9 @@ impl fmt::Display for Error {
                     "tone map white point {white_point} is outside [2^-24, 2^24] (it must be finite, from 2^-24 to 2^24)"
                 )
             }
+            Error::InvalidHableConstant { constant, value } => {
+                write!(f, "Hable constant {constant} is {value}")
+            }
             Error::NonFiniteToneMapInput { index } => {
                 write!(
                     f,
@@ -2301,6 +2312,8 @@ impl Error {
             // the caller's arguments.
             | Error::InvalidToneMapExposure { .. }
             | Error::InvalidToneMapWhitePoint { .. }
+            // SPEC-130, DEC-108: Hable's constants are the caller's argument.
+            | Error::InvalidHableConstant { .. }
             | Error::NonFiniteToneMapInput { .. }
             // SPEC-128, DEC-105: the sRGB f32 encoders' input buffer is the
             // caller's argument.

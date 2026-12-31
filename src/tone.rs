@@ -265,6 +265,37 @@ impl ToneMapCurve {
     }
 }
 
+/// Hable's six constants (`SPEC-130`, `DEC-108`). Stub.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct HableConstants {
+    /// A.
+    pub a: f64,
+    /// B.
+    pub b: f64,
+    /// C.
+    pub c: f64,
+    /// D.
+    pub d: f64,
+    /// E.
+    pub e: f64,
+    /// F.
+    pub f: f64,
+}
+
+impl Default for HableConstants {
+    fn default() -> Self {
+        HableConstants {
+            a: 0.15,
+            b: 0.50,
+            c: 0.10,
+            d: 0.20,
+            e: 0.02,
+            f: 0.30,
+        }
+    }
+}
+
 /// The options of [`tone_map_f32_into`] (`DEC-089` §1, §4).
 ///
 /// `#[non_exhaustive]` (`DEC-058`): build one from [`Default`] and set the
@@ -286,6 +317,8 @@ pub struct ToneMapOptions {
     /// curve's own [`ToneMapCurve::default_white_point`], so switching the
     /// curve switches the default.
     pub white_point: Option<f64>,
+    /// Hable's constants. Stub.
+    pub hable: HableConstants,
 }
 
 impl Default for ToneMapOptions {
@@ -294,6 +327,7 @@ impl Default for ToneMapOptions {
             curve: ToneMapCurve::ExtendedReinhard,
             exposure: 1.0,
             white_point: None,
+            hable: HableConstants::default(),
         }
     }
 }
@@ -325,6 +359,12 @@ fn extended_reinhard(x: f32, e: f64, w: f64) -> f32 {
 /// near zero.
 fn hable_h(t: f64) -> f64 {
     (t * (42.0 * t + 5.0)) / (t * (45.0 * t + 150.0) + 18.0)
+}
+
+/// Stub: not yet the exact product.
+#[cfg_attr(not(test), allow(dead_code))]
+fn two_product(a: f64, b: f64) -> (f64, f64) {
+    (a * b, 0.0)
 }
 
 /// Hable for one sample, in `DEC-107` §3's exact order. `hw` is `hable_h(w)`,
@@ -613,7 +653,8 @@ pub fn encode_srgb8_from_f32_into(src: &[f32], dst: &mut [u8]) -> Result<(), Err
 mod tests {
     use super::{
         encode_srgb16_into, encode_srgb8_into, hable_h, quantise_unit_f32, to_linear_f32_into,
-        ToneMapCurve, ToneMapOptions, TONE_MAP_PARAM_MAX, TONE_MAP_PARAM_MIN, TONE_MAP_VERSION,
+        two_product, HableConstants, ToneMapCurve, ToneMapOptions, TONE_MAP_PARAM_MAX,
+        TONE_MAP_PARAM_MIN, TONE_MAP_VERSION,
     };
     use crate::tone_table::{SRGB_ENCODE_16, SRGB_ENCODE_8};
     use crate::Error;
@@ -885,6 +926,8 @@ mod tests {
         assert_eq!(d.curve, ToneMapCurve::ExtendedReinhard);
         assert_eq!(d.exposure.to_bits(), 1.0f64.to_bits());
         assert_eq!(d.white_point, None);
+        // SPEC-130 AC1: the Hable constants default to the post's.
+        assert_eq!(d.hable, HableConstants::default());
         assert_eq!(ToneMapCurve::default(), ToneMapCurve::ExtendedReinhard);
         assert_eq!(
             ToneMapCurve::ExtendedReinhard
@@ -893,6 +936,96 @@ mod tests {
             4.0f64.to_bits()
         );
         assert_eq!(TONE_MAP_VERSION, "1");
+    }
+
+    #[test]
+    fn hable_constants_default_is_the_posts() {
+        // SPEC-130 AC1, DEC-108 §1: the 2010 post's values, by bits.
+        let k = HableConstants::default();
+        for (got, want) in [
+            (k.a, 0.15f64),
+            (k.b, 0.50),
+            (k.c, 0.10),
+            (k.d, 0.20),
+            (k.e, 0.02),
+            (k.f, 0.30),
+        ] {
+            assert_eq!(got.to_bits(), want.to_bits(), "{got} is not {want}");
+        }
+        assert_eq!(ToneMapOptions::default().hable, k);
+    }
+
+    /// `2^k` built from its bits, for `k` in the normal exponent range.
+    fn pow2(k: i64) -> f64 {
+        let biased = u64::try_from(1023 + k).unwrap();
+        assert!((1..2047).contains(&biased), "2^{k} is not a normal f64");
+        f64::from_bits(biased << 52)
+    }
+
+    /// A normal, positive `f64` as `(m, e)` with `v = m * 2^e` and `m` its
+    /// 53-bit integer mantissa, read from the bits.
+    fn mantissa_exponent(v: f64) -> (i128, i64) {
+        assert!(v.is_normal() && v > 0.0, "{v:e} is not a positive normal");
+        let bits = v.to_bits();
+        let field = i64::try_from(bits >> 52).unwrap();
+        let m = i128::from(bits & ((1u64 << 52) - 1)) | (1i128 << 52);
+        (m, field - 1075)
+    }
+
+    #[test]
+    fn two_product_is_exact() {
+        // SPEC-130 AC7, DEC-108 §4: Dekker's product returns a * b and its
+        // exact rounding error.
+        let (hi, lo) = two_product(0.3, 0.1);
+        assert_eq!(hi.to_bits(), 0.03f64.to_bits());
+        assert_eq!(lo.to_bits(), 0x3c3e_b851_eb85_1eb8);
+        assert_eq!(lo, 1.665_334_536_937_734_7e-18);
+        let one_up = 1.0 + pow2(-52);
+        let (hi, lo) = two_product(one_up, one_up);
+        assert_eq!(hi.to_bits(), (1.0 + pow2(-51)).to_bits());
+        assert_eq!(lo.to_bits(), pow2(-104).to_bits());
+        let (hi, lo) = two_product(pow2(27) + 1.0, pow2(27) - 1.0);
+        assert_eq!(hi.to_bits(), pow2(54).to_bits());
+        assert_eq!(lo.to_bits(), (-1.0f64).to_bits());
+        let (hi, lo) = two_product(pow2(24), 1.0);
+        assert_eq!(hi.to_bits(), pow2(24).to_bits());
+        assert_eq!(lo.to_bits(), 0.0f64.to_bits());
+
+        // The grid: 64 values from 2^-24 by a factor 1.69, every pair. The
+        // residual R = m_a * m_b - m_h * 2^(eh - ea - eb) is exact in i128,
+        // and lo must be R * 2^(ea + eb).
+        let mut grid = Vec::with_capacity(64);
+        let mut v = TONE_MAP_PARAM_MIN;
+        for _ in 0..64 {
+            grid.push(v);
+            v *= 1.69;
+        }
+        assert!(grid.iter().all(|&v| v <= TONE_MAP_PARAM_MAX));
+        let mut pairs = 0usize;
+        let mut inexact = 0usize;
+        for &a in &grid {
+            for &b in &grid {
+                pairs += 1;
+                let (hi, lo) = two_product(a, b);
+                assert_eq!(hi.to_bits(), (a * b).to_bits(), "{a:e} * {b:e}");
+                let (ma, ea) = mantissa_exponent(a);
+                let (mb, eb) = mantissa_exponent(b);
+                let (mh, eh) = mantissa_exponent(hi);
+                let shift = u32::try_from(eh - ea - eb).unwrap();
+                let r = ma * mb - (mh << shift);
+                let want = (r as f64) * pow2(ea + eb);
+                assert!(
+                    lo == want,
+                    "two_product({a:e}, {b:e}) = ({hi:e}, {lo:e}); the residual is {want:e}"
+                );
+                if r != 0 {
+                    inexact += 1;
+                }
+            }
+        }
+        assert_eq!(pairs, 4096);
+        // The grid has teeth: most products are inexact, so lo is not 0.
+        assert!(inexact > 2048, "only {inexact} inexact products");
     }
 
     #[test]
