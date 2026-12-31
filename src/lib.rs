@@ -1391,10 +1391,13 @@ pub enum Error {
     InvalidWriteInput(write_types::WriteInputError),
 
     /// `SPEC-061`, `DEC-075` §5. The writer was asked for a framing that cuts
-    /// the margin, and `OpcodeList1` holds an opcode whose stored-plane
-    /// coordinates the cut would shift (only `FixBadPixelsConstant`, id 4, is
-    /// position-independent). The source can still be written at full-sensor
-    /// framing. Returned only by the writer.
+    /// the margin, and `OpcodeList1` holds an opcode the cut would put out of
+    /// step with the samples: one that names stored-plane coordinates, or
+    /// (`SPEC-102`, `DEC-090` item 4) `FixBadPixelsConstant`, id 4, on a colour
+    /// filter array whose active area starts at an odd row or column. That
+    /// opcode names no coordinates, but it does name a Bayer phase, which an
+    /// odd cut shifts; it is accepted in every other case. The source can
+    /// still be written at full-sensor framing. Returned only by the writer.
     UnsupportedOpcodeForFraming {
         /// The opcode list, 1.
         list: u8,
@@ -2131,8 +2134,9 @@ impl fmt::Display for Error {
             } => {
                 write!(
                     f,
-                    "OpcodeList{list} opcode {opcode_id} names stored-plane positions that a \
-                     {framing} cut would shift; write it at full-sensor framing"
+                    "OpcodeList{list} opcode {opcode_id} depends on stored-plane positions or \
+                     on the Bayer phase, which a {framing} cut would shift; write it at \
+                     full-sensor framing"
                 )
             }
             Error::UnsupportedCfaForWriting { repeat_dim, colors } => {

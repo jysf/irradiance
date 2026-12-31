@@ -138,7 +138,7 @@ mod blocks {
         Ok(())
     }
 
-    // README: "Writing a monochrome DNG (feature `write`)".
+    // README: "Writing a DNG (feature `write`)", the monochrome plane.
     #[cfg(feature = "write")]
     fn write(plane: Vec<u16>, sensor: Sensor, max_pixels: usize) -> R {
         use irradiance::dng::write::{write_into, written_len, Framing, WriteOptions};
@@ -155,6 +155,29 @@ mod blocks {
         let len = written_len(&plane, sensor.width, sensor.height, &options, max_pixels)?;
         let mut file = vec![0u8; len];
         write_into(&plane, sensor.width, sensor.height, &options, max_pixels, &mut file)?;
+        Ok(())
+    }
+
+    // README: "Writing a DNG (feature `write`)", the Bayer plane.
+    #[cfg(feature = "write")]
+    fn write_bayer(
+        mosaic: Vec<u16>,
+        (width, height): (u32, u32),
+        color_matrix: [irradiance::ifd::Rational; 9],
+        as_shot_neutral: [irradiance::ifd::Rational; 3],
+        max_pixels: usize,
+    ) -> R {
+        use irradiance::dng::write::{write_to_vec, CfaPattern, Framing, WriteOptions};
+
+        // Red, green / green, blue, counted from the active area's origin.
+        let mut options = WriteOptions::default();
+        options.framing = Framing::FullSensor;
+        options.cfa = Some(CfaPattern::new([2, 2], &[0, 1, 1, 2]));
+        options.color_matrix_1 = &color_matrix;      // XYZ to camera, 9 rationals, required
+        options.as_shot_neutral = &as_shot_neutral;  // 3 rationals, optional
+        options.unique_camera_model = Some("My Bayer Camera");
+
+        let file = write_to_vec(&mosaic, width, height, &options, max_pixels)?;
         Ok(())
     }
 }
@@ -220,7 +243,7 @@ fn missing_blocks(readme: &str, source: &str) -> (usize, Vec<String>) {
 /// README fails the test instead of leaving its copy compiled here (PATCH-009
 /// verify, punch item P-3). Change it together with the README, and add or
 /// delete the copy in `mod blocks` to match.
-const README_RUST_BLOCKS: usize = 8;
+const README_RUST_BLOCKS: usize = 9;
 
 #[test]
 fn every_readme_rust_block_is_compiled_here() {

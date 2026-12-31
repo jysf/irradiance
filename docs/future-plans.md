@@ -73,8 +73,9 @@ source of truth.
   threaded develop and the smaller develop scratch all shipped (STAGE-031 to STAGE-043).
   The review fixes (STAGE-042, PATCH-010 and 011) and STAGE-045's fix for a colour
   regression against 0.2.7 (SPEC-126, DEC-104) are merged; the fix awaits a `0.3.1` cut.
-- **`PROJ-007 — Colour CFA DNG writer`** — **active, in design.** Extends the `write`
-  feature to a colour filter array plane. Nothing is released.
+- **`PROJ-007 — Colour CFA DNG writer`** — **active.** Extends the `write`
+  feature to a colour filter array plane. The 2×2 Bayer core (SPEC-102) shipped to `main`
+  on 2026-12-31. Nothing is released.
 - **`PROJ-008 — Scene-linear f32 tone mapping`** — **proposed** (framed 2026-11-28).
   STAGE-039 is framed and SPEC-101 is designed (DEC-089); nothing is built. See
   [PROJ-008](#proj-008--scene-linear-f32-tone-mapping--proposed-2026-11-28).
