@@ -241,11 +241,12 @@ Format: `- [status] STAGE-ID — one-line summary`
 - [ ] STAGE-040 (active) — The 0.3.2 release of SPEC-101 and SPEC-128 (written "0.2.x"
   before 0.3.0 shipped). ~45M / ~$30 estimated for a release stage; this one is one PR.
 
-- [ ] STAGE-047 (proposed) — Tunable Hable constants: SPEC-130, Hable's A to F as an option
+- [ ] STAGE-047 (active) — Tunable Hable constants: SPEC-130, Hable's A to F as an option
   defaulting to the post's values, with range checks, the general cancellation-free form and
-  a determinism story. Framed at SPEC-127's ship (2026-12-31) at the maintainer's request.
+  a determinism story. Framed at SPEC-127's ship (2026-12-31) at the maintainer's request;
+  activated at SPEC-130's design (2026-12-31, `DEC-108`).
 
-**Count:** 1 shipped / 1 active / 1 pending
+**Count:** 1 shipped / 2 active / 0 pending
 
 **Release split (2026-12-30).** The maintainer chose to release 0.3.2 now with SPEC-101
 and SPEC-128 only, and to move SPEC-127 (Hable) to a later release. STAGE-040 is that
