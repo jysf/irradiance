@@ -1136,6 +1136,17 @@ fn develop_option_seeds() -> Vec<(&'static str, Vec<u8>)> {
         seeds.push((warped_name, w));
     }
 
+    // SPEC-129 (DEC-106): the Catmull-Rom warp kernel, option bit 7, under
+    // both framings.
+    for (name, byte) in [
+        ("options-warped-catmull-default", 0b1000_0000u8),
+        ("options-warped-catmull-full-active-area", 0b1000_0001),
+    ] {
+        let mut seed = warped.clone();
+        seed.push(byte);
+        seeds.push((name, seed));
+    }
+
     // SPEC-064: the lerped warp and the FullActiveArea bounds rule.
     let pixel_3a = write(&describe(Some(opcode::single_warp_rectilinear_list(
         [

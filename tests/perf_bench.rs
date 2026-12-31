@@ -254,6 +254,8 @@ fn entries_for_cfa_and_mono() {
             "unpack",
             "develop",
             "develop_threaded",
+            "develop_catmull",
+            "develop_catmull_threaded",
             "colour_u16",
             "colour_f32",
             "colour_u16_threaded",
@@ -267,9 +269,18 @@ fn entries_for_cfa_and_mono() {
         ]
     );
     let mono = entries_for(false);
-    assert_eq!(mono.len(), 13);
+    assert_eq!(mono.len(), 15);
     let measured: Vec<&str> = mono.iter().filter(|e| e.1).map(|e| e.0).collect();
-    assert_eq!(measured, ["unpack", "develop", "develop_threaded"]);
+    assert_eq!(
+        measured,
+        [
+            "unpack",
+            "develop",
+            "develop_threaded",
+            "develop_catmull",
+            "develop_catmull_threaded",
+        ]
+    );
     assert_eq!(mono.iter().filter(|e| !e.1).count(), 10);
 }
 

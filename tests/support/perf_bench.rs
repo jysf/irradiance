@@ -24,10 +24,12 @@ use std::path::PathBuf;
 // ─────────────────────────────────────────────────────────────────────────────
 
 /// Every entry id, in the spec's table order.
-pub const ENTRIES: [&str; 13] = [
+pub const ENTRIES: [&str; 15] = [
     "unpack",
     "develop",
     "develop_threaded",
+    "develop_catmull",
+    "develop_catmull_threaded",
     "colour_u16",
     "colour_f32",
     "colour_u16_threaded",
@@ -41,7 +43,13 @@ pub const ENTRIES: [&str; 13] = [
 ];
 
 /// The entries that run on every file; the rest need a colour filter array.
-pub const ANY_SENSOR: [&str; 3] = ["unpack", "develop", "develop_threaded"];
+pub const ANY_SENSOR: [&str; 5] = [
+    "unpack",
+    "develop",
+    "develop_threaded",
+    "develop_catmull",
+    "develop_catmull_threaded",
+];
 
 /// `(entry, applicable)` for a sensor, in table order. A non-CFA file keeps
 /// the colour entries as `n/a` rows, never as errors.
@@ -55,8 +63,9 @@ pub fn entries_for(cfa: bool) -> Vec<(&'static str, bool)> {
 /// The pairs whose digests must agree on the same body: `(form, partner)`.
 /// A threaded form must equal its single-thread form (`DEC-091` item 5), and
 /// the scratch mix must equal the allocating mix (`SPEC-107` AC2).
-pub const PARTNERS: [(&str, &str); 5] = [
+pub const PARTNERS: [(&str, &str); 6] = [
     ("develop_threaded", "develop"),
+    ("develop_catmull_threaded", "develop_catmull"),
     ("developed_mix_threaded", "developed_mix"),
     ("colour_u16_threaded", "colour_u16"),
     ("colour_f32_threaded", "colour_f32"),
