@@ -29,8 +29,9 @@
 //! - [`tone_map_f32_into`] — **display-linear** `f32` in `[0.0, 1.0]` from
 //!   **scene-linear** `f32` of any magnitude (`SPEC-101`, `DEC-089`): the
 //!   unclamped plane [`crate::color::srgb_linear_plane_f32_into`] emits
-//!   (`DEC-079`) rolls off through [`ToneMapCurve::ExtendedReinhard`] instead
-//!   of clipping at white.
+//!   (`DEC-079`) rolls off through [`ToneMapCurve::ExtendedReinhard`] or
+//!   [`ToneMapCurve::Hable`] (`SPEC-127`, `DEC-107`) instead of clipping at
+//!   white.
 //! - [`encode_srgb16_from_f32_into`] / [`encode_srgb8_from_f32_into`] —
 //!   **display-referred** 16-bit / 8-bit sRGB from **display-linear** `f32`,
 //!   such as [`tone_map_f32_into`]'s output (`SPEC-128`, `DEC-105`): each
@@ -47,8 +48,8 @@
 //! bytes that are byte-identical on macOS and Linux. The encoders'
 //! determinism follows from the committed integer table, not from matching a
 //! runtime float; the tone map's follows from basic `f64` operations
-//! (`+ − × ÷`, no fused multiply-add, one cast to `f32`), as the colour path's
-//! does (`DEC-033`, `DEC-089`). The `f32` encoders' quantiser is one exact
+//! (`+ − × ÷`, no fused multiply-add, one cast to `f32`), for both curves, as
+//! the colour path's does (`DEC-033`, `DEC-089`, `DEC-107`). The `f32` encoders' quantiser is one exact
 //! `f64` product and one rounding before the integer lookup (`DEC-105`).
 //! [`TONE_MAP_VERSION`] names the tone map's arithmetic and the `f32`
 //! encoders' quantiser.
@@ -205,15 +206,61 @@ pub enum ToneMapCurve {
     /// point 11.2, about 8.3M at exposure 2; `SPEC-101/FU-1`).
     #[default]
     ExtendedReinhard,
+    /// John Hable's Uncharted 2 filmic operator, from
+    /// "Filmic Tonemapping Operators", filmicworlds.com, 5 May 2010
+    /// (`SPEC-127`, `DEC-107`):
+    ///
+    /// ```text
+    /// h(x) = ((x*(A*x + C*B) + D*E) / (x*(A*x + B) + D*F)) - E/F
+    /// ```
+    ///
+    /// with the post's constants `A = 0.15` (shoulder strength),
+    /// `B = 0.50` (linear strength), `C = 0.10` (linear angle),
+    /// `D = 0.20` (toe strength), `E = 0.02` (toe numerator),
+    /// `F = 0.30` (toe denominator) and linear white `W = 11.2`, normalised by
+    /// its value at the white point, so the white point maps to 1.0. `W` is
+    /// the shared [`ToneMapOptions::white_point`], default 11.2.
+    ///
+    /// The literal form subtracts `E/F` from a quotient that tends to `E/F`
+    /// as `x` goes to 0, so it cancels near zero: at `1e-30` it gives 0,
+    /// where the curve gives about `3.8e-31`. Over a common
+    /// denominator the `D*E*F` and `E*D*F` terms cancel exactly, and with the
+    /// constants above, multiplied through by 1000, every coefficient is an
+    /// integer. This library evaluates that algebraically equal form:
+    ///
+    /// ```text
+    /// h(t) = (t * (42.0 * t + 5.0)) / (t * (45.0 * t + 150.0) + 18.0)
+    /// ```
+    ///
+    /// With `e` the exposure and `w` the white point, per sample `x`, in this
+    /// order, in `f64` with one final cast to `f32`:
+    ///
+    /// ```text
+    /// if x <= 0.0 -> +0.0
+    /// l = f64::from(x) * e
+    /// if l >= w   -> 1.0
+    /// out = (h(l) / h(w)) as f32
+    /// ```
+    ///
+    /// The post's shader around the operator is not part of the curve: its
+    /// `ExposureBias = 2.0` (use [`ToneMapOptions::exposure`]), its `16.0`
+    /// scale of the input, and its `pow(color, 1/2.2)` display gamma (encode
+    /// with [`encode_srgb16_from_f32_into`] or [`encode_srgb8_from_f32_into`]
+    /// instead). Applied per channel, as extended Reinhard is (`DEC-089` §6).
+    /// The output is in `[0, 1]` and non-decreasing in `x`. A GPU `f32` port
+    /// matches within a tolerance it chooses, not bit for bit.
+    Hable,
 }
 
 impl ToneMapCurve {
     /// The white point used when [`ToneMapOptions::white_point`] is `None`:
-    /// 4.0 for [`ToneMapCurve::ExtendedReinhard`] (`DEC-089` §4).
+    /// 4.0 for [`ToneMapCurve::ExtendedReinhard`] (`DEC-089` §4) and 11.2 for
+    /// [`ToneMapCurve::Hable`] (`DEC-107` §1).
     #[must_use]
     pub const fn default_white_point(self) -> f64 {
         match self {
             ToneMapCurve::ExtendedReinhard => 4.0,
+            ToneMapCurve::Hable => 11.2,
         }
     }
 }
@@ -271,6 +318,28 @@ fn extended_reinhard(x: f32, e: f64, w: f64) -> f32 {
     y as f32
 }
 
+/// Hable's operator in `DEC-107` §3's cancellation-free form,
+/// `h(t) = (t * (42.0 * t + 5.0)) / (t * (45.0 * t + 150.0) + 18.0)`. The
+/// committed determinism hashes pin this operation order: do not rearrange it,
+/// and do not "simplify" it back to the post's literal form, which cancels
+/// near zero.
+fn hable_h(t: f64) -> f64 {
+    (t * (42.0 * t + 5.0)) / (t * (45.0 * t + 150.0) + 18.0)
+}
+
+/// Hable for one sample, in `DEC-107` §3's exact order. `hw` is `hable_h(w)`,
+/// computed once per call.
+fn hable(x: f32, e: f64, w: f64, hw: f64) -> f32 {
+    if x <= 0.0 {
+        return 0.0;
+    }
+    let l = f64::from(x) * e;
+    if l >= w {
+        return 1.0;
+    }
+    (hable_h(l) / hw) as f32
+}
+
 /// Tone map scene-linear `f32` into display-linear `f32` in `[0, 1]`
 /// (`SPEC-101`, `DEC-089`).
 ///
@@ -297,6 +366,24 @@ fn extended_reinhard(x: f32, e: f64, w: f64) -> f32 {
 /// The constants are `1.0`, the default `e = 1.0` and the default `w = 4.0`.
 /// No clamp follows the formula: below `w` it stays below 1.0. A GPU `f32`
 /// port matches within a tolerance it must choose, not bit for bit.
+///
+/// [`ToneMapCurve::Hable`] (Hable 2010, `DEC-107`) maps each sample `x` in
+/// this operation order, also in `f64` basic operations with one final cast,
+/// with the default `w = 11.2`:
+///
+/// ```text
+/// h(t) = (t * (42.0 * t + 5.0)) / (t * (45.0 * t + 150.0) + 18.0)
+///
+/// if x <= 0.0 -> +0.0
+/// l = f64::from(x) * e
+/// if l >= w   -> 1.0
+/// out = (h(l) / h(w)) as f32
+/// ```
+///
+/// `h` is the post's operator over a common denominator, free of the literal
+/// form's cancellation near zero; `h(w)` is computed once per call. There is
+/// no built-in exposure bias. Below `w` the ratio stays below 1.0, since `h`
+/// is strictly increasing.
 ///
 /// - `white_point = Some(1.0)` is the identity on `[0, 1]`, bit for bit, and
 ///   clips everything above 1.0 to 1.0.
@@ -355,6 +442,12 @@ pub fn tone_map_f32_into(
         ToneMapCurve::ExtendedReinhard => {
             for (out, &x) in dst.iter_mut().zip(src.iter()) {
                 *out = extended_reinhard(x, e, w);
+            }
+        }
+        ToneMapCurve::Hable => {
+            let hw = hable_h(w);
+            for (out, &x) in dst.iter_mut().zip(src.iter()) {
+                *out = hable(x, e, w, hw);
             }
         }
     }
@@ -513,8 +606,8 @@ pub fn encode_srgb8_from_f32_into(src: &[f32], dst: &mut [u8]) -> Result<(), Err
 )]
 mod tests {
     use super::{
-        encode_srgb16_into, encode_srgb8_into, quantise_unit_f32, to_linear_f32_into, ToneMapCurve,
-        ToneMapOptions, TONE_MAP_PARAM_MAX, TONE_MAP_PARAM_MIN, TONE_MAP_VERSION,
+        encode_srgb16_into, encode_srgb8_into, hable_h, quantise_unit_f32, to_linear_f32_into,
+        ToneMapCurve, ToneMapOptions, TONE_MAP_PARAM_MAX, TONE_MAP_PARAM_MIN, TONE_MAP_VERSION,
     };
     use crate::tone_table::{SRGB_ENCODE_16, SRGB_ENCODE_8};
     use crate::Error;
@@ -611,41 +704,37 @@ mod tests {
     }
 
     /// Every call the source scan bans on the shipped path (`SPEC-019` AC4,
-    /// widened by `SPEC-101`): the transcendentals, so the `u16` encoders stay
-    /// table-driven and the `f32` tone map stays basic-operations `f64`
-    /// (`DEC-089` §3), and `.mul_add(`, so no fused multiply-add enters.
+    /// widened by `SPEC-101` and `SPEC-127`), as bare names: the
+    /// transcendentals, so the `u16` encoders stay table-driven and the `f32`
+    /// tone map stays basic-operations `f64` (`DEC-089` §3, `DEC-107`), and
+    /// `mul_add`, so no fused multiply-add enters.
     const BANNED_CALLS: [&str; 22] = [
-        ".powf(",
-        ".powi(",
-        ".exp(",
-        ".exp2(",
-        ".ln(",
-        ".log(",
-        ".sqrt(",
-        ".cbrt(",
-        ".log2(",
-        ".log10(",
-        ".ln_1p(",
-        ".exp_m1(",
-        ".tanh(",
-        ".sinh(",
-        ".cosh(",
-        ".sin(",
-        ".cos(",
-        ".tan(",
-        ".atan(",
-        ".atan2(",
-        ".hypot(",
-        ".mul_add(",
+        "powf", "powi", "exp", "exp2", "ln", "log", "sqrt", "cbrt", "log2", "log10", "ln_1p",
+        "exp_m1", "tanh", "sinh", "cosh", "sin", "cos", "tan", "atan", "atan2", "hypot", "mul_add",
     ];
 
-    /// The banned calls `code` contains, in `BANNED_CALLS` order.
+    /// The banned names `code` calls, in `BANNED_CALLS` order (`SPEC-127`
+    /// AC11). A name is found in the method-call form `.name(`, or as a path,
+    /// `::name` followed by a character that is not ASCII alphanumeric or `_`
+    /// (or by the end of the text): that covers `f64::name(..)` and a function
+    /// path such as `map(f64::name)`, but not `::name_table` or `::names`.
     fn banned_calls_in(code: &str) -> Vec<&'static str> {
         BANNED_CALLS
             .iter()
             .copied()
-            .filter(|call| code.contains(call))
+            .filter(|name| code.contains(&format!(".{name}(")) || has_path_call(code, name))
             .collect()
+    }
+
+    /// Whether `code` holds `::name` not followed by an identifier character.
+    fn has_path_call(code: &str, name: &str) -> bool {
+        let path = format!("::{name}");
+        code.match_indices(&path).any(|(at, _)| {
+            code[at + path.len()..]
+                .chars()
+                .next()
+                .is_none_or(|c| !(c.is_ascii_alphanumeric() || c == '_'))
+        })
     }
 
     #[test]
@@ -685,24 +774,93 @@ mod tests {
 
     #[test]
     fn the_source_scan_catches_every_banned_call() {
-        // SPEC-101: the scan's own red run. A planted string holding every
-        // token once is reported in full, and each token alone is reported as
-        // exactly itself, so no token is shadowed by another (`.tan(` against
-        // `.atan(` and `.tanh(`, `.log(` against `.log2(`).
+        // SPEC-101's red run, widened by SPEC-127 (SPEC-101/FU-3, AC11): each
+        // name is caught in the method form, the path-call form and as a
+        // function path, and each form alone reports exactly that name.
+        let forms = |name: &str| {
+            [
+                format!("let v = sample.{name}(2.0);"),
+                format!("let v = f64::{name}(sample);"),
+                format!("let v = xs.iter().copied().map(f64::{name});"),
+            ]
+        };
         let planted: String = BANNED_CALLS
             .iter()
-            .map(|call| format!("x{call}y)"))
+            .flat_map(|name| forms(name))
             .collect::<Vec<_>>()
-            .join(" ");
+            .join("\n");
         assert_eq!(banned_calls_in(&planted), BANNED_CALLS.to_vec());
-        for call in BANNED_CALLS {
-            assert_eq!(
-                banned_calls_in(&format!("let v = sample{call}2.0);")),
-                vec![call],
-                "{call} alone"
+        for name in BANNED_CALLS {
+            for form in forms(name) {
+                assert_eq!(banned_calls_in(&form), vec![name], "{form}");
+            }
+        }
+        // The names that contain another name report only themselves.
+        for (code, name) in [
+            ("f64::tanh(", "tanh"),
+            ("f64::log2(", "log2"),
+            ("f64::log10(", "log10"),
+            ("f64::atan2(", "atan2"),
+            ("f64::exp2(", "exp2"),
+            ("f64::exp_m1(", "exp_m1"),
+            ("f64::ln_1p(", "ln_1p"),
+            ("f64::sinh(", "sinh"),
+        ] {
+            assert_eq!(banned_calls_in(code), vec![name], "{code}");
+        }
+        for clean in [
+            "let v = a * b + c / d;",
+            "crate::cosine_table",
+            "x.tangent(1)",
+            "f64::consts::LN_2",
+            "self::sinh_table",
+        ] {
+            assert!(banned_calls_in(clean).is_empty(), "{clean}");
+        }
+    }
+
+    #[test]
+    fn hable_h_is_the_posts_operator() {
+        // SPEC-127, DEC-107 §3: the integer form is the post's operator, not a
+        // rescaling of it. A..F are the post's decimals.
+        const A: f64 = 0.15;
+        const B: f64 = 0.50;
+        const C: f64 = 0.10;
+        const D: f64 = 0.20;
+        const E: f64 = 0.02;
+        const F: f64 = 0.30;
+        let literal = |t: f64| ((t * (A * t + C * B) + D * E) / (t * (A * t + B) + D * F)) - E / F;
+        for t in [0.5, 1.0, 2.0, 4.0, 11.2, 100.0] {
+            let (got, want) = (hable_h(t), literal(t));
+            assert!(
+                ((got - want) / want).abs() < 1e-12,
+                "h({t}) = {got:e}, the post gives {want:e}"
             );
         }
-        assert!(banned_calls_in("let v = a * b + c / d;").is_empty());
+        assert_eq!(hable_h(0.0).to_bits(), 0.0f64.to_bits());
+        // The integer coefficients tie back to the constants.
+        for (value, want) in [
+            ((F - E) * A * 1000.0, 42.0),
+            ((F * C - E) * B * 1000.0, 5.0),
+            (F * A * 1000.0, 45.0),
+            (F * B * 1000.0, 150.0),
+            (F * D * F * 1000.0, 18.0),
+        ] {
+            assert!((value - want).abs() < 1e-9, "{value} is not {want}");
+        }
+    }
+
+    #[test]
+    fn hable_default_white_point_is_11_2() {
+        // SPEC-127 AC7, DEC-107 §1.
+        assert_eq!(
+            ToneMapCurve::Hable.default_white_point().to_bits(),
+            11.2f64.to_bits()
+        );
+        assert_eq!(
+            ToneMapOptions::default().curve,
+            ToneMapCurve::ExtendedReinhard
+        );
     }
 
     #[test]

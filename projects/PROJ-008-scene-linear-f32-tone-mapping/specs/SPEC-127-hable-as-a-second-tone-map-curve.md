@@ -6,7 +6,7 @@
 task:
   id: SPEC-127
   type: story                      # epic | story | task | bug | chore
-  cycle: build  # frame | design | build | verify | ship
+  cycle: verify  # frame | design | build | verify | ship
   blocked: false
   priority: medium                 # critical | high | medium | low
   complexity: S                    # XS | S | M | L | XL | XXL — the EXPECTED size, set at design
@@ -77,10 +77,20 @@ cost:
       estimated_usd: null
       recorded_at: 2026-12-30
       notes: "Main-loop design on 2026-12-30 by the SPEC-127 orchestrating session, which also runs this spec's build, verify and ship cycles as separate sessions; its spend is recorded once, as STAGE-039 orchestration, not split here. The design re-ran the Hable probe over all 2,139,095,040 non-negative finite f32 at nine option sets."
+    - cycle: build
+      handoff: HANDOFF-268
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 11081247
+      estimated_usd: 8.37
+      duration_minutes: 55
+      recorded_at: 2026-12-30
+      notes: "A FLOOR measured over transcript 85f7f1c5-c918-4015-90d0-c83917631aa1.jsonl (the session id in this session's tool-results and tasks paths) after the PR was opened, before the handback commit: 61 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents. Input 124, cache-creation 176,099 (all 1-hour), cache-read 10,857,996, output 47,028, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Determinism hashes recorded on macOS arm64; the x86_64 CI leg checks them."
   totals:
-    tokens_total: 0
-    estimated_usd: 0
-    session_count: 0
+    tokens_total: 11081247
+    estimated_usd: 8.37
+    session_count: 2
 ---
 
 # SPEC-127: Hable as a second tone-map curve

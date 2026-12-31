@@ -18,7 +18,7 @@ handoff:
   from_role: architect
   to_role: implementer             # implementer | verifier
   created_at: 2026-12-30
-  status: pending                  # pending | accepted | completed | rejected
+  status: completed                  # pending | accepted | completed | rejected
 
 task:
   spec_id: SPEC-127
@@ -46,19 +46,19 @@ repo:
 # write why in `notes` — then set `cost.metering_source: none` in
 # .repo-context.yaml so the gate stops asking. Do not invent a number.
 handback:
-  status: null                     # completed | blocked | rejected
-  agent: null                      # the model that ACTUALLY ran (message.model) —
+  status: completed                     # completed | blocked | rejected
+  agent: claude-opus-5-5                      # the model that ACTUALLY ran (message.model) —
                                    #   to_agent above is a prediction from tier_map
   verdict: null                    # verify handoffs: approved | punch-list | rejected
-  basis: null                      # transcript | agent-result | slash-cost | api-usage | estimate
-  tokens_total: null               # REAL combined count — what cost-audit reads
-  estimated_usd: null              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
-  duration_minutes: null
-  branch: null
-  pr: null
-  completed_at: null               # YYYY-MM-DD
-  notes: null                      # if unusual; double-quote it — an unquoted " #" starts a YAML comment
-  synced_at: null                  # stamped by `just handback-sync` — do not edit
+  basis: transcript                      # transcript | agent-result | slash-cost | api-usage | estimate
+  tokens_total: 11081247               # REAL combined count — what cost-audit reads
+  estimated_usd: 8.37              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
+  duration_minutes: 55
+  branch: feat/spec-127-hable
+  pr: 536
+  completed_at: 2026-12-30               # YYYY-MM-DD
+  notes: "A FLOOR measured over transcript 85f7f1c5-c918-4015-90d0-c83917631aa1.jsonl (the session id in this session's tool-results and tasks paths) after the PR was opened, before the handback commit: 61 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents. Input 124, cache-creation 176,099 (all 1-hour), cache-read 10,857,996, output 47,028, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Determinism hashes recorded on macOS arm64; the x86_64 CI leg checks them."                      # if unusual; double-quote it — an unquoted " #" starts a YAML comment
+  synced_at: 2026-12-30
 ---
 
 # HANDOFF-268: Build SPEC-127, Hable as a second tone-map curve
@@ -209,38 +209,36 @@ this — it transcribes it. The reflection questions are part of completion.*
 
 ### Execution notes
 
-- **Branch / PR:** [link]
-- **Completed at:** YYYY-MM-DD
-- **All acceptance criteria met?** yes/no (if no, explain)
-- **For `verify`:** the verdict — ✅ APPROVED (at commit SHA) / ⚠ PUNCH LIST / ❌ REJECTED
+- **Branch / PR:** `feat/spec-127-hable`, https://github.com/jysf/irradiance/pull/536
+- **Completed at:** 2026-12-30
+- **All acceptance criteria met?** yes. AC1 to AC13 all pass locally. AC4's eleven mutant counts match the pre-registered table exactly (16,696 / 16,696 / 16,696 / 16,515 / 0 / 15,950 / 16,696 / 16,696 / 329 / 12,028 / 5), and the 1-ulp and 2-ulp rows give 0 and 1. The fewest outputs strictly inside (0, 1) at any of the nine option sets is 13,183, as the probe said. The three hashes recorded on arm64 are `HABLE_COMMITTED = [0x339a_e6b9_88f9_3c69, 0xa2bf_7e42_9921_890c]` and `TONE_MAP_NON_DYADIC_COMMITTED = 0x8a44_eeb2_3d3e_527d`. The Reinhard `f32` mutant differs on 1,286 of 5,742 samples at the non-dyadic set, so that red-proof row is kept. FU-2's `l / w / w` reorder reproduces the non-dyadic hash exactly.
+- **Red first:** commit `1e6ba82` (stub and tests alone). Against the stub, 14 tests fail: `hable_h_is_the_posts_operator` and `the_source_scan_catches_every_banned_call` (it misses `f64::powf(sample)`); in `tone_map`, `hable_anchors_are_exact`, `hable_exposure_scales_before_the_curve`, `hable_tiny_inputs_do_not_cancel`, `hable_none_uses_white_point_11_2`, `hable_rustdoc_states_the_source` and `rustdoc_states_the_contract`; in the oracle, `hable_matches_the_independent_form` and `the_hable_oracle_is_red_on_each_designed_fault` (16,696 disagreements, H6's count); in determinism, the four new hash tests (placeholder constants). Tests that check behaviour Hable shares with Reinhard (range and order, clamp and refusals, slices, the no-panic sweep, the 11.2 default) pass against the stub by construction.
+- **Gates:** `just test` (1,346 passed, 0 failed, 1 ignored), `just lint`, `lint-ci`, `lint-no-allow`, `fmt-check`, `doc-check`, stable 1.101 `cargo doc` with `-D warnings`, `wasm-check`, `msrv`, `validate` and `semver-check-offline 0.3.2 patch` (baseline cached; 229 pass, no semver update required). All green.
 
 ### Cost self-report
 
-Mirror what you put in the `handback:` front-matter, and say where the number
-came from. **This is the number that lands in the spec** — the orchestrator
-transcribes it via `just handback-sync`, it does not estimate it.
-
-- **Tokens (total):** <real number, or null + why>
-- **Estimated USD:** <number, or null>
-- **Duration (minutes):** <estimate>
-- **Source of the number:** `/cost` | API `usage` | harness report | none available
+- **Tokens (total):** 11,081,247 (a floor, taken before the handback commit)
+- **Estimated USD:** 8.37
+- **Duration (minutes):** about 55
+- **Source of the number:** the session transcript, deduplicated by `message.id` per `docs/cost-tracking.md` (basis: transcript)
 
 ### Drift and new artifacts
 
 - **New decisions emitted:**
-  - `DEC-NNN` — <title> (if any)
+  - none (DEC-107 was proposed at design)
 - **Deviations from spec:**
-  - [list]
+  - The stub had the `Hable` variant, so `hable_default_white_point_is_11_2` and the shared-behaviour tests passed against it. The spec expected that test to be red because no variant existed. The stub the handoff prescribes makes it green.
+  - The Hable rustdoc gives the literal form's failure at `1e-30` (gives 0; the curve gives about 3.8e-31, checked) but not the probe's "about 6.0e-10" threshold, which this build did not re-measure.
 - **Follow-up work identified:**
-  - [any new specs that should be added to the stage's backlog]
+  - none
 
 ### Reflection (3 questions, short answers)
 
 1. **What was unclear in the spec or handoff that slowed you down?**
-   — <answer>
+   — Almost nothing. Two things took a moment: whether the mutants should be built on the library's integer `h` or on the oracle's `hs`, and whether "red against today's scan" meant keeping the old method-only matcher behind the new bare-name list. I used the library form and kept the old matcher. Every count came out as pre-registered.
 
 2. **Was there a constraint or decision that should have been listed but wasn't?**
-   — <answer>
+   — No. One environment note: the shell hook here breaks `VAR=...; cmd $VAR` lines, so use literal paths.
 
 3. **If you did this task again, what would you do differently?**
-   — <answer>
+   — Keep doc-comment phrases that a test greps for on a single line from the start. The source title wrapped across two lines and failed the rustdoc test once.
