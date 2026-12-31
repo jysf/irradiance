@@ -55,10 +55,10 @@ handback:
   estimated_usd: 5.51              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
   duration_minutes: 60
   branch: verify/spec-127-hable
-  pr: PR_PLACEHOLDER
+  pr: https://github.com/jysf/irradiance/pull/539
   completed_at: 2026-12-31         # YYYY-MM-DD
   notes: "A FLOOR measured over transcript 6296caf6-af01-41ea-8335-a201a9df7bed.jsonl (the session id in this session's scratchpad tool-results and tasks paths) before the handback commit: 44 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents. Input 88, cache-creation 144,431 (all 1-hour), cache-read 6,746,909, output 27,665, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. APPROVED at 55b89cd with three follow-ups (FU-1 to FU-3), none ship-blocking."   # if unusual; double-quote it — an unquoted " #" starts a YAML comment
-  synced_at: null                  # stamped by `just handback-sync` — do not edit
+  synced_at: 2026-12-31
 ---
 
 # HANDOFF-270: Verify SPEC-127, Hable as a second tone-map curve
@@ -192,7 +192,7 @@ this — it transcribes it. The reflection questions are part of completion.*
 
 ### Execution notes
 
-- **Branch / PR:** `verify/spec-127-hable`, PR_PLACEHOLDER
+- **Branch / PR:** `verify/spec-127-hable`, https://github.com/jysf/irradiance/pull/539
 - **Completed at:** 2026-12-31
 - **All acceptance criteria met?** yes. AC1 to AC13 hold on `55b89cd`, each re-derived or
   re-measured below. Three follow-ups, none ship-blocking.

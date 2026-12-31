@@ -87,10 +87,20 @@ cost:
       duration_minutes: 55
       recorded_at: 2026-12-30
       notes: "A FLOOR measured over transcript 85f7f1c5-c918-4015-90d0-c83917631aa1.jsonl (the session id in this session's tool-results and tasks paths) after the PR was opened, before the handback commit: 61 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents. Input 124, cache-creation 176,099 (all 1-hour), cache-read 10,857,996, output 47,028, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Determinism hashes recorded on macOS arm64; the x86_64 CI leg checks them."
+    - cycle: verify
+      handoff: HANDOFF-270
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 6919093
+      estimated_usd: 5.51
+      duration_minutes: 60
+      recorded_at: 2026-12-31
+      notes: "A FLOOR measured over transcript 6296caf6-af01-41ea-8335-a201a9df7bed.jsonl (the session id in this session's scratchpad tool-results and tasks paths) before the handback commit: 44 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents. Input 88, cache-creation 144,431 (all 1-hour), cache-read 6,746,909, output 27,665, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. APPROVED at 55b89cd with three follow-ups (FU-1 to FU-3), none ship-blocking."
   totals:
-    tokens_total: 11081247
-    estimated_usd: 8.37
-    session_count: 2
+    tokens_total: 18000340
+    estimated_usd: 13.88
+    session_count: 3
 ---
 
 # SPEC-127: Hable as a second tone-map curve
