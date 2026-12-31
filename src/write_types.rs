@@ -93,43 +93,6 @@ pub enum WriteInputError {
     },
     /// `BlackLevelRepeatDim` has a zero dimension.
     BlackLevelRepeatDimInvalid,
-    /// Both `black_level` and `black_level_exact` were given: the file has one
-    /// `BlackLevel` tag (`DEC-090` item 5).
-    BlackLevelBothForms,
-    /// `CFARepeatPatternDim` has a zero dimension (`DEC-090` item 5).
-    CfaRepeatDimInvalid,
-    /// The number of `CFAPattern` values is not rows × cols of the repeat
-    /// dimensions.
-    CfaPatternCount {
-        /// rows × cols.
-        expected: u32,
-        /// The number of values given.
-        actual: usize,
-    },
-    /// `CFAPlaneColor` is empty, repeats a colour, or holds a code above 6
-    /// (TIFF/EP's last, white).
-    CfaPlaneColorInvalid,
-    /// A `CFAPattern` value names a colour that `CFAPlaneColor` does not list.
-    CfaPatternColorInvalid {
-        /// The first such value's position in the pattern.
-        index: usize,
-    },
-    /// A CFA was given without `ColorMatrix1`, which DNG requires with it.
-    MissingColorMatrix,
-    /// A colour tag's number of values does not match the CFA's colours.
-    ColorTagCount {
-        /// The DNG tag name of the field.
-        field: &'static str,
-        /// 3 × colours for `ColorMatrix1`, colours for `AsShotNeutral`.
-        expected: usize,
-        /// The number of values given.
-        actual: usize,
-    },
-    /// A colour tag was given without a CFA: a monochrome plane has none.
-    ColorTagWithoutCfa {
-        /// The DNG tag name of the field.
-        field: &'static str,
-    },
     /// `UniqueCameraModel` is missing, empty, or only spaces (`DEC-071` §3a).
     MissingUniqueCameraModel,
     /// An ASCII field holds a byte outside printable ASCII (0x20 to 0x7E), or
@@ -195,6 +158,45 @@ pub enum WriteInputError {
         expected: usize,
         /// `dst.len()`.
         actual: usize,
+    },
+    // SPEC-102's reasons follow the 0.3.2 ones: inserting them above would
+    // renumber published variants, which cargo-semver-checks reports as breaking.
+    /// Both `black_level` and `black_level_exact` were given: the file has one
+    /// `BlackLevel` tag (`DEC-090` item 5).
+    BlackLevelBothForms,
+    /// `CFARepeatPatternDim` has a zero dimension (`DEC-090` item 5).
+    CfaRepeatDimInvalid,
+    /// The number of `CFAPattern` values is not rows × cols of the repeat
+    /// dimensions.
+    CfaPatternCount {
+        /// rows × cols.
+        expected: u32,
+        /// The number of values given.
+        actual: usize,
+    },
+    /// `CFAPlaneColor` is empty, repeats a colour, or holds a code above 6
+    /// (TIFF/EP's last, white).
+    CfaPlaneColorInvalid,
+    /// A `CFAPattern` value names a colour that `CFAPlaneColor` does not list.
+    CfaPatternColorInvalid {
+        /// The first such value's position in the pattern.
+        index: usize,
+    },
+    /// A CFA was given without `ColorMatrix1`, which DNG requires with it.
+    MissingColorMatrix,
+    /// A colour tag's number of values does not match the CFA's colours.
+    ColorTagCount {
+        /// The DNG tag name of the field.
+        field: &'static str,
+        /// 3 × colours for `ColorMatrix1`, colours for `AsShotNeutral`.
+        expected: usize,
+        /// The number of values given.
+        actual: usize,
+    },
+    /// A colour tag was given without a CFA: a monochrome plane has none.
+    ColorTagWithoutCfa {
+        /// The DNG tag name of the field.
+        field: &'static str,
     },
 }
 
