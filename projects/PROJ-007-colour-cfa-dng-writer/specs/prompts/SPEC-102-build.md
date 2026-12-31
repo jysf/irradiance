@@ -1,7 +1,8 @@
 # SPEC-102 — build cycle prompt
 
 You are the **implementer** for SPEC-102 (PROJ-007, STAGE-035), build cycle.
-Everything is on `main`. Use `/usr/bin/git` and `gh` (not `rtk git`, which has served
+Everything is on `main`. The design was refreshed on 2026-12-31 (the spec's "Refreshed"
+note). Use `/usr/bin/git` and `gh` (not `rtk git`, which has served
 stale branch state in this repo).
 
 Read, in order:
@@ -11,8 +12,8 @@ Read, in order:
   Design, Implementation Context, Acceptance Criteria, Failing Tests and the rule-clause
   map are the contract.
 - `decisions/DEC-090-the-writer-takes-a-borrowed-cfa-pattern-and-colormatrix1-and-keeps-the-cfa-phase-across-a-cut.md`.
-- DEC-075 (§1, §3, §5 with its dated amendment line, §9), DEC-073, DEC-040, DEC-078 §7 and
-  DEC-080.
+- DEC-075 (§1, §3, §5 with its dated amendment line, §9), DEC-073, DEC-040, DEC-078 §7,
+  DEC-080 and DEC-099.
 - `AGENTS.md` and `guidance/toolchain-brief.md`.
 
 ## The change
@@ -24,7 +25,7 @@ Read, in order:
   - add the `SRATIONAL` and `RATIONAL` slice values;
   - add six slots (41 → 47) in tag order;
   - extend `plan` with steps 4, 4a and 4b (DEC-090 item 5);
-  - add the empty list-1 allow-list for an odd-origin CFA cut (item 4);
+  - pass `walk_list` an empty list-1 allow-list for an odd-origin CFA cut (item 4);
   - update the module docs: the title line, the CFA tag table, the checks order, "Tags
     not written" (item 7) and "Camera name" (item 8).
 - `src/write_types.rs`: the eight new `WriteInputError` reasons and their `Display` arms.
@@ -47,13 +48,14 @@ Do NOT:
 - call crate develop code from the writer's checks;
 - rewrite `CFAPattern`, `BayerPhase`, a black level or an opcode list, or inset the crop;
 - add any colour tag beyond `ColorMatrix1` and `AsShotNeutral` (SPEC-103);
-- change any mono output, the reader, the develop or `DEVELOP_VERSION`;
+- change any mono output or the version rule (DEC-099), the reader, the develop or `DEVELOP_VERSION`;
 - add a dependency or `unsafe`.
 
 If a pre-registered MD5 or the dng_validate bar fails, report it; do not edit it.
 **Never copy `LEICA-M11-PB/leica_m11_01.dng`, `LEICA-Q3-PB/leica_q3_01.dng`,
 `LEICA-SL3-PB/leica_sl3_01.dng` (or any `-PB` file), any written re-wrap or any
-dng_validate output into the repo, a fixture, a seed or CI.**
+dng_validate output into the repo, a fixture, a seed or CI, nor any value read from a `-PB`
+file (PATCH-008).**
 
 ## Order of work
 
@@ -69,25 +71,27 @@ dng_validate output into the repo, a fixture, a seed or CI.**
    - `IRRADIANCE_DNG_VALIDATE=~/PSeven/experiments/crustimg_redo_plus/tools/dng_sdk/build/dng_validate`;
    - exiftool and dnglab on PATH.
 
-   Confirm that all ten colour files ran, not skipped.
+   Confirm that all ten colour files ran, not skipped (the `-PB` three need
+   `irradiance-local-pins.toml` in the corpus folder).
 6. Run the gates:
    - `just test` with the corpus set (NEVER `just test --all-features`);
    - `just lint-ci`, `just lint-fuzz`, `just fmt-check`, `just doc-check`,
      `just wasm-check`;
-   - `just validate`, `just semver-check` (additions only), `just cost-audit`.
+   - `just validate`, `just pb-guard`, `just cost-audit`;
+   - `just semver-check-offline 0.3.2 minor` (additions only). A fresh worktree has no
+     `Cargo.lock`: copy the main checkout's in first.
 
 ## Hand back
 
 Fill HANDOFF-214's `handback:` (a REAL `tokens_total`, measured from your transcript per
 `docs/cost-tracking.md`) and its `## Handback` section. Then open a PR against `main`
 (SPEC-102 only) from `feat/spec-102-cfa-plane-core`. Reference HANDOFF-214, SPEC-102,
-STAGE-035, PROJ-007, DEC-090, DEC-075, DEC-073, DEC-040, DEC-078 and DEC-080.
+STAGE-035, PROJ-007, DEC-090, DEC-075, DEC-073, DEC-040, DEC-078, DEC-080 and
+DEC-099.
 
 The commit-message BODY must be plain prose. A push with code tokens like `#[...]`, `->`
-or `--flag` is rejected; reword it, do not retry. End it with:
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
-End the PR description with:
-🤖 Generated with [Claude Code](https://claude.com/claude-code)
+or `--flag` is rejected; reword it, do not retry. End the
+commit message and the PR description with the attribution lines your own session gives.
 
 Report back:
 - the PR number;

@@ -36,9 +36,9 @@ handoff:
   created_at: null
 
 references:
-  decisions: [DEC-090, DEC-040, DEC-071, DEC-073, DEC-075, DEC-078, DEC-080, DEC-086]  # [DEC-NNN, DEC-MMM]
+  decisions: [DEC-090, DEC-040, DEC-071, DEC-073, DEC-075, DEC-078, DEC-080, DEC-086, DEC-099]  # [DEC-NNN, DEC-MMM]
   constraints: [no-panics-on-untrusted-input, oracle-must-be-shown-red, test-before-implementation, provenance-recorded-per-algorithm]  # [constraint-id-1, constraint-id-2]
-  related_specs: [SPEC-061, SPEC-081, SPEC-082, SPEC-094, SPEC-098, SPEC-103, SPEC-105]  # [SPEC-NNN]
+  related_specs: [SPEC-061, SPEC-081, SPEC-082, SPEC-094, SPEC-098, SPEC-103, SPEC-105, SPEC-118]  # [SPEC-NNN]
 
 # Blocking dependencies: specs that must SHIP before this one can start.
 # Distinct from references.related_specs (informational). Feeds the ready-set
@@ -77,10 +77,18 @@ cost:
       duration_minutes: null
       recorded_at: 2026-11-28
       notes: "Design in the PROJ-007 orchestrator session, after it framed STAGE-035 in the same session (the probe, DEC-090, this design, HANDOFF-214). It cannot be split from the framing work, so it is counted once, in STAGE-035's orchestration_cost at the stage close, not here."
+    - cycle: design
+      agent: claude-opus-5-6
+      interface: claude-code
+      tokens_total: null
+      estimated_usd: null
+      duration_minutes: null
+      recorded_at: 2026-12-31
+      notes: "Design refresh against main 95fbf89, in a session that also did the head-to-head comparison (PR 535). It cannot be split from that work, so it is not metered here; STAGE-035's orchestration_cost names it at the stage close."
   totals:
     tokens_total: 0
     estimated_usd: 0
-    session_count: 0
+    session_count: 2
 ---
 
 
@@ -93,15 +101,26 @@ cost:
 > at the two whole-area framings (DEC-090 item 6). `FixBadPixelsConstant` is refused under
 > an odd-origin cut (DEC-090 item 4). And the wasm gate needs no change (Implementation
 > Context).
+>
+> **Refreshed 2026-12-31 against `main` at 95fbf89 (0.3.2 plus unreleased work).** The API,
+> the tag table, the refusals and pins C1 to C3 are unchanged, and the probe was re-run
+> (Implementation Context, "Refresh"). What changed:
+> - SPEC-118 (DEC-099) made the version tags follow the opcodes, so "as 0.2.7" is now "as
+>   `main` at the build's base", and a CFA write inherits that rule (§2, AC1, AC2);
+> - it also walks every opcode list at every framing, so the odd-origin rule is one
+>   argument at one call site, and it ranks after two older checks (§4, §5, AC7);
+> - PATCH-008 keeps every value from a `-PB` file out of the committed code and tests
+>   (AC8);
+> - `Error` has 91 variants, not 83 (AC11), and the line references moved.
 
 ## Context
 
 This is the first spec of STAGE-035 (PROJ-007, the colour CFA DNG writer). The public
-writer (`irradiance::dng::write`, 0.2.7, feature `write`) writes one mono `LinearRaw` plane
+writer (`irradiance::dng::write`, feature `write`, since 0.2.7) writes one mono `LinearRaw` plane
 (`src/dng/write.rs:1`). PROJ-007's demo ("turn any photo into a RAW") and every converter
 need a Bayer CFA plane. The held colour DNGs give an exact oracle: re-wrap the source, then
 re-parse it. The reader already models a general CFA (`Cfa`, `src/ifd.rs:695`; parsed at
-`src/ifd.rs:2401`) and the colour tags as exact rationals (`color_matrix_1`
+`src/ifd.rs:2407`) and the colour tags as exact rationals (`color_matrix_1`
 `src/ifd.rs:870`, `as_shot_neutral` `src/ifd.rs:884`, `black_levels_exact`
 `src/ifd.rs:925`).
 
@@ -111,18 +130,19 @@ A caller passes a `u16` mosaic, a 2×2 Bayer `CfaPattern`, levels (integer or ra
 `ColorMatrix1` and optionally `AsShotNeutral`. The writer returns an uncompressed DNG at any
 of the three framings, and it re-parses to the same samples and tags bit for bit with every
 photosite's colour unchanged. Every held colour DNG re-wrapped this way passes dng_validate
-at DEC-090 item 6's bar. A write with no CFA is byte-identical to 0.2.7's.
+at DEC-090 item 6's bar. A write with no CFA is byte-identical to
+`main`'s at the build's base commit.
 
 ## Inputs
 
 - **Files to read:**
   - `src/dng/write.rs`, the whole module: the docs, `WriteOptions`
-    (`src/dng/write.rs:147`), `Default` (`:307`), `Value` (`:489`), `SLOTS` (`:581`),
-    `plan` with its numbered steps (levels `:724`, orientation `:747`, opcode lists
-    `:842`), the entry array (Photometric at `:940`), `walk_list_1` (`:1162`),
-    `LIST_1_POSITION_INDEPENDENT` (`:476`), `serialize`, `emit`.
+    (`src/dng/write.rs:158`), `Default` (`:318`), `Value` (`:505`), `SLOTS` (`:597`),
+    `plan` with its numbered steps (levels `:740`, orientation `:763`, opcode lists
+    `:858`), the entry array (Photometric at `:979`), `walk_list` (`:1215`) and its call
+    (`:878`), `LIST_1_POSITION_INDEPENDENT` (`:492`), `serialize`, `emit`.
   - `src/write_types.rs`: `WriteInputError` (`:56`).
-  - `src/lib.rs`: `Error::UnsupportedOpcodeForFraming` (`:1262`) and its kind and
+  - `src/lib.rs`: `Error::UnsupportedOpcodeForFraming` (`:1398`) and its kind and
     `Display` arms.
   - `src/demosaic.rs`: `BayerPhase::from_cfa` and `from_pattern` (`:170`, `:189`), the
     rule this spec mirrors.
@@ -133,17 +153,20 @@ at DEC-090 item 6's bar. A write with no CFA is byte-identical to 0.2.7's.
   - DEC-040 (the phase origin);
   - DEC-078 §7 (tag shapes);
   - DEC-080 (error types in every build);
-  - DEC-086 (the SDK's `BayerPhase` origin).
+  - DEC-086 (the SDK's `BayerPhase` origin);
+  - DEC-099 (the version tags and the walk of every opcode list; amends DEC-075 §3).
 - **Tests to read:**
   - `tests/dng_write.rs`: `tags_match_the_spec_table` `:227`, `every_refusal_is_typed`
-    `:447`, `checks_run_in_the_documented_order` `:1023`,
-    `fuzz_seeds_reach_their_named_outcome` `:1625`, and the oracle-2 pins `:2143`;
+    `:454`, `checks_run_in_the_documented_order` `:1036`,
+    `fuzz_seeds_reach_their_named_outcome` `:1643`, the oracle-2 pins `:2187`, and
+    SPEC-118's version tests from `:2609`;
   - `tests/support/dng_write_oracle.rs`: `Expected` `:39`, `expected` `:55`,
     `check_round_trip` `:109`, `options_from_sensor` `:234`;
-  - `tests/dng_write_corpus.rs`: oracles 4 to 8, with the dng_validate harness at `:450`;
+  - `tests/dng_write_corpus.rs`: oracles 4 to 8, with the dng_validate harness at `:459`,
+    and `HELD_MONO_VERSIONS` (the six held mono files);
   - `tests/dng_write_alloc.rs` (refusals counted at `:170`);
   - `tests/support/dng_write_fuzz.rs` (`Case` `:46`, `decode` `:221`);
-  - `tests/error_kind.rs` (`every_variant_classified` `:515`).
+  - `tests/error_kind.rs` (`every_variant_classified` `:557`).
 - **External:** dng_validate 1.7.1, outside the repo
   (`~/PSeven/experiments/crustimg_redo_plus/tools/dng_sdk/build/dng_validate`), gated on
   `$IRRADIANCE_DNG_VALIDATE`. exiftool and dnglab are tool-gated as today.
@@ -157,7 +180,8 @@ at DEC-090 item 6's bar. A write with no CFA is byte-identical to 0.2.7's.
   - `LEICA-M10/f5381888.dng`
   - `LEICA-Q2/L1000750.DNG`
   - `LEICA-M11-PB/leica_m11_01.dng`, `LEICA-Q3-PB/leica_q3_01.dng` and
-    `LEICA-SL3-PB/leica_sl3_01.dng`: local only, never committed.
+    `LEICA-SL3-PB/leica_sl3_01.dng`: local only, never committed, and nor is
+    any value read from them (PATCH-008).
 
 ## Outputs
 
@@ -192,7 +216,7 @@ at DEC-090 item 6's bar. A write with no CFA is byte-identical to 0.2.7's.
   - a `docs/provenance-ledger.md` row (class 1: DNG 1.7.1 and TIFF/EP CFA tags,
     `ColorMatrix1`, `AsShotNeutral`, `BlackLevel` RATIONAL);
   - DEC-090 (proposed here), with its dated amendment line in DEC-075 §5.
-- **New options and their defaults:** `cfa: None` (mono, as 0.2.7). `color_matrix_1`,
+- **New options and their defaults:** `cfa: None` (mono, as today). `color_matrix_1`,
   `as_shot_neutral` and `black_level_exact` are empty (no tag).
   `CfaPattern::new(repeat_dim, pattern)` has `plane_color` `[0, 1, 2]`.
 
@@ -239,8 +263,11 @@ With `cfa: Some(p)`, the writer adds or changes these tags:
 With `black_level_exact` non-empty, `BlackLevel` is `RATIONAL` in the same slot (mono or
 CFA). Everything else is the mono writer's tag set and DEC-075 layout, unchanged. That
 covers framing as tags, the opcode lists verbatim, the EXIF block, XMP, the descriptive
-tags, the hints and the preview. A CFA write with no opcode list keeps
-`DNGBackwardVersion` 1.1.0.0, as the mono writer does.
+tags, the hints and the preview. The version tags follow
+DEC-099 for a CFA write exactly as for a mono one: `DNGBackwardVersion` is 1.1.0.0 with no
+opcode list, else the highest of 1.3.0.0 and every mandatory opcode's version, and
+`DNGVersion` is the higher of 1.4.0.0 and that. No CFA tag raises either, and the CFA code
+touches neither.
 
 ### 3. Acceptance in this stage (`DEC-090` item 3)
 
@@ -257,8 +284,9 @@ ties the two together.
 
 ### 4. Phase and opcode list 1 (`DEC-090` item 4)
 
-The writer never rewrites `CFAPattern`, the black levels or an opcode list. The walk in
-step 7 takes an allow-list:
+The writer never rewrites `CFAPattern`, the black levels or an opcode list. Step 7
+already passes list 1's allow-list to `walk_list` as an argument (DEC-099 item 5). This
+spec chooses that argument:
 - normally `LIST_1_POSITION_INDEPENDENT`;
 - empty when `cfa.is_some()`, the framing cuts, and `active.top` or `active.left` is odd.
 
@@ -294,7 +322,11 @@ The full order:
      5. `RationalInvalid { "AsShotNeutral" }`.
 7. The orientation, the strings, the hints, the EXIF block, the XMP packet and the
    preview, all unchanged.
-8. The opcode lists: empty lists, then the list-1 walk with §4's allow-list.
+8. The opcode lists, DEC-099 item 5's order unchanged:
+   1. empty lists;
+   2. the walk of lists 1, 2 and 3, each well-formed;
+   3. `UnsupportedOpcodeVersion` for a mandatory opcode newer than 1.7.1.0;
+   4. list 1's allow-list under a cut, with §4's choice.
 9. The output size.
 
 `write_into` then checks `dst`.
@@ -334,8 +366,25 @@ DNGs. The probe consists of:*
 
 *It lives in this session's scratchpad. Nothing from it was committed.*
 
+**Refresh (2026-12-31, `main` at 95fbf89, dng_validate 1.7.1).** The probe was rebuilt from
+the design session's scripts, on today's crate, with DEC-099's version rule added to the
+builder. Everything below was measured again and holds:
+- the mono "no metadata" pin and C1, C2 and C3: the same MD5s and lengths;
+- the minimal tag set table, the crop padding, the odd `ActiveArea` and the pattern results;
+- the phase oracle and its two mutants;
+- all ten held files at all three framings: `StandardCrop` clean, the two whole-area
+  framings exactly the four padding warnings.
+
+New facts:
+- **Versions.** Every held colour file's mandatory opcodes declare 1.3.0.0. So the Pixels,
+  Q2, Q3 and SL3 re-wraps carry `DNGBackwardVersion` 1.3.0.0, and the 5D3, D300S, M10 and
+  M11 (no lists) carry 1.1.0.0. No held file shows the rule rising, so AC2 uses a
+  synthetic list.
+- **`demosaic_into` on the sources** (AC8) refuses the Q2, Q3 and SL3, whose `OpcodeList1`
+  requires opcode 4. It accepts the other seven.
+
 **The builder is a layout oracle.** It reproduces the existing mono pin
-`fb81830e8abeee795eb1c5ecb660209f` ("no metadata", `tests/dng_write.rs:2143`) byte for
+`fb81830e8abeee795eb1c5ecb660209f` ("no metadata", `tests/dng_write.rs:2187`) byte for
 byte. So the CFA pins below are DEC-075's layout with DEC-090's tag table, computed outside
 the writer.
 
@@ -383,7 +432,7 @@ none under a cut. Re-wrapped with the minimal set:
 - **at `FullSensor` and `FullActiveArea`, all ten give exactly the four padding warnings**.
 
 The re-wraps carry each source's opcode lists verbatim, its exact rational `BlackLevel`
-(Pixel 7 Pro) and `DNGBackwardVersion` 1.3.0.0 when a list is present.
+(Pixel 7 Pro) and the version tags DEC-099 gives (see "Refresh").
 
 **Pre-registered MD5s** (AC3), from the builder, each read back by irradiance with no
 malformed tag. They use the 20×14 `plane(20, 14)` of `tests/dng_write.rs:67`,
@@ -441,18 +490,26 @@ widening a bound.
 - [ ] **AC1. Mono unchanged (tier A and B).**
   - Pins recorded on `main` before any `src/` edit, in the first build commit, as SPEC-082
     did:
-    - the three oracle-2 MD5s stay as they are;
+    - the three oracle-2 MD5s stay as `main` has them (SPEC-118 moved the third, "three
+      lists", to `c8346b2031f5f0b7321656ba00f98ee9`);
     - new MD5 pins for the mono outputs of `round_trip_holds_with_a_preview`'s inputs (both
       preview colours);
     - new MD5 pins for every SPEC-081 field set with a preview;
-    - in `tests/dng_write_corpus.rs`, the MD5 of each held mono file's re-wrap at all
-      three framings.
+    - in `tests/dng_write_corpus.rs`, the MD5 of each of the six held mono files'
+      re-wraps (`HELD_MONO_VERSIONS`'s list) at all three framings.
+  - The baseline is `main` at the build's base, not 0.2.7: DEC-099 changed the version
+    bytes of a write with a mandatory opcode above 1.3.0.0.
   - After the change every pin holds, and every existing writer test passes unedited
     (bar the moves listed under Failing Tests).
 - [ ] **AC2. The tag table (tier A).** A CFA write's IFD0 is exactly the mono table with
   DEC-090 item 2's rows, by tag, type, count and value, at each framing. Absent
   `as_shot_neutral` writes no `AsShotNeutral`. Mono with `black_level_exact` writes
   `BlackLevel` RATIONAL.
+
+  The version tags follow DEC-099 on a CFA write, at each framing: no list gives
+  1.4.0.0 / 1.1.0.0 (`DNGVersion` / `DNGBackwardVersion`); a list 3 with a mandatory
+  opcode declaring 1.3.0.0 gives 1.4.0.0 / 1.3.0.0, and 1.6.0.0 gives 1.6.0.0 / 1.6.0.0;
+  an optional opcode declaring 1.6.0.0 gives 1.4.0.0 / 1.3.0.0.
 - [ ] **AC3. Pre-registered bytes (tier A).** C1, C2 and C3 from the Implementation
   Context give the MD5s and lengths in the table.
 - [ ] **AC4. Round trip (tier A).** These are written and re-parsed:
@@ -503,7 +560,15 @@ widening a bound.
   - writes at an even origin (2, 2, ..) at every framing.
 
   The same mono writes at the odd origins still write (DEC-075 §5 unchanged).
-- [ ] **AC8. Held colour files (tier B, skip loudly by name).** Each present file of the
+
+  The older checks still win at an odd origin under a cut: a malformed list 3 beside that
+  list 1 is `MalformedOpcodeList { list: 3 }`, and a mandatory `FixBadPixelsConstant`
+  declaring 1.8.0.0 is `UnsupportedOpcodeVersion`.
+- [ ] **AC8. Held colour files (tier B, skip loudly by name).** The three `-PB` files are
+  reached through `Manifest::entry`, which skips them by name when the local pin file is
+  absent. No value read or derived from them (an MD5, a level, a count) goes into the
+  tests: every check compares the output with the source at run time, and `just pb-guard`
+  passes. Each present file of the
   ten is written at each framing. Its options come from a test helper
   `cfa_options_from_sensor` in `tests/support/dng_write_oracle.rs`. That is the mono
   helper plus `cfa`, `color_matrix_1`, `as_shot_neutral`, and `black_level_exact` when the
@@ -544,9 +609,12 @@ widening a bound.
     non-Bayer shape), the three colour slices and the exact levels. On an `Ok` it asserts
     that the CFA, colour and level tags read back unchanged. One seed per new reason, and
     `fuzz_seeds_reach_their_named_outcome` is extended.
-  - `just semver-check` reports additions only.
+  - `just semver-check-offline 0.3.2 minor` reports additions only (0.3.2 is in the local
+    registry cache; the recipe's default baseline is still 0.3.0).
   - `just wasm-check` passes with no script change.
-  - `tests/error_kind.rs` classifies the new variant.
+  - The fuzz target's DEC-099 property (its item 5) still holds with a CFA.
+  - `tests/error_kind.rs` classifies the new variant: 91 variants become 92, and
+    `Unsupported` 31 becomes 32. Recount if another spec adds one first.
 
 ## Failing Tests
 
@@ -555,6 +623,7 @@ against `main`.
 
 - **`tests/dng_write_cfa.rs`** (new, tier A):
   - `ac2_cfa_tags_match_the_table`
+  - `ac2_cfa_write_follows_the_version_rule`
   - `ac3_pre_registered_cfa_bytes`
   - `ac4_round_trip_every_phase_framing_and_level_form`
   - `ac5_phase_survives_an_odd_origin_cut`, with its red-proof
@@ -562,6 +631,7 @@ against `main`.
   - `ac6_new_checks_run_in_order`
   - `ac6_writer_accepts_what_demosaic_accepts`
   - `ac7_fix_bad_pixels_under_an_odd_origin_cut`
+  - `ac7_older_opcode_checks_win_at_an_odd_origin`
   - `ac11_cfa_write_is_deterministic`
 
   Red on `main`: `CfaPattern` and the new fields do not exist.
@@ -570,7 +640,7 @@ against `main`.
   - `ac9_dng_validate_accepts_cfa_outputs_at_the_bar`, with its red-proof
   - `ac10_exiftool_reads_the_cfa_tags`
   - `ac10_dnglab_raw_checksums_match`
-- **`tests/dng_write.rs`:** `ac1_mono_outputs_are_byte_identical_to_0_2_7`, the new mono
+- **`tests/dng_write.rs`:** `ac1_mono_outputs_are_byte_identical_to_the_base`, the new mono
   pins added before any `src/` edit (green on `main` by construction: that is the point).
 - **`tests/dng_write_corpus.rs`:** `ac1_held_mono_rewraps_are_byte_identical`, likewise.
 - **`tests/dng_write_alloc.rs`:** `ac11_cfa_write_allocates_nothing`.
@@ -585,10 +655,12 @@ against `main`.
 | 2 tag types | ac2, ac3 | `CFAPattern` as SHORT; `ColorMatrix1` as RATIONAL; `AsShotNeutral` as SRATIONAL; `BlackLevel` exact as SRATIONAL |
 | 2 `CFAPlaneColor` and `CFALayout` always written | ac2, ac3 | omitted when default |
 | 2 tag order | ac3 | 33421/33422 placed after 33432 |
+| 2 versions follow DEC-099 | ac2 versions | the CFA path fixing backward at 1.1.0.0 or 1.3.0.0, or `DNGVersion` at 1.4.0.0 |
 | 3 Bayer only | ac6 pairing | accept greens not diagonal; accept `[0, 0, 1, 2]`; accept `plane_color` `[2, 1, 0]` |
 | 4 pattern verbatim | ac5, ac4 | re-phase by the origin's parity under a cut |
 | 4 `FullSensor` keeps `ActiveArea` | ac5 | drop the tag at `FullSensor` |
 | 4 odd-origin list-1 rule | ac7 | rule ignored; applied to mono; applied at even origins; applied at `FullSensor`; only `top` checked |
+| 4 list-1 rule ranks last | ac7 older checks | the odd-origin refusal placed before the walk or before the version ceiling |
 | 5 levels order | ac6 order | `BlackLevelBothForms` after the count |
 | 5 exact levels values | ac6 | negative numerator accepted |
 | 5 CFA order | ac6 order | plane colour before the pattern count; support before shape |
@@ -608,7 +680,8 @@ against `main`.
 - AC7 uses origins odd in one axis each.
 
 **Moved assertions** (pre-approved):
-- `tests/error_kind.rs::every_variant_classified` gains the new variant.
+- `tests/error_kind.rs::every_variant_classified` gains the new variant, and its two counts
+  move (AC11).
 - `every_refusal_is_typed` and `checks_run_in_the_documented_order` gain rows. No existing
   row changes.
 - The module docs' first line ("The mono `u16` DNG writer") is reworded.
@@ -645,10 +718,11 @@ against `main`.
   Use `u32::try_from`, never `as`.
 - The pairing test builds a `Sensor` by hand, as `tests/demosaic_oracle.rs:46`
   (`fixture_sensor`) does. Reuse that shape rather than writing a file.
-- The dng_validate harness in `tests/dng_write_corpus.rs` (`:450` onward) prints SKIP when
+- The dng_validate harness in `tests/dng_write_corpus.rs` (`:459` onward) prints SKIP when
   the env var is unset. Reuse it through a support module rather than copying it.
 - Corpus: `IRRADIANCE_CORPUS_DIR=~/PSeven/experiments/crustimg_redo_plus/images`. Never
-  copy a `-PB` file, a re-wrap or an SDK output into the repo.
+  copy a `-PB` file, a re-wrap or an SDK output into the repo. Run `just pb-guard` before
+  the push.
 
 ---
 

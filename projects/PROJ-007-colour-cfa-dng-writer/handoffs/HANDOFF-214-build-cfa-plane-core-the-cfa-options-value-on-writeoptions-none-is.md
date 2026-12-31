@@ -74,7 +74,10 @@ Bayer CFA plane:
 - the phase kept across every cut;
 - `FixBadPixelsConstant` refused under an odd-origin CFA cut.
 
-A write with no CFA stays byte-identical to 0.2.7.
+A write with no CFA stays byte-identical to `main` at the build's base.
+
+**Refreshed 2026-12-31** with the spec, for what landed since the design. Read the spec's
+"Refreshed" note first.
 
 ## Context the Receiving Agent Needs
 
@@ -96,7 +99,7 @@ A write with no CFA stays byte-identical to 0.2.7.
   bar, the dropped tags and the camera-name note.
 - `DEC-075`:
   - §1 (the layout, unchanged);
-  - §3 (versions);
+  - §3 (versions, amended by `DEC-099`);
   - §5 (list 1 under a cut, amended by DEC-090 item 4; see its dated line);
   - §9 (no allocation).
 - `DEC-073`: the framing table; the crop at the whole-area framings is the whole active
@@ -106,6 +109,9 @@ A write with no CFA stays byte-identical to 0.2.7.
 - `DEC-080`: the writer's error payload types compile in every build.
 - `DEC-086`: the SDK reads `BayerPhase` from the stored plane's origin (why item 4
   exists).
+- `DEC-099`: the version tags follow the opcodes, for CFA writes too, and every list is
+  walked at every framing. `walk_list` takes list 1's allow-list as an argument, so
+  DEC-090 item 4 is one argument at one call site.
 - `DEC-069` §6 and `DEC-003`: dng_validate and tier-B files stay local, and tests skip by
   name.
 
@@ -126,9 +132,11 @@ A write with no CFA stays byte-identical to 0.2.7.
   the pin-before-edit lesson) and SPEC-094 (follow-ups): `tests/dng_write.rs`,
   `tests/dng_write_corpus.rs`, `tests/support/dng_write_oracle.rs`,
   `tests/support/dng_write_fuzz.rs`.
+- SPEC-118 (HANDOFF-238 is its verify): the version rule and its tests in
+  `tests/dng_write.rs`, and `dng_write_fuzz::version_rule`.
 - SPEC-098 / DEC-086: the `BayerPhase` measurement behind item 4.
 
-### Facts the design probe measured (2026-11-28, main at e450c8f)
+### Facts the design probe measured (2026-11-28 at e450c8f, again 2026-12-31 at 95fbf89)
 
 - **All the numbers are in the spec's Implementation Context:**
   - the minimal tag set;
@@ -145,14 +153,17 @@ A write with no CFA stays byte-identical to 0.2.7.
   It is outside the repo, so never commit it or its outputs.
 - **Corpus:** `IRRADIANCE_CORPUS_DIR=~/PSeven/experiments/crustimg_redo_plus/images`.
   **Never copy any `-PB` file, re-wrap or SDK output into the repo, a fixture, a seed or
-  CI.**
+  CI.** Since PATCH-008 that covers values too: no MD5, level or count from a `-PB` file
+  goes into the code or tests. Reach the files through `Manifest::entry`, and run
+  `just pb-guard`.
 - **wasm:** `scripts/wasm-check.sh` already builds the library with `--features write`, so
   it needs no change.
 
 ### Watch-outs found at design
 
 - `tests/error_kind.rs::every_variant_classified` enumerates `Error`, so it must gain
-  `UnsupportedCfaForWriting`.
+  `UnsupportedCfaForWriting`. Its counts move from 91 to 92 variants and from 31 to 32
+  `Unsupported`; recount if another spec adds a variant first.
 - The module docs' first line says "The mono `u16` DNG writer". Reword it, and update the
   checks-order paragraph to DEC-090 item 5's sequence.
 - `RATIONAL` values come from `Rational { num: i32, den: i32 }`. Check positivity before
@@ -173,7 +184,8 @@ A write with no CFA stays byte-identical to 0.2.7.
   the new reasons and variant, and the odd-origin list-1 refusal.
 - `docs/provenance-ledger.md`: one row.
 - A PR against `main` from branch `feat/spec-102-cfa-plane-core`, referencing HANDOFF-214,
-  SPEC-102, STAGE-035, PROJ-007, DEC-090, DEC-075, DEC-073, DEC-040, DEC-078 and DEC-080.
+  SPEC-102, STAGE-035, PROJ-007, DEC-090, DEC-075, DEC-073, DEC-040, DEC-078, DEC-080 and
+  DEC-099.
 
 ## Out of Scope
 
