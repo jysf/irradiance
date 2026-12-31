@@ -61,7 +61,7 @@ handback:
   synced_at: null                  # stamped by `just handback-sync` — do not edit
 ---
 
-# HANDOFF-271: <Task Title — same as the spec's title>
+# HANDOFF-271: CFA plane core: a 2×2 Bayer CFA plane with `ColorMatrix1` and `AsShotNeutral`, written as tags at every framing
 
 ## Delegation Summary
 
@@ -202,40 +202,101 @@ If you cannot complete the task:
 *Filled in by the receiving agent. The orchestrator does not reconstruct any of
 this — it transcribes it. The reflection questions are part of completion.*
 
+### Verdict: ✅ APPROVED (at `5a9dde3`)
+
+No ship-blocking finding. Three follow-ups, all text: no written byte and no check is wrong.
+
+### Findings
+
+- **FU-1. The odd-origin refusal explains itself wrongly.** A colour write that hits DEC-090 item 4 returns
+  `UnsupportedOpcodeForFraming { list: 1, opcode_id: 4, .. }`, and its message says "OpcodeList1 opcode 4 names stored-plane positions that a … cut would shift"
+  (`src/lib.rs:2134`). Opcode 4 (`FixBadPixelsConstant`) names no position: it names a Bayer phase, and the cut shifts that. Three texts did not follow the new rule:
+  - the message;
+  - the variant's rustdoc, which still says "only `FixBadPixelsConstant`, id 4, is position-independent" (`src/lib.rs:1395`);
+  - the matching bullet under `write_into`'s "Errors" (`src/dng/write.rs`), which speaks only of coordinates.
+
+  The advice in the message (write it at full-sensor framing) is right, the kind is right, and the module docs are right.
+- **FU-2. More than `README.md` still calls the writer monochrome.** `src/dng/mod.rs:3`, which is public rustdoc, says the module "holds the mono `u16` writer". In `README.md` it is the
+  0.3.x note, the module table, the "Writing a monochrome DNG" section and the PROJ-005 line. `docs/head-to-head.md` also says "mono only", but as a dated comparison.
+- **FU-3. The spec's held-file table is wrong on more `BlackLevel` types than the three known.** `NIKON-D300S/_DSC4615.DNG` and `LEICA-Q2/L1000750.DNG` are `SHORT`, not `LONG`. Of the other
+  open rows, Pixel 7 Pro and M10 are right. Against the table, `LEICA-M11-PB/leica_m11_01.dng` passes, and `LEICA-Q3-PB/leica_q3_01.dng` and `LEICA-SL3-PB/leica_sl3_01.dng` fail. It has
+  no effect on the build: the reader widens `SHORT` and `LONG` alike, and the test helper picks the form from the file.
+
+The three items under "Already known" are confirmed. The first two are worse than stated, as FU-2 and FU-3 say. The clause-map one (AC3 cannot catch a tag-order mutant) is as stated, and
+`ac2_every_tag_at_once_stays_in_ascending_order` now catches it.
+
+### Gates (arm64, run here; load average 2 to 15 on 14 cores)
+
+| Gate | Result |
+|---|---|
+| `just test`, corpus and `IRRADIANCE_DNG_VALIDATE` set | 1,398 passed, 0 failed, 1 ignored, in 86 binaries, 1,010 s |
+| `just lint-ci`, `lint-no-allow`, `lint-fuzz`, `fmt-check`, `doc-check` | pass |
+| `just wasm-check`, `just msrv` | pass |
+| `just semver-check-offline 0.3.2 minor` | pass: 202 checks for each of the two feature sets |
+| `just validate`, `cost-audit`, `decisions-index --check` | pass |
+| `just pb-guard`, with the local pin file | pass, both checks |
+| `just decisions-audit --changed 5a9dde3^` | advisory only; I read the decisions that govern the writer (DEC-040, 073, 075, 080, 086, 090, 099) against the change, no conflict |
+| CI on `5a9dde3` (run 53042884197) | success, with the x86_64 test and determinism jobs |
+
+In `just test` the three SDK cross-checks (SPEC-060, SPEC-085, SPEC-099) skipped by name, because their local output folders are not set. They do not cover the writer.
+
+### The ten attacks
+
+1. **Bytes.** I wrote a Python TIFF builder from DEC-075 and DEC-090's table before reading the build's report. It gives C1, C2 and C3's registered MD5s and lengths on its first run. The pins
+   on `main` are the spec's. It then built 3,000 random files (all phases and framings, any origin, both level forms, extreme rationals, descriptive tags, EXIF block, XMP, preview,
+   opcode lists), 85% of them colour: **3,000 of 3,000 equal the writer's output byte for byte**, and each reads back with no malformed tag.
+2. **Mono.** On the PR branch the pins are the first commit (`38272a7`), which touches only `tests/`, and no pin line changed after it. Over 200,000 random mono inputs, `5a9dde3^` and
+   `5a9dde3` gave 10,082 identical files and 189,918 refusals with the same error value. In 1,658 of those refusals the text differs: `RationalInvalid`'s message was reworded for the new
+   fields.
+3. **Phase.** Four phases, sixteen origins, four area sizes and three framings, 768 writes: `demosaic_into` gives the right triple at every active pixel. The list-1 rule is right in the same
+   768 cases (384 refused, 384 written). Adobe's own demosaic (`dng_validate -3`) agrees at origins (1, 1), (2, 3) and (3, 2) at every framing. Both AC5 mutants went red.
+4. **Refusals.** 520 hostile inputs in a debug build, with `i32::MIN`, 65535 × 65535 repeats and slices of up to 3 million values: no panic or overflow, and `written_len` and `write_into`
+   always agreed. Each step of the order test holds every later fault too. The pairing test covers the 81 patterns over three plane colours, and the writer restates the rule: it calls no
+   develop code.
+5. **Held files and dng_validate.** AC8 and AC9 ran for all ten files at all three framings with no skip (30 `RAN` lines each), at the bar exactly. By hand I re-wrapped the 5D Mark III,
+   D300S and Pixel 7 Pro at each framing: the four padding warnings at the whole-area framings, clean at `StandardCrop`. For the D300S and Pixel 7 Pro, Adobe's stage 3 image of the
+   `FullSensor` and `StandardCrop` re-wraps is identical to the source's. The byte-patched red-proofs are as strong as what AC9 asks: the same files built whole by my builder draw the same
+   error and the same warnings.
+6. **Tools.** The exiftool test ran and passed. dnglab's raw checksum equals the source's for all ten files, with no skip.
+7. **AC11.** The per-thread counter still catches an allocation: I planted one in the CFA check and one on a refusal path, and both went red. The error counts are 25, 32 and 35, 92 in all.
+   **I ran the `dng_write` fuzz target for 76 seconds: 2,164,069 inputs, no crash.** With a re-phased pattern planted, its own seeds make it fail. The new seeds reach their named reasons.
+8. **Mutants.** 37 on scratch copies, over clauses 1 to 5, each with a clean control: 36 killed, and the survivor is the `ColorMatrix1` count fixed at 9. It is equivalent: `check_cfa` runs
+   first and lets only three plane colours through. The 33421/33422 order mutant and the top-only and left-only mutants all died. For clause 6, a harness that ignores warnings and one that
+   allows any warning at the whole-area framings both turn AC9 red, as does a writer that omits `ColorMatrix1`.
+9. **Moved tests.** The helpers in `writer_tools.rs` are the old ones; `run_validate` still asserts a clean exit. No assertion was weakened. Besides the pre-approved moves, only the fuzz seed
+   count changed (37 to 53), which AC11's new seeds need.
+10. **Docs.** I read the module docs, the new rustdoc, the CHANGELOG entry, the provenance row and DEC-051's line. They are true and claim what was measured, except for FU-1 and FU-2. The
+    provenance class (1, published specifications) is honest, and no dependency was added.
+
+**Not run:** an x86_64 build here (CI's only), and the full mutant set the build reports (56; I ran my own 37 and 3).
+
 ### Execution notes
 
-- **Branch / PR:** [link]
-- **Completed at:** YYYY-MM-DD
-- **All acceptance criteria met?** yes/no (if no, explain)
-- **For `verify`:** the verdict — ✅ APPROVED (at commit SHA) / ⚠ PUNCH LIST / ❌ REJECTED
+- **Branch / PR:** `verify/spec-102-cfa-plane-core`, @@PR@@
+- **Completed at:** 2026-12-31
+- **All acceptance criteria met?** Yes, AC1 to AC11.
+- **For `verify`:** ✅ APPROVED (at `5a9dde3`)
 
 ### Cost self-report
 
-Mirror what you put in the `handback:` front-matter, and say where the number
-came from. **This is the number that lands in the spec** — the orchestrator
-transcribes it via `just handback-sync`, it does not estimate it.
-
-- **Tokens (total):** <real number, or null + why>
-- **Estimated USD:** <number, or null>
-- **Duration (minutes):** <estimate>
-- **Source of the number:** `/cost` | API `usage` | harness report | none available
+- **Tokens (total):** @@TOK@@ (floor)
+- **Estimated USD:** @@USD@@
+- **Duration (minutes):** @@MIN@@
+- **Source of the number:** this session's own transcript, one count per message id, taken while the session was live. Priced per component at the `claude-opus-5-6` rates HANDOFF-214 records.
 
 ### Drift and new artifacts
 
-- **New decisions emitted:**
-  - `DEC-NNN` — <title> (if any)
-- **Deviations from spec:**
-  - [list]
-- **Follow-up work identified:**
-  - [any new specs that should be added to the stage's backlog]
+- **New decisions emitted:** none.
+- **Deviations from spec:** none beyond the four the build reports, which I confirmed.
+- **Follow-up work identified:** FU-1 to FU-3. FU-1 and FU-2 are text edits that could go in the ship or SPEC-106. FU-3 is a correction to this spec's table.
 
 ### Reflection (3 questions, short answers)
 
 1. **What was unclear in the spec or handoff that slowed you down?**
-   — <answer>
+   — Nothing in the contract. The order "mutants after `just test`" cost time: the suite's last binaries use one core, so the mutants could have started much earlier.
 
 2. **Was there a constraint or decision that should have been listed but wasn't?**
-   — <answer>
+   — The build named the one that matters: new `WriteInputError` reasons go at the end of the enum.
 
 3. **If you did this task again, what would you do differently?**
-   — <answer>
+   — Grep every text that describes a rule the spec changes, first. FU-1 is a message that no test reads.
