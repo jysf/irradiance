@@ -6,7 +6,7 @@
 task:
   id: SPEC-130
   type: story                      # epic | story | task | bug | chore
-  cycle: build                     # frame | design | build | verify | ship
+  cycle: verify  # frame | design | build | verify | ship
   blocked: false
   priority: medium                 # critical | high | medium | low
   complexity: S                    # XS | S | M | L | XL | XXL — the EXPECTED size, set at design
@@ -77,10 +77,20 @@ cost:
       estimated_usd: null
       recorded_at: 2026-12-31
       notes: "Main-loop design on 2026-12-31 by the SPEC-130 orchestrating session, which also runs this spec's build, verify and ship cycles as separate sessions; its spend is recorded once, as STAGE-047 orchestration, not split here. The design probe ran a double-double oracle over all 2,139,095,040 non-negative finite f32 at eleven constant sets and seven option sets."
+    - cycle: build
+      handoff: HANDOFF-272
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 11472677
+      estimated_usd: 9.14
+      duration_minutes: 40
+      recorded_at: 2026-12-31
+      notes: "A FLOOR measured over transcript c4f603f5-0cf5-4b05-b773-f2e01ec44e19.jsonl (the session id in this session's tasks path) before the handback commit: 59 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents. Input 118, cache-creation 203,592 (all 1-hour), cache-read 11,208,964, output 60,003, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The handback commit, sync, push and PR come after. Determinism hashes recorded on macOS arm64; the x86_64 CI leg checks them."
   totals:
-    tokens_total: 0
-    estimated_usd: 0
-    session_count: 0
+    tokens_total: 11472677
+    estimated_usd: 9.14
+    session_count: 2
 ---
 
 # SPEC-130: Tunable Hable constants

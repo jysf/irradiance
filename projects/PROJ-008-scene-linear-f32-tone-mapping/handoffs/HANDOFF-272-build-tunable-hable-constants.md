@@ -18,7 +18,7 @@ handoff:
   from_role: architect
   to_role: implementer             # implementer | verifier
   created_at: 2026-12-31
-  status: pending                  # pending | accepted | completed | rejected
+  status: completed                # pending | accepted | completed | rejected
 
 task:
   spec_id: SPEC-130
@@ -46,19 +46,19 @@ repo:
 # write why in `notes` — then set `cost.metering_source: none` in
 # .repo-context.yaml so the gate stops asking. Do not invent a number.
 handback:
-  status: null                     # completed | blocked | rejected
-  agent: null                      # the model that ACTUALLY ran (message.model) —
+  status: completed                # completed | blocked | rejected
+  agent: claude-opus-5-5                      # the model that ACTUALLY ran (message.model) —
                                    #   to_agent above is a prediction from tier_map
   verdict: null                    # verify handoffs: approved | punch-list | rejected
-  basis: null                      # transcript | agent-result | slash-cost | api-usage | estimate
-  tokens_total: null               # REAL combined count — what cost-audit reads
-  estimated_usd: null              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
-  duration_minutes: null
-  branch: null
-  pr: null
-  completed_at: null               # YYYY-MM-DD
-  notes: null                      # if unusual; double-quote it — an unquoted " #" starts a YAML comment
-  synced_at: null                  # stamped by `just handback-sync` — do not edit
+  basis: transcript                # transcript | agent-result | slash-cost | api-usage | estimate
+  tokens_total: 11472677         # REAL combined count — what cost-audit reads
+  estimated_usd: 9.14             # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
+  duration_minutes: 40
+  branch: feat/spec-130-tunable-hable
+  pr: https://github.com/jysf/irradiance/pull/548
+  completed_at: 2026-12-31         # YYYY-MM-DD
+  notes: "A FLOOR measured over transcript c4f603f5-0cf5-4b05-b773-f2e01ec44e19.jsonl (the session id in this session's tasks path) before the handback commit: 59 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents. Input 118, cache-creation 203,592 (all 1-hour), cache-read 11,208,964, output 60,003, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The handback commit, sync, push and PR come after. Determinism hashes recorded on macOS arm64; the x86_64 CI leg checks them."                      # if unusual; double-quote it — an unquoted " #" starts a YAML comment
+  synced_at: 2026-12-31
 ---
 
 # HANDOFF-272: Build SPEC-130, tunable Hable constants
@@ -232,38 +232,87 @@ this — it transcribes it. The reflection questions are part of completion.*
 
 ### Execution notes
 
-- **Branch / PR:** [link]
-- **Completed at:** YYYY-MM-DD
-- **All acceptance criteria met?** yes/no (if no, explain)
-- **For `verify`:** the verdict — ✅ APPROVED (at commit SHA) / ⚠ PUNCH LIST / ❌ REJECTED
+- **Branch / PR:** `feat/spec-130-tunable-hable`, https://github.com/jysf/irradiance/pull/548
+- **Completed at:** 2026-12-31
+- **All acceptance criteria met?** yes, with the AC10 rows decided as below and one
+  wording note on AC4's last row.
+- **Red-first commit:** `5c786d3` (stub and tests alone), then `7f8021b` (the rule, docs and
+  hashes). Against the stub, twelve tests were red:
+  `tone::tests::two_product_is_exact` (the stub's `lo` is 0); `hable_tuned_anchors_are_exact`
+  (K1 at 1.0 gave the default's `0x3e9bcd48`); `hable_constants_are_range_checked`,
+  `hable_constant_refusals_come_in_rule_order` and `nothing_is_written_on_any_refusal` (no
+  constant was checked, so the calls were `Ok`); `hable_constants_rustdoc_states_the_contract`
+  and `rustdoc_states_the_contract` (the phrases were not written yet);
+  `hable_tuned_matches_the_double_double_oracle` and
+  `the_tuned_hable_oracle_is_red_on_each_designed_fault` (the library at K1 is the integer
+  form, 16,696 points more than 1 ulp off, so the negative control fails);
+  `hable_tuned_hash_matches_committed` and `hable_tuned_determinism_red_proof` (placeholder
+  hashes; the stub's two tuned hashes equalled `HABLE_COMMITTED` exactly, since the tuned
+  option sets share its exposures and white points and the stub ignored the constants).
+  Green against the stub, as expected: `hable_default_constants_take_the_integer_form` (the
+  defaults' own output), `hable_tuned_output_is_in_range_and_monotonic`,
+  `reinhard_ignores_the_hable_constants`, `every_sign_and_exponent_never_panics` (115,200),
+  `slices_give_bit_identical_output` (the stub's integer form is also in range, monotonic and
+  slice-invariant), `hable_constants_default_is_the_posts`, the moved defaults unit test and
+  `tests/error_kind.rs` (the stub already had the variant and its kind).
+- **AC4, every count as measured** (all equal to the pre-registered numbers): T1 16,696;
+  T2 at K6 7,961; T2 at K1 0; T3 16,696; T4 11,868; T5 2,684; T6 16,696; T7 16,696; T8 for
+  A, B, C, D, E and F 16,696 each; moved 1 ulp 0; moved 2 ulps 16,696. The green run is 0
+  disagreements at all 62 combinations (seven sets at eight option sets, six single-field
+  sets), each with more than 10,000 outputs strictly inside `(0, 1)`.
+- **AC10, the conditional rows:** T2 on `[1]` changes 603 of the 5,742 hash samples, so the
+  row is kept (the hash moves). The fused-multiply-add form changes 0 samples at both tuned
+  hashes, and the general form at the default constants changes 0 samples at both of
+  `HABLE_COMMITTED`'s option sets: both rows are dropped as findings, no input added, and
+  the test pins each zero as an equality (as SPEC-127 pinned SPEC-101/FU-2), so the source
+  scan and AC1's two pinned inputs are their gates. The f32 mutant differs on 1,501 and
+  1,278 samples. Hashes: `HABLE_TUNED_COMMITTED = [0x0ec1_de1a_ad9a_bfe9,
+  0x0aa6_4e5f_4aa5_eabf]`, recorded on macOS arm64, release and debug agreeing.
+- **Gates, all exit 0:** `just test` (1,410 tests across 86 binaries, 0 failed),
+  `just lint`, `just lint-ci`, `just lint-no-allow`, `just fmt-check`, `just doc-check`,
+  stable `cargo doc` with `-D warnings` on both feature sets, `just wasm-check`,
+  `just msrv`, `just validate`, `just decisions-index` (no diff), and
+  `just semver-check-offline 0.3.2 patch` (229 pass, 31 skip, on both feature sets).
 
 ### Cost self-report
 
-Mirror what you put in the `handback:` front-matter, and say where the number
-came from. **This is the number that lands in the spec** — the orchestrator
-transcribes it via `just handback-sync`, it does not estimate it.
-
-- **Tokens (total):** <real number, or null + why>
-- **Estimated USD:** <number, or null>
-- **Duration (minutes):** <estimate>
-- **Source of the number:** `/cost` | API `usage` | harness report | none available
+- **Tokens (total):** 11,472,677 (a floor, before the handback commit)
+- **Estimated USD:** 9.14
+- **Duration (minutes):** about 40
+- **Source of the number:** this session's own transcript, deduplicated by `message.id`
+  per `docs/cost-tracking.md` "Measuring a cycle" (basis: transcript)
 
 ### Drift and new artifacts
 
 - **New decisions emitted:**
-  - `DEC-NNN` — <title> (if any)
+  - none (`DEC-108` was proposed at design)
 - **Deviations from spec:**
-  - [list]
+  - AC4's row "one true output moved 2 ulps | 16,696" reads as one output, which gives 1
+    disagreement. 16,696 is what moving every output strictly inside `(0, 1)` by 2 ulps
+    gives, so the probe evidently moved every such output. The test asserts both: one
+    output moved gives 0 and 1, every inside output moved gives 0 and 16,696. The spec's
+    number is unedited.
+  - AC10's FMA row and the general-form-at-the-defaults row are dropped (0 samples each, as
+    above) and pinned as equalities rather than deleted outright, so a later change that
+    makes either visible fails with a message to add the row.
+  - The constants' rustdoc test skips the attribute lines between the doc comment and
+    `pub struct HableConstants` (the derive and `non_exhaustive`), since "directly above"
+    otherwise reads no doc at all.
 - **Follow-up work identified:**
-  - [any new specs that should be added to the stage's backlog]
+  - none new. The handoff template's duplicated "## Handback" fragment in Return Criteria
+    (the known anchor issue) is still in this file; left as found.
 
 ### Reflection (3 questions, short answers)
 
 1. **What was unclear in the spec or handoff that slowed you down?**
-   — <answer>
+   — Only AC4's "one true output moved 2 ulps" row, whose count fits every inside output
+   moved, not one. Everything else, including the oracle's operation list, was exact enough
+   to reproduce every count first time.
 
 2. **Was there a constraint or decision that should have been listed but wasn't?**
-   — <answer>
+   — No. The note that the attribute lines sit between the struct's doc and its declaration
+   would have saved one helper tweak.
 
 3. **If you did this task again, what would you do differently?**
-   — <answer>
+   — Run the full red suite in release mode; the debug `--no-fail-fast` run took about six
+   minutes for a result the targeted binaries gave in seconds.
