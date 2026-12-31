@@ -40,6 +40,22 @@
 //! input range, so the clamp is load-bearing (`SPEC-030` recorded this so this
 //! spec would not inherit a false "no clamp needed" assumption; `DEC-018`).
 //!
+//! # A variant: half the patent's colour correction
+//!
+//! Pass 2 is **not** the patent's formula. US 5,629,734 (and US 5,506,619)
+//! divides the green second-difference correction of red and blue by 2, or by
+//! 4 when both diagonals are combined. This kernel, following `SPEC-031`,
+//! divides it by 4, or by 8, so it applies half the correction. Pass 1 matches
+//! the patent. The effect is that fine neutral detail comes back weaker in red
+//! and blue than in green.
+//!
+//! The 2026-12-30 review found this, and also that changing the divisor alone
+//! made the measured images worse on average, because the demosaic runs before
+//! white balance and the two errors partly cancel. The formula therefore stays
+//! as it is until both are studied together
+//! (`docs/reviews/2026-12-30-ir-review-01/report.md`, sections 7.2 and 9).
+//! `tests/demosaic_oracle.rs` checks this kernel as written, not the patent's.
+//!
 //! # Phase, not hard-coding
 //!
 //! The site of a pixel (which colour it samples, and where its same-colour
@@ -103,7 +119,8 @@
 //! # Provenance
 //!
 //! Adams-Hamilton (US 5,629,734, expired; `DEC-031`), implemented from the
-//! method as re-expressed in `SPEC-031`'s Design section — no implementation was
+//! method as re-expressed in `SPEC-031`'s Design section, which halves the
+//! patent's colour correction (see "A variant" above) — no implementation was
 //! read (`dnglab`/`rawler` are LGPL-2.1 and emit only a full colour render; they
 //! implement no isolable demosaic step, `DEC-024`). See
 //! `docs/provenance-ledger.md`.

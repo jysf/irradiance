@@ -90,6 +90,12 @@ analytic-oracle harness unchanged (deterministic integer math: a gradient
 classifier picks the green interpolation axis, then red/blue come from
 bilinearly-interpolated colour differences).
 
+**Note, 2026-12-31.** What shipped is a variant of the patent's method: it applies half the patent's
+green correction to red and blue (divisors 4 and 8, where the patent has 2 and 4). `SPEC-031` introduced the difference, and
+its fixtures use the same formula, so no test showed it. Correcting the divisor alone made the measured images worse on
+average, so the kernel is unchanged pending a study of that change together with white balance before the demosaic (`docs/reviews/2026-12-30-ir-review-01/report.md`, sections 7.2 and 9).
+The choice of Hamilton-Adams over Malvar-He-Cutler, and the patent reasoning, are not affected.
+
 ## Alternatives Considered
 
 - **A: Ship clean-room MHC now (the brief's plan).**

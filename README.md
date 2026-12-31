@@ -183,7 +183,7 @@ use irradiance::develop::{self, BlackLevels, DevelopOptions, Framing};
 use irradiance::warp::WarpKernel;
 
 let mut options = DevelopOptions::default();
-options.framing = Framing::FullActiveArea;   // every recorded photosite, not DefaultCrop
+options.framing = Framing::FullActiveArea;   // the whole ActiveArea, not DefaultCrop
 options.apply_orientation = false;           // stored pixel order
 options.warp_alpha = 0.5;                    // half the WarpRectilinear correction (0.0..=1.0)
 options.warp_kernel = WarpKernel::CatmullRom; // sharper than the default Bilinear, and slower
@@ -193,6 +193,11 @@ let (w, h) = develop::output_dimensions_with(&sensor, &options)?;
 let mut image = vec![0u16; w as usize * h as usize];
 develop::develop_with_into(&sensor, &raw, &mut image, &options)?;
 ```
+
+`FullActiveArea` returns what the file declares active, and some of that may not be
+image: most Leica Q2 Monochrom files examined end in up to 18 rows of meaningless
+values, which show when the lens correction is off or weak. The default crop leaves
+them out.
 
 To develop with **no heap allocation at all**, ask for the scratch size and pass
 the buffer yourself (reuse it across frames):

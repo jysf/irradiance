@@ -233,7 +233,8 @@ displacement-field sampler.
   Engineering-DR formula and the row-black estimator.
 - **Geometry modes — two only:** `StandardCrop` (`DefaultCrop`, 8368×5584 on Q2M)
   and `FullActiveArea` (`ActiveArea`, 8392×5632, recovering **536,832**
-  photosites). `UncroppedOverscan` is **dropped from v1**: no undefined-pixel
+  photosites; **corrected 2026-12-31:** 151,056 of those, 28%, are the last 18 rows, which are not image data in the held
+  Q2M frames). `UncroppedOverscan` is **dropped from v1**: no undefined-pixel
   mask, no overscan canvas.
 
 ### Pin at design time (gaps in the locked rules)
@@ -267,6 +268,8 @@ A bounded `SPIKE-NNN` on the held Q2M files (and the rest of the corpus):
   masked optical black; measure their row-to-row σ; and test whether a per-row
   median over ~32 columns **removes banding or injects its own row noise** (and
   whether smoothing in y is then needed — which contradicts "zero blur").
+  **Answered in part 2026-12-30 (`docs/reviews/2026-12-30-ir-review-01/report.md` §7.4):** on the Q2M
+  these columns are fill and image spill, not optical black, so they cannot supply a black level.
 
 ## PROJ-006 — Post-WB spectral monochrome mixer (Bayer → mono) · *STAGE-031 active — SPEC-091 shipped 2026-11-25*
 

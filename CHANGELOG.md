@@ -53,6 +53,10 @@ the patch lane files fixes here (`[Unreleased] → Fixed`), and a release spec
   point 11.2) is added (SPEC-101/FU-2). Tests only; no library behaviour changes.
 - The Catmull-Rom warp kernel's tests now count worker-thread allocations, pin the order of
   its sums and check its documented overshoot (SPEC-129/FU-1 to FU-3). Tests and docs only.
+- Docs corrected, no behaviour change. `Framing::FullActiveArea` no longer claims to return
+  "every recorded photosite": most Leica Q2 Monochrom files examined end in up to 18 rows that
+  are not image data. The demosaic docs, `DEC-031` and the provenance ledger now say that the kernel is
+  a variant of Hamilton-Adams, with half the patent's colour correction in red and blue.
 
 ## [0.3.2] - 2026-12-30
 
