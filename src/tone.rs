@@ -29,8 +29,9 @@
 //! - [`tone_map_f32_into`] — **display-linear** `f32` in `[0.0, 1.0]` from
 //!   **scene-linear** `f32` of any magnitude (`SPEC-101`, `DEC-089`): the
 //!   unclamped plane [`crate::color::srgb_linear_plane_f32_into`] emits
-//!   (`DEC-079`) rolls off through [`ToneMapCurve::ExtendedReinhard`] instead
-//!   of clipping at white.
+//!   (`DEC-079`) rolls off through [`ToneMapCurve::ExtendedReinhard`] or
+//!   [`ToneMapCurve::Hable`] (`SPEC-127`, `DEC-107`) instead of clipping at
+//!   white.
 //! - [`encode_srgb16_from_f32_into`] / [`encode_srgb8_from_f32_into`] —
 //!   **display-referred** 16-bit / 8-bit sRGB from **display-linear** `f32`,
 //!   such as [`tone_map_f32_into`]'s output (`SPEC-128`, `DEC-105`): each
@@ -47,8 +48,8 @@
 //! bytes that are byte-identical on macOS and Linux. The encoders'
 //! determinism follows from the committed integer table, not from matching a
 //! runtime float; the tone map's follows from basic `f64` operations
-//! (`+ − × ÷`, no fused multiply-add, one cast to `f32`), as the colour path's
-//! does (`DEC-033`, `DEC-089`). The `f32` encoders' quantiser is one exact
+//! (`+ − × ÷`, no fused multiply-add, one cast to `f32`), for both curves, as
+//! the colour path's does (`DEC-033`, `DEC-089`, `DEC-107`). The `f32` encoders' quantiser is one exact
 //! `f64` product and one rounding before the integer lookup (`DEC-105`).
 //! [`TONE_MAP_VERSION`] names the tone map's arithmetic and the `f32`
 //! encoders' quantiser.
@@ -205,13 +206,56 @@ pub enum ToneMapCurve {
     /// point 11.2, about 8.3M at exposure 2; `SPEC-101/FU-1`).
     #[default]
     ExtendedReinhard,
-    /// Hable (stub, SPEC-127 build: replaced by the rule).
+    /// John Hable's Uncharted 2 filmic operator, from
+    /// "Filmic Tonemapping Operators", filmicworlds.com, 5 May 2010
+    /// (`SPEC-127`, `DEC-107`):
+    ///
+    /// ```text
+    /// h(x) = ((x*(A*x + C*B) + D*E) / (x*(A*x + B) + D*F)) - E/F
+    /// ```
+    ///
+    /// with the post's constants `A = 0.15` (shoulder strength),
+    /// `B = 0.50` (linear strength), `C = 0.10` (linear angle),
+    /// `D = 0.20` (toe strength), `E = 0.02` (toe numerator),
+    /// `F = 0.30` (toe denominator) and linear white `W = 11.2`, normalised by
+    /// its value at the white point, so the white point maps to 1.0. `W` is
+    /// the shared [`ToneMapOptions::white_point`], default 11.2.
+    ///
+    /// The literal form subtracts `E/F` from a quotient that tends to `E/F`
+    /// as `x` goes to 0, so it cancels near zero: at `1e-30` it gives 0,
+    /// where the curve gives about `3.8e-31`. Over a common
+    /// denominator the `D*E*F` and `E*D*F` terms cancel exactly, and with the
+    /// constants above, multiplied through by 1000, every coefficient is an
+    /// integer. This library evaluates that algebraically equal form:
+    ///
+    /// ```text
+    /// h(t) = (t * (42.0 * t + 5.0)) / (t * (45.0 * t + 150.0) + 18.0)
+    /// ```
+    ///
+    /// With `e` the exposure and `w` the white point, per sample `x`, in this
+    /// order, in `f64` with one final cast to `f32`:
+    ///
+    /// ```text
+    /// if x <= 0.0 -> +0.0
+    /// l = f64::from(x) * e
+    /// if l >= w   -> 1.0
+    /// out = (h(l) / h(w)) as f32
+    /// ```
+    ///
+    /// The post's shader around the operator is not part of the curve: its
+    /// `ExposureBias = 2.0` (use [`ToneMapOptions::exposure`]), its `16.0`
+    /// scale of the input, and its `pow(color, 1/2.2)` display gamma (encode
+    /// with [`encode_srgb16_from_f32_into`] or [`encode_srgb8_from_f32_into`]
+    /// instead). Applied per channel, as extended Reinhard is (`DEC-089` §6).
+    /// The output is in `[0, 1]` and non-decreasing in `x`. A GPU `f32` port
+    /// matches within a tolerance it chooses, not bit for bit.
     Hable,
 }
 
 impl ToneMapCurve {
     /// The white point used when [`ToneMapOptions::white_point`] is `None`:
-    /// 4.0 for [`ToneMapCurve::ExtendedReinhard`] (`DEC-089` §4).
+    /// 4.0 for [`ToneMapCurve::ExtendedReinhard`] (`DEC-089` §4) and 11.2 for
+    /// [`ToneMapCurve::Hable`] (`DEC-107` §1).
     #[must_use]
     pub const fn default_white_point(self) -> f64 {
         match self {
@@ -322,6 +366,24 @@ fn hable(x: f32, e: f64, w: f64, hw: f64) -> f32 {
 /// The constants are `1.0`, the default `e = 1.0` and the default `w = 4.0`.
 /// No clamp follows the formula: below `w` it stays below 1.0. A GPU `f32`
 /// port matches within a tolerance it must choose, not bit for bit.
+///
+/// [`ToneMapCurve::Hable`] (Hable 2010, `DEC-107`) maps each sample `x` in
+/// this operation order, also in `f64` basic operations with one final cast,
+/// with the default `w = 11.2`:
+///
+/// ```text
+/// h(t) = (t * (42.0 * t + 5.0)) / (t * (45.0 * t + 150.0) + 18.0)
+///
+/// if x <= 0.0 -> +0.0
+/// l = f64::from(x) * e
+/// if l >= w   -> 1.0
+/// out = (h(l) / h(w)) as f32
+/// ```
+///
+/// `h` is the post's operator over a common denominator, free of the literal
+/// form's cancellation near zero; `h(w)` is computed once per call. There is
+/// no built-in exposure bias. Below `w` the ratio stays below 1.0, since `h`
+/// is strictly increasing.
 ///
 /// - `white_point = Some(1.0)` is the identity on `[0, 1]`, bit for bit, and
 ///   clips everything above 1.0 to 1.0.

@@ -8,6 +8,26 @@ the patch lane files fixes here (`[Unreleased] → Fixed`), and a release spec
 
 ## [Unreleased]
 
+### Added
+
+- **Hable as a second tone-map curve** (SPEC-127, PROJ-008, DEC-107).
+  `tone::ToneMapCurve::Hable` is John Hable's Uncharted 2 filmic operator ("Filmic
+  Tonemapping Operators", 2010; A 0.15, B 0.50, C 0.10, D 0.20, E 0.02, F 0.30),
+  normalised at the white point, with a default white point of 11.2. It goes through
+  `tone_map_f32_into` with the same options, ranges and refusals as extended Reinhard.
+  The library evaluates the operator in an algebraically equal, cancellation-free form,
+  `(t * (42t + 5)) / (t * (45t + 150) + 18)`, in `f64` basic operations with one cast;
+  the post's exposure bias 2.0, its ×16 input scale and its display gamma are not part
+  of the curve. `ToneMapOptions::default()` is still extended Reinhard, every existing
+  output is unchanged and `TONE_MAP_VERSION` stays `"1"`.
+
+### Changed
+
+- The tone module's source scan for banned calls (transcendentals and `mul_add`) now
+  also finds the path-call forms, such as `f64::mul_add(..)` and `map(f64::sqrt)`
+  (SPEC-101/FU-3). A non-dyadic extended-Reinhard determinism hash (exposure 1.3, white
+  point 11.2) is added (SPEC-101/FU-2). Tests only; no library behaviour changes.
+
 ## [0.3.2] - 2026-12-30
 
 ### Added
