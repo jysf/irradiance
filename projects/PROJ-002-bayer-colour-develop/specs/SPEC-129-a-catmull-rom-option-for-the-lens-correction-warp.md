@@ -6,7 +6,7 @@
 task:
   id: SPEC-129
   type: story                      # epic | story | task | bug | chore
-  cycle: build  # frame | design | build | verify | ship
+  cycle: verify  # frame | design | build | verify | ship
   blocked: false
   priority: medium                 # critical | high | medium | low
   complexity: M                    # XS | S | M | L | XL | XXL — the EXPECTED size, set at design
@@ -77,10 +77,20 @@ cost:
       estimated_usd: null
       recorded_at: 2026-12-30
       notes: "Main-loop design in the session that also wrote the 2026-12-30 engine review; the spend is not split here. The design ran the mutant, pin and cost probes."
+    - cycle: build
+      handoff: HANDOFF-267
+      agent: claude-opus-5-6
+      interface: other
+      basis: transcript
+      tokens_total: 7543140
+      estimated_usd: 6.31
+      duration_minutes: 36
+      recorded_at: 2026-12-30
+      notes: "Floor: transcript summed while the session was live. Priced at list rates; cache reads at 0.20 per million, 1-hour cache writes at 8."
   totals:
-    tokens_total: 0
-    estimated_usd: 0
-    session_count: 1
+    tokens_total: 7543140
+    estimated_usd: 6.31
+    session_count: 2
 ---
 
 # SPEC-129: A Catmull-Rom option for the lens-correction warp

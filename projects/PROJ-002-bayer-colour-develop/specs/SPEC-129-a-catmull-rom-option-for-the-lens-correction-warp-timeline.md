@@ -8,4 +8,4 @@ Cycle prompts live in `prompts/SPEC-129-<cycle>.md`.
 ## Instructions
 
 - [x] **design** — spec, `DEC-106` (proposed) and probes, 2026-12-30. The maintainer approved the names and asked for the build to be prepared the same day.
-- [ ] **build** — `prompts/SPEC-129-build.md`, `HANDOFF-267`. Starts once the design PR is merged and 0.3.2 is tagged.
+- [x] **build** — `prompts/SPEC-129-build.md`, `HANDOFF-267`, 2026-12-30. Every pin and mutant count matched; `CatmullRom` costs 1.82x at one thread and 1.61x at eight.

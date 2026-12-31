@@ -18,7 +18,7 @@ handoff:
   from_role: architect
   to_role: implementer             # implementer | verifier
   created_at: 2026-12-30
-  status: pending                  # pending | accepted | completed | rejected
+  status: completed                # pending | accepted | completed | rejected
 
 task:
   spec_id: SPEC-129
@@ -46,19 +46,19 @@ repo:
 # write why in `notes` — then set `cost.metering_source: none` in
 # .repo-context.yaml so the gate stops asking. Do not invent a number.
 handback:
-  status: null                     # completed | blocked | rejected
-  agent: null                      # the model that ACTUALLY ran (message.model) —
+  status: completed                # completed | blocked | rejected
+  agent: claude-opus-5-6               # the model that ACTUALLY ran (message.model) —
                                    #   to_agent above is a prediction from tier_map
   verdict: null                    # verify handoffs: approved | punch-list | rejected
-  basis: null                      # transcript | agent-result | slash-cost | api-usage | estimate
-  tokens_total: null               # REAL combined count — what cost-audit reads
-  estimated_usd: null              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
-  duration_minutes: null
-  branch: null
-  pr: null
-  completed_at: null               # YYYY-MM-DD
-  notes: null                      # if unusual; double-quote it — an unquoted " #" starts a YAML comment
-  synced_at: null                  # stamped by `just handback-sync` — do not edit
+  basis: transcript               # transcript | agent-result | slash-cost | api-usage | estimate
+  tokens_total: 7543140               # REAL combined count — what cost-audit reads
+  estimated_usd: 6.31              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
+  duration_minutes: 36
+  branch: feat/spec-129-warp-kernel
+  pr: https://github.com/jysf/irradiance/pull/533
+  completed_at: 2026-12-30         # YYYY-MM-DD
+  notes: "Floor: transcript summed while the session was live. Priced at list rates; cache reads at 0.20 per million, 1-hour cache writes at 8."               # if unusual; double-quote it — an unquoted " #" starts a YAML comment
+  synced_at: 2026-12-30
 ---
 
 # HANDOFF-267: Build SPEC-129, a Catmull-Rom option for the lens-correction warp
@@ -174,38 +174,86 @@ this — it transcribes it. The reflection questions are part of completion.*
 
 ### Execution notes
 
-- **Branch / PR:** [link]
-- **Completed at:** YYYY-MM-DD
-- **All acceptance criteria met?** yes/no (if no, explain)
-- **For `verify`:** the verdict — ✅ APPROVED (at commit SHA) / ⚠ PUNCH LIST / ❌ REJECTED
+- **Branch / PR:** `feat/spec-129-warp-kernel`, https://github.com/jysf/irradiance/pull/533
+- **Completed at:** 2026-12-30
+- **All acceptance criteria met?** Yes, on arm64. The x86_64 leg is CI's; if a digest or a mutant count differs there, it is a finding and must not be re-recorded.
+
+**Red first.** The first commit is the stub, in which `CatmullRom` runs bilinear, with the tests. Against it 8 of the 11 tests in `tests/warp_kernel.rs`
+failed: pins, reference, mutants, overshoot, noise, mono develop, developed mix, and threads and scratch. The three guards passed: default unchanged, constant
+planes, no effect without a warp. Of the unit tests, `catmull_rom_weights_are_exact` failed.
+
+**Pins.** The F1 and F2 digests, the F3 and F4 rows and every mutant count equal the spec's.
+
+| Mutant | Samples that differ |
+|---|---|
+| none (control), F1 and F2 | 0 of 2,867 each |
+| M1 bilinear, F1 | 2,816 of 2,867 |
+| M2 a = -0.75, F1 | 2,835 of 2,867 |
+| M3 outer weights swapped, F1 | 2,852 of 2,867 |
+| M4 bilinear down, F1 | 2,789 of 2,867 |
+| M5 truncated, F1 | 1,411 of 2,867 |
+| M6 outside is zero, F2 | 205 of 2,867 |
+| M7 outside is mirrored, F2 | 209 of 2,867 |
+| M8 taps clamped to the raw plane | 136 of 1,200 |
+| M9 result wrapped, F1 | 30 of 2,867 |
+| M10 negative weights dropped, F1 | 2,866 of 2,867 |
+
+Mutating the library itself, in a scratch copy with an unmutated control that passed 13 of 13: M8 fails 5 tests, among them `mono_develop_honours_the_kernel`;
+M11 fails `developed_mix_honours_the_kernel` and `threads_and_scratch_agree`; an interior fast path that is one column too wide fails 4 tests.
+
+**AC9.** One held Q2 Monochrom frame, Apple M4 Pro, 5 rounds, each binary's median of the children's bests, all from the same run. Load average 3.5 before the
+first run and 5.8 after the second: a desktop with nothing else of ours running, not a fully idle machine.
+
+| Threads | Entry | ms | Against `develop` in its form | Default against `main` |
+|---|---|---|---|---|
+| 1 | `develop` | 311.8 | | 0.986 |
+| 1 | `develop_threaded` | 313.0 | | 0.990 |
+| 1 | `develop_catmull` | 567.5 | 1.82x | |
+| 1 | `develop_catmull_threaded` | 569.5 | 1.82x | |
+| 8 | `develop` | 315.8 | | 1.007 |
+| 8 | `develop_threaded` | 55.8 | | 1.015 |
+| 8 | `develop_catmull` | 573.0 | 1.81x | |
+| 8 | `develop_catmull_threaded` | 90.0 | 1.61x | |
+
+The limits are 2.0x and 1.05x. Peak memory is the same for both kernels (372 MB). The threaded and single-thread digests agree for each kernel. The benchmark exits
+1 with `--against` because the `main` binary does not know the two new entries, as the watch-out expected.
+
+**Gates.** All passed: `just test` (in parts, see below), `just lint`, `just lint-ci`, `just lint-no-allow`, `just lint-fuzz`, `just fmt-check`, `just doc-check`,
+`rustup run stable cargo doc` with warnings denied, `just wasm-check`, `just msrv`, `just validate`, `just decisions-index --check`, `just fuzz-seeds`.
+`just semver-check-offline 0.3.2 minor` used the cached 0.3.2: 202 checks passed, no update required. The develop fuzz target ran 248,050 inputs in 61 seconds, clean.
+
+`just test` was not one clean run. The single run passed 1,153 tests and stopped at `every_readme_rust_block_is_compiled_here`, because the README example had changed and its
+compiled copy in `tests/readme_examples.rs` had not. After updating that copy (no library change), these ran with the recipe's flags and passed: `readme_examples`, the 11 test
+files the stop had skipped, the doctests, and the recipe's six allocation tests. CI runs the whole suite.
 
 ### Cost self-report
 
-Mirror what you put in the `handback:` front-matter, and say where the number
-came from. **This is the number that lands in the spec** — the orchestrator
-transcribes it via `just handback-sync`, it does not estimate it.
-
-- **Tokens (total):** <real number, or null + why>
-- **Estimated USD:** <number, or null>
-- **Duration (minutes):** <estimate>
-- **Source of the number:** `/cost` | API `usage` | harness report | none available
+- **Tokens (total):** 7,543,140 (floor)
+- **Estimated USD:** 6.31
+- **Duration (minutes):** 36
+- **Source of the number:** this session's transcript, one count per message id, taken while the session was live. Priced at the list rates for `claude-opus-5-6`,
+  read from the pricing page on 2026-12-30: 4 in, 8 for 1-hour cache writes, 0.20 for cache reads, 20 out, per million.
 
 ### Drift and new artifacts
 
-- **New decisions emitted:**
-  - `DEC-NNN` — <title> (if any)
+- **New decisions emitted:** none. `DEC-106` was proposed at design.
 - **Deviations from spec:**
-  - [list]
-- **Follow-up work identified:**
-  - [any new specs that should be added to the stage's backlog]
+  - `threads_and_scratch_agree` compares exact allocation counts for the unthreaded entries and at one thread. At 2, 3 and 8 threads it counts only allocations at
+    least as large as the scratch buffer, and asserts exactly one. Spawning threads makes small allocations whose number varied from run to run (31 to 33 at three threads),
+    under `Bilinear` too. Scratch lengths are still compared at every thread count.
+  - The ledger row cites no paper. Keys 1981 was found only through a search summary, which confirms the volume and pages but not the a = -0.5 kernel, and neither the paper nor
+    its abstract page was opened. The row rests on the Hermite derivation in `DEC-106`.
+- **Moved assertions:** only the listed ones, in `entries_for_cfa_and_mono`. `tests/readme_examples.rs` is not on the list: it holds a verbatim compiled copy of the README
+  examples, so its copy of the options example changed with the README. No assertion in it moved.
+- **Follow-up work identified:** none.
 
 ### Reflection (3 questions, short answers)
 
 1. **What was unclear in the spec or handoff that slowed you down?**
-   — <answer>
+   — That allocation counts must match "at every thread count" is not testable exactly with threads, because spawning them allocates a varying amount.
 
 2. **Was there a constraint or decision that should have been listed but wasn't?**
-   — <answer>
+   — No.
 
 3. **If you did this task again, what would you do differently?**
-   — <answer>
+   — Read how the benchmark's filters pair before the first timing run. `--body` binds only to the next `--entry`, so my first run timed every body and was stopped.
