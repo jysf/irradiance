@@ -1,0 +1,16 @@
+LEICA-Q2-MONO/L1026192.DNG open median 0.06 ms, unpack best 333.1 median 338.0 ms
+LEICA-M-MONOCHROM/L1000622.DNG open median 0.04 ms, unpack best 27.7 median 28.2 ms
+LEICA-M-MONOCHROM-TYP246/M2462362.DNG open median 0.05 ms, unpack best 254.4 median 256.6 ms
+PENTAX-K3III-MONO/K3III.DNG open median 0.06 ms, unpack best 281.9 median 287.7 ms
+LEICA-Q2/L1000750.DNG open median 0.06 ms, unpack best 332.7 median 337.3 ms
+LEICA-M10/f5381888.dng open median 0.05 ms, unpack best 277.8 median 284.0 ms
+LEICA-M11-PB/leica_m11_01.dng open median 0.05 ms, unpack best 680.1 median 683.5 ms
+LEICA-Q3-PB/leica_q3_01.dng open median 0.06 ms, unpack best 686.5 median 695.7 ms
+LEICA-SL3-PB/leica_sl3_01.dng open median 0.06 ms, unpack best 632.3 median 641.2 ms
+GOOGLE-PIXEL-7-PRO/PXL_20221204_063131635.dng open median 0.06 ms, unpack best 125.0 median 127.0 ms
+GOOGLE-PIXEL-4A/PXL_20201121_100251397.dng open median 0.06 ms, unpack best 135.1 median 137.2 ms
+GOOGLE-PIXEL-3A/IMG_20190918_164153.dng open median 0.06 ms, unpack best 122.7 median 130.1 ms
+CANON-EOS-5D-MARK-III/5G4A9394.DNG open median 0.06 ms, unpack best 35.6 median 36.2 ms
+NIKON-D300S/_DSC4615.DNG open median 0.06 ms, unpack best 18.7 median 19.3 ms
+ls: ../lrt: No such file or directory
+./lrt

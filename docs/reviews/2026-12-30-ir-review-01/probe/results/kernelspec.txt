@@ -1,0 +1,5 @@
+constant planes changed: 0 of 2621440
+integer coordinates changed: 0
+weights at 1/2 [-0.0625, 0.5625, 0.5625, -0.0625] at 1/4 [-0.0703125, 0.8671875, 0.2265625, -0.0234375]
+max overshoot, straight edge 7.41% corner 15.36% of step
+noise kept, synthetic 1024 plane: catmull 0.820 bilinear 0.674

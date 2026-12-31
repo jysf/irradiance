@@ -1,0 +1,15 @@
+LEICA-Q2/L1000750.DNG: of 47008113 lit pixels, outside sRGB gamut 0.19%, above white 0.35%
+  colour develop 8 threads 452 ms; WB override by assigning as_shot_neutral: Ok(()), R/G mean ratio 0.782 -> 1.739
+  colour to mono (Rec.709 weights) 8 threads 280 ms, 8368x5584, mean 7116
+LEICA-M10/f5381888.dng: of 23888128 lit pixels, outside sRGB gamut 0.05%, above white 8.89%
+  colour develop 8 threads 70 ms; WB override by assigning as_shot_neutral: Ok(()), R/G mean ratio 1.225 -> 2.338
+  colour to mono (Rec.709 weights) 8 threads 65 ms, 5976x3984, mean 16513
+LEICA-M11-PB/leica_m11_01.dng: of lit pixels, outside sRGB gamut 0.05%, above white 0.25%
+  colour develop 8 threads 172 ms; WB override by assigning as_shot_neutral: Ok(()), R/G mean ratio 1.324 -> 3.109
+  colour to mono (Rec.709 weights) 8 threads 170 ms, 9528x6328, mean 8389
+LEICA-Q3-PB/leica_q3_01.dng: of lit pixels, outside sRGB gamut 0.06%, above white 4.67%
+  colour develop 8 threads 551 ms; WB override by assigning as_shot_neutral: Ok(()), R/G mean ratio 0.834 -> 1.607
+  colour to mono (Rec.709 weights) 8 threads 347 ms, 6336x9520, mean 9598
+LEICA-SL3-PB/leica_sl3_01.dng: of lit pixels, outside sRGB gamut 0.26%, above white 0.33%
+  colour develop 8 threads 515 ms; WB override by assigning as_shot_neutral: Ok(()), R/G mean ratio 1.263 -> 2.935
+  colour to mono (Rec.709 weights) 8 threads 356 ms, 6336x9520, mean 3671
