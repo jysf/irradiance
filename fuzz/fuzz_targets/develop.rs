@@ -42,7 +42,11 @@
 //! **`mono_mix` (`SPEC-093`, `DEC-084`).** Bit 6 sets `mono_mix` to the
 //! luminance weights, so a mono sensor reaches the developed mix's refusals
 //! (`NotAColorFilterArray` among them) on every entry, and a CFA one its
-//! develop. Bit 7 is unused.
+//! develop.
+//!
+//! **`warp_kernel` (`SPEC-129`, `DEC-106`).** Bit 7 selects
+//! `WarpKernel::CatmullRom`, so the scratch and threaded comparisons below
+//! run under both kernels.
 //!
 //! ```text
 //! bit 0     FullActiveArea
@@ -51,6 +55,7 @@
 //! bit 4     warp_alpha = 1.5 (overrides bits 2-3)
 //! bit 5     black_levels = PerPosition
 //! bit 6     mono_mix = luminance [2126, 7152, 722] / 10000
+//! bit 7     warp_kernel = CatmullRom
 //! ```
 //!
 //! **Collapse differential (`SPEC-066`).** When bit 5 is set and the develop
@@ -91,6 +96,7 @@ use irradiance::develop::{
 };
 use irradiance::ifd::{Container, Rational};
 use irradiance::plane::unpack_into;
+use irradiance::warp::WarpKernel;
 use irradiance::Error;
 
 /// Same cap `fuzz_targets/plane.rs` uses, for the same reason: bounding a
@@ -165,11 +171,23 @@ fuzz_target!(|data: &[u8]| {
     if option_byte & 0b10_0000 != 0 {
         options.black_levels = BlackLevels::PerPosition;
     }
+    if option_byte & 0b1000_0000 != 0 {
+        options.warp_kernel = WarpKernel::CatmullRom;
+    }
     if option_byte & 0b100_0000 != 0 {
         options.mono_mix = Some([
-            Rational { num: 2126, den: 10000 },
-            Rational { num: 7152, den: 10000 },
-            Rational { num: 722, den: 10000 },
+            Rational {
+                num: 2126,
+                den: 10000,
+            },
+            Rational {
+                num: 7152,
+                den: 10000,
+            },
+            Rational {
+                num: 722,
+                den: 10000,
+            },
         ]);
     }
     let Ok((opt_width, opt_height)) = output_dimensions_with(&sensor, &options) else {

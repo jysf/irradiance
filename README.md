@@ -94,7 +94,7 @@ real DNG ([source](https://github.com/jysf/irradiance-demo)). CI builds the libr
 | [`plane`](src/plane.rs) | Unpacks the raw sensor plane (strips or tiles; uncompressed or lossless-JPEG) into a `u16` buffer, whole (`unpack_into`) or band by band (`units` + `unpack_unit_into`). |
 | [`develop`](src/develop.rs) | Plane → image: bad-pixel fix, black/white levels normalization, `OpcodeList2` `GainMap`s, `WarpRectilinear`, then `DefaultCrop` → `Orientation`. Output stays scene-linear. `DevelopOptions` and caller-owned scratch via `develop_with_into` / `develop_with_scratch_into`. |
 | [`opcode`](src/opcode.rs) | `OpcodeList` byte-stream parser (DNG 1.7.0.0 Chapter 7): `FixBadPixelsConstant`, `GainMap`, `WarpRectilinear`; the required-processing check every develop entry runs first. |
-| [`warp`](src/warp.rs) | The `WarpRectilinear` geometric resampler. |
+| [`warp`](src/warp.rs) | The `WarpRectilinear` geometric resampler: bilinear, or Catmull-Rom on request. |
 | [`ljpeg`](src/ljpeg.rs) | Clean-room lossless-JPEG (SOF-3) decoder behind DNG `Compression 7`; reached through `plane`. |
 | [`dng::write`](src/dng/write.rs) | Opt-in `write` feature: writes a monochrome `u16` plane as an uncompressed DNG into a caller-sized buffer. |
 | [`demosaic`](src/demosaic.rs) | Bayer (RGGB family) → camera-space linear RGB, Hamilton-Adams directional kernel. |
@@ -180,11 +180,13 @@ reproduces `develop_into` exactly.
 
 ```rust
 use irradiance::develop::{self, BlackLevels, DevelopOptions, Framing};
+use irradiance::warp::WarpKernel;
 
 let mut options = DevelopOptions::default();
 options.framing = Framing::FullActiveArea;   // every recorded photosite, not DefaultCrop
 options.apply_orientation = false;           // stored pixel order
 options.warp_alpha = 0.5;                    // half the WarpRectilinear correction (0.0..=1.0)
+options.warp_kernel = WarpKernel::CatmullRom; // sharper than the default Bilinear, and slower
 options.black_levels = BlackLevels::PerPosition;
 
 let (w, h) = develop::output_dimensions_with(&sensor, &options)?;

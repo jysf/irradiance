@@ -20,6 +20,14 @@ the patch lane files fixes here (`[Unreleased] → Fixed`), and a release spec
   the post's exposure bias 2.0, its ×16 input scale and its display gamma are not part
   of the curve. `ToneMapOptions::default()` is still extended Reinhard, every existing
   output is unchanged and `TONE_MAP_VERSION` stays `"1"`.
+- **An optional sharper kernel for the lens-correction warp** (SPEC-129, PROJ-002, DEC-106).
+  `DevelopOptions::warp_kernel` takes a `warp::WarpKernel`: `Bilinear`, the default, or
+  `CatmullRom`, a 4x4 cubic that keeps more fine detail. It also keeps more noise, can
+  overshoot at a hard edge (the result is clamped to `[0, 65535]`), and is slower. It applies
+  to the monochrome develop and the developed mix; the colour develop stays bilinear, and
+  without a warp the option has no effect. `warp::apply_warp_with_into` is the same choice
+  for a caller that warps a plane itself. Default output is byte-identical, and
+  `DEVELOP_VERSION` stays `"9"`.
 
 ### Changed
 
