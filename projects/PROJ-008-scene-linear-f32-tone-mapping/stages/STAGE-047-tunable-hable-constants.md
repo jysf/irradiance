@@ -5,7 +5,7 @@
 
 stage:
   id: STAGE-047                     # stable, zero-padded, continuous across the repo
-  status: proposed                  # proposed | active | shipped | cancelled | on_hold
+  status: active                    # proposed | active | shipped | cancelled | on_hold
   priority: medium                  # critical | high | medium | low
   target_complete: null             # optional: YYYY-MM-DD
 
@@ -84,13 +84,17 @@ the work gets its own stage. Hable is not yet released, so this can land before 
 
 Format: `- [status] SPEC-ID (cycle) — one-line summary`
 
-- [ ] SPEC-130 (frame) — Tunable Hable constants: A to F as an option defaulting to the post's values, range checks that keep the curve increasing and finite, the general cancellation-free form with today's integer form as the default fast path, and a determinism and version story; depends on SPEC-127
+- [ ] SPEC-130 (build) [S] — Tunable Hable constants: `ToneMapOptions::hable` (A to F, default the post's values), checked so the curve is strictly increasing on every `t ≥ 0`, the general cancellation-free form with an exact `F·C` for non-default sets and `DEC-107`'s integer form at the defaults; `DEC-108`
 
-**Count:** 0 shipped / 0 active / 1 pending
+**Count:** 0 shipped / 1 active / 0 pending
 
 ## Design Notes
 
-- None yet. One spec; its design writes the DEC that extends `DEC-107`.
+- One spec. Its design (2026-12-31) wrote `DEC-108`, which extends `DEC-107` without amending it.
+- The design probe found that `DEC-107`'s rewrite generalises, but only with `F·C` computed
+  exactly: with a rounded product, a set with E close to `F·C` is up to 1,024 ulps off. And the
+  general form at the default constants differs from the integer form by 1 ulp on 1,247 to
+  147,925 inputs per white point, so the defaults keep the integer form.
 
 ## Dependencies
 
