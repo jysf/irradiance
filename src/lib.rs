@@ -1404,6 +1404,18 @@ pub enum Error {
         framing: write_types::Framing,
     },
 
+    /// `SPEC-102`, `DEC-090` item 3. The DNG writer was given a well-formed
+    /// colour filter array it does not write yet: anything but the four 2×2
+    /// Bayer phases (one red, one blue, two diagonal greens) over
+    /// `CFAPlaneColor` 0, 1, 2. A description that is not valid DNG is
+    /// [`Error::InvalidWriteInput`] instead. Returned only by the writer.
+    UnsupportedCfaForWriting {
+        /// `CFARepeatPatternDim` as `[rows, cols]`.
+        repeat_dim: [u16; 2],
+        /// The number of plane colours given.
+        colors: usize,
+    },
+
     /// `SPEC-091`. A row range passed to a band form of the sensor-geometry
     /// linear-sRGB plane ([`color::srgb_linear_plane_rows_into`],
     /// [`color::srgb_linear_plane_rows_f32_into`]) is empty, reversed, or ends
@@ -2123,6 +2135,14 @@ impl fmt::Display for Error {
                      {framing} cut would shift; write it at full-sensor framing"
                 )
             }
+            Error::UnsupportedCfaForWriting { repeat_dim, colors } => {
+                write!(
+                    f,
+                    "the DNG writer writes only a 2x2 Bayer pattern over red, green and blue, \
+                     not this {}x{} pattern over {colors} colour(s)",
+                    repeat_dim[0], repeat_dim[1]
+                )
+            }
             Error::InvalidRowRange { start, end, height } => {
                 write!(
                     f,
@@ -2321,7 +2341,8 @@ impl Error {
             // SPEC-119 (DEC-100 item 3): a valid DNG tile layout irradiance
             // does not decode, not a broken file.
             | Error::LjpegReshapedTileUnsupported { .. }
-            | Error::UnsupportedOpcodeForFraming { .. } => ErrorKind::Unsupported,
+            | Error::UnsupportedOpcodeForFraming { .. }
+            | Error::UnsupportedCfaForWriting { .. } => ErrorKind::Unsupported,
 
             // Malformed, truncated, inconsistent or hostile bytes, including
             // out-of-range values read from the file (the Invalid* variants).

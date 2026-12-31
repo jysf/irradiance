@@ -10,6 +10,21 @@ the patch lane files fixes here (`[Unreleased] → Fixed`), and a release spec
 
 ### Added
 
+- **The DNG writer writes a Bayer colour plane** (SPEC-102, PROJ-007, DEC-090; feature
+  `write`). `WriteOptions::cfa` takes a borrowed `dng::write::CfaPattern`
+  (`CfaPattern::new(repeat_dim, pattern)`, plane colours red, green, blue by default), and
+  the file becomes a CFA DNG at any of the three framings. Three more fields:
+  `color_matrix_1` (required with a CFA), `as_shot_neutral` (optional), and
+  `black_level_exact`, a `RATIONAL` `BlackLevel` that also works for a monochrome plane.
+  Values and the pattern are written verbatim, and every photosite keeps its colour across a
+  cut. The four 2x2 Bayer phases are accepted; any other valid pattern is the new
+  `Error::UnsupportedCfaForWriting` (`Unsupported`). Eight new `WriteInputError` reasons:
+  `BlackLevelBothForms`, `CfaRepeatDimInvalid`, `CfaPatternCount`, `CfaPlaneColorInvalid`,
+  `CfaPatternColorInvalid`, `MissingColorMatrix`, `ColorTagCount` and `ColorTagWithoutCfa`.
+  A CFA write whose active area starts at an odd row or column refuses `OpcodeList1`'s
+  `FixBadPixelsConstant` under a framing that cuts, because the cut would shift the Bayer
+  phase it names; full-sensor framing writes it. A write with no CFA is byte-identical to
+  before.
 - **Hable as a second tone-map curve** (SPEC-127, PROJ-008, DEC-107).
   `tone::ToneMapCurve::Hable` is John Hable's Uncharted 2 filmic operator ("Filmic
   Tonemapping Operators", 2010; A 0.15, B 0.50, C 0.10, D 0.20, E 0.02, F 0.30),

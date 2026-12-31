@@ -73,9 +73,10 @@ mod stage2_tiff;
 mod tiff;
 #[path = "support/tools.rs"]
 mod tools;
+#[path = "support/writer_tools.rs"]
+mod writer_tools;
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, Ordering};
 
 use corpus::{CorpusRoot, Manifest};
 use dng_write_oracle::{check_round_trip, cut, expected, options_from_sensor, read_back};
@@ -85,6 +86,10 @@ use irradiance::dng::write::{
     write_to_vec, ExifBlock, Framing, JpegPreview, JpegPreviewColor, WriteOptions, EXIF_BLOCK_BASE,
 };
 use irradiance::ifd::{ActiveArea, Compression, Container, Rational, Sensor};
+use writer_tools::{
+    complaints, dng_validate_for, dnglab_raw_checksum, run_validate, temp_file, temp_path,
+    DNG_VALIDATE_ENV,
+};
 
 /// The four held monochrome DNGs (`SPEC-061` §7 item 4).
 const FILES: [&str; 4] = [
@@ -104,9 +109,6 @@ const FRAMINGS: [Framing; 3] = [
 
 const MODEL: &str = "irradiance SPEC-061 corpus";
 const BUDGET: usize = 1 << 28;
-
-/// The environment variable naming Adobe's `dng_validate` binary.
-const DNG_VALIDATE_ENV: &str = "IRRADIANCE_DNG_VALIDATE";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Helpers
@@ -177,26 +179,6 @@ fn same(label: &str, got: &Result<Vec<u16>, String>, want: &Result<Vec<u16>, Str
             w.as_ref().map(Vec::len)
         ),
     }
-}
-
-/// Write `bytes` to a fresh file under the OS temp dir. Never in the repo.
-fn temp_file(bytes: &[u8], label: &str) -> PathBuf {
-    let path = temp_path(label, "dng");
-    std::fs::write(&path, bytes).expect("write temp DNG");
-    path
-}
-
-fn temp_path(label: &str, ext: &str) -> PathBuf {
-    static NEXT: AtomicU32 = AtomicU32::new(0);
-    let n = NEXT.fetch_add(1, Ordering::Relaxed);
-    let label: String = label
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
-        .collect();
-    std::env::temp_dir().join(format!(
-        "irradiance-spec061-{}-{n}-{label}.{ext}",
-        std::process::id()
-    ))
 }
 
 /// MD5 of samples as little-endian `u16`, lowercase hex.
@@ -330,28 +312,6 @@ fn red_proof_a_crop_cut_with_verbatim_warp_develops_differently() {
 // Oracle 6 — dnglab
 // ─────────────────────────────────────────────────────────────────────────────
 
-/// `dnglab analyze --raw-checksum`, black-box: the one 32-hex token.
-fn dnglab_raw_checksum(path: &Path) -> Result<String, String> {
-    let out = tools::run_tool("dnglab", &["analyze".into(), "--raw-checksum".into()], path)
-        .map_err(|e| e.to_string())?;
-    let stdout = String::from_utf8_lossy(&out.stdout);
-    if !out.status.success() {
-        return Err(format!(
-            "dnglab exited {:?}: {stdout}{}",
-            out.status.code(),
-            String::from_utf8_lossy(&out.stderr)
-        ));
-    }
-    let hexes: Vec<&str> = stdout
-        .split(|c: char| !c.is_ascii_hexdigit())
-        .filter(|t| t.len() == 32)
-        .collect();
-    match hexes.as_slice() {
-        [one] => Ok(one.to_ascii_lowercase()),
-        _ => Err(format!("no unique 32-hex checksum in {stdout:?}")),
-    }
-}
-
 #[test]
 fn dnglab_checksums_match() {
     if !tools::dnglab_available() {
@@ -454,56 +414,9 @@ fn exiftool_reads_the_written_tags() {
 // Oracle 8 — Adobe dng_validate (env-gated, local only)
 // ─────────────────────────────────────────────────────────────────────────────
 
-/// The `dng_validate` binary, or `None` with a visible SKIP line. Set means
-/// must run: a set variable that names nothing runnable fails here.
+/// The `dng_validate` binary, or `None` with a visible SKIP line.
 fn dng_validate() -> Option<PathBuf> {
-    match std::env::var_os(DNG_VALIDATE_ENV) {
-        Some(p) if !p.is_empty() => {
-            let p = PathBuf::from(p);
-            assert!(
-                p.is_file(),
-                "${DNG_VALIDATE_ENV} is set to {} but no such file exists — \
-                 unset it to skip oracle 8",
-                p.display()
-            );
-            Some(p)
-        }
-        _ => {
-            eprintln!(
-                "SKIP dng_validate_accepts_and_renders_like_the_source — ${DNG_VALIDATE_ENV} unset"
-            );
-            None
-        }
-    }
-}
-
-/// Run `dng_validate [args] file`; its whole output, or a failure. It exits 0
-/// even with warnings, so the verdict is read from the text, not the code.
-fn run_validate(bin: &Path, args: &[String], file: &Path) -> String {
-    let out = std::process::Command::new(bin)
-        .args(args)
-        .arg(file)
-        .output()
-        .unwrap_or_else(|e| panic!("${DNG_VALIDATE_ENV} {} did not run: {e}", bin.display()));
-    let text = format!(
-        "{}{}",
-        String::from_utf8_lossy(&out.stdout),
-        String::from_utf8_lossy(&out.stderr)
-    );
-    assert!(
-        out.status.success(),
-        "dng_validate exited {:?} on {}: {text}",
-        out.status.code(),
-        file.display()
-    );
-    text
-}
-
-/// The `Warning`/`Error` lines of a `dng_validate` run.
-fn complaints(text: &str) -> Vec<&str> {
-    text.lines()
-        .filter(|l| l.contains("Warning") || l.contains("Error"))
-        .collect()
+    dng_validate_for("dng_validate_accepts_and_renders_like_the_source")
 }
 
 /// Validate `file` and render it with `-16 -tif`: its complaints and its
@@ -1328,4 +1241,85 @@ fn held_mono_rewrites_declare_their_opcode_versions() {
             );
         }
     }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SPEC-102 AC1
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// The MD5 of each held mono file's re-write, in [`FRAMINGS`] order, recorded
+/// at fc9d135 before any `src/` change for SPEC-102 (whose CFA support must
+/// not move a mono byte).
+const HELD_MONO_MD5S: [(&str, [&str; 3]); 6] = [
+    (
+        "LEICA-Q2-MONO/L1021223.DNG",
+        [
+            "5a7f192316cd2e98505885dd7b3e7643",
+            "979a28003e5ff82cc2acf7d81c7e3fc8",
+            "aa156cc30e21015542f7a5e9a3ab3d65",
+        ],
+    ),
+    (
+        "LEICA-Q2-MONO/L1026016.DNG",
+        [
+            "41633414263ef075f344e76997bb8f41",
+            "5b2c4323fe5dd171e574f38b7dc2c338",
+            "723df78f3f6e2cc71810c640184ffc10",
+        ],
+    ),
+    (
+        "LEICA-Q2-MONO/L1026192.DNG",
+        [
+            "670707dca4062bf2bce1ff98868b9794",
+            "41fd262c25bd5f68dd7136cef42e5bfd",
+            "4f916e9d4e2a216fd642716e61ae4689",
+        ],
+    ),
+    (
+        "LEICA-M-MONOCHROM/L1000622.DNG",
+        [
+            "9f500520eac87427310d676ce57c47cd",
+            "9f500520eac87427310d676ce57c47cd",
+            "8bb91d0de0474c2ce2cd8b2fd874a87f",
+        ],
+    ),
+    (
+        "LEICA-M-MONOCHROM-TYP246/M2462362.DNG",
+        [
+            "f54aa8dd6c1a3b173c61b40865eb39a5",
+            "f54aa8dd6c1a3b173c61b40865eb39a5",
+            "df8dee980c87c51d529985b9d2bc3e01",
+        ],
+    ),
+    (
+        "PENTAX-K3III-MONO/K3III.DNG",
+        [
+            "c7b94a7dbe8e3970b5151ae02d2c91a9",
+            "4a61573bb310a26a64c28ed4e4d110e1",
+            "8a2ca7e8ddd007fafe3c73eace45d695",
+        ],
+    ),
+];
+
+#[test]
+fn ac1_held_mono_rewraps_are_byte_identical() {
+    // The same six files as SPEC-118's version table.
+    let listed: Vec<&str> = HELD_MONO_MD5S.iter().map(|f| f.0).collect();
+    let versions: Vec<&str> = HELD_MONO_VERSIONS.iter().map(|f| f.0).collect();
+    assert_eq!(listed, versions);
+    let mut moved = Vec::new();
+    for (path, want) in HELD_MONO_MD5S {
+        let Some((_, sensor, plane)) = source(path) else {
+            continue; // SKIP announced by name by CorpusFile::require
+        };
+        for (framing, want) in FRAMINGS.into_iter().zip(want) {
+            let file = written(path, &sensor, &plane, framing);
+            let got = md5::to_hex(&md5::hash(&file));
+            println!("AC1PIN {got} {path} {framing:?}");
+            if got != want {
+                moved.push(format!("{path} {framing:?}: got {got}, want {want}"));
+            }
+        }
+    }
+    assert!(moved.is_empty(), "{moved:#?}");
 }

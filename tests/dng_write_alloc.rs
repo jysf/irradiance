@@ -1,5 +1,5 @@
 //! `SPEC-061` AC10, oracle 10 (and `SPEC-081` AC8, every metadata option set;
-//! `SPEC-082` AC9, a preview too) — `written_len` and `write_into` perform no heap
+//! `SPEC-082` AC9, a preview too; `SPEC-102` AC11, a CFA write too) — `written_len` and `write_into` perform no heap
 //! allocation (`DEC-075` §9, the `DEC-016` promise applied to the writer).
 //!
 //! Its own test binary on purpose: the counting `#[global_allocator]` below
@@ -13,21 +13,22 @@ mod opcode;
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use irradiance::dng::write::{
-    write_into, written_len, ExifBlock, Framing, JpegPreview, JpegPreviewColor, WriteOptions,
+    write_into, written_len, CfaPattern, ExifBlock, Framing, JpegPreview, JpegPreviewColor,
+    WriteOptions,
 };
 use irradiance::ifd::{ActiveArea, DefaultCropOrigin, DefaultCropSize, Rational};
 use opcode::{opcode_list, raw_opcode, single_fix_bad_pixels_constant_list};
 
 struct Counting;
 
-// Thread-local, so only allocations made BY THE TEST THREAD between the two
-// switches count; the harness's own threads cannot make this flaky. A `const`
+// Thread-local, switch and count both, so each test counts only the
+// allocations its OWN THREAD makes between the two switches; the harness's own threads cannot make this flaky. A `const`
 // thread-local needs no lazy initialisation, so reading it never allocates.
 thread_local! {
     static COUNTING: Cell<bool> = const { Cell::new(false) };
+    static ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
 }
 
 fn counting() -> bool {
@@ -37,7 +38,14 @@ fn counting() -> bool {
 fn set_counting(on: bool) {
     COUNTING.with(|c| c.set(on));
 }
-static ALLOCATIONS: AtomicUsize = AtomicUsize::new(0);
+
+fn count_one() {
+    let _ = ALLOCATIONS.try_with(|n| n.set(n.get() + 1));
+}
+
+fn allocations_so_far() -> usize {
+    ALLOCATIONS.with(Cell::get)
+}
 
 // The library's `forbid(unsafe_code)` binds the library crate, not this test
 // crate. `GlobalAlloc` is an unsafe trait, so implementing it needs
@@ -46,19 +54,19 @@ static ALLOCATIONS: AtomicUsize = AtomicUsize::new(0);
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         if counting() {
-            ALLOCATIONS.fetch_add(1, Ordering::SeqCst);
+            count_one();
         }
         unsafe { System.alloc(layout) }
     }
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
         if counting() {
-            ALLOCATIONS.fetch_add(1, Ordering::SeqCst);
+            count_one();
         }
         unsafe { System.alloc_zeroed(layout) }
     }
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
         if counting() {
-            ALLOCATIONS.fetch_add(1, Ordering::SeqCst);
+            count_one();
         }
         unsafe { System.realloc(ptr, layout, new_size) }
     }
@@ -177,7 +185,7 @@ fn written_len_and_write_into_allocate_nothing() {
         assert!(refused.is_err());
         std::hint::black_box(&dst);
     }
-    let allocations = ALLOCATIONS.load(Ordering::SeqCst);
+    let allocations = allocations_so_far();
     assert_eq!(total_calls, 9);
     assert_eq!(
         allocations, 0,
@@ -191,7 +199,143 @@ fn written_len_and_write_into_allocate_nothing() {
     set_counting(false);
     drop(v);
     assert!(
-        ALLOCATIONS.load(Ordering::SeqCst) > allocations,
+        allocations_so_far() > allocations,
         "the counting allocator missed a Vec allocation"
     );
+}
+
+/// `SPEC-102` AC11: a CFA write with rational levels, `AsShotNeutral`, every
+/// SPEC-081 field and a preview allocates nothing, and nor does any refusal
+/// SPEC-102 added.
+#[test]
+fn ac11_cfa_write_allocates_nothing() {
+    let (w, h) = (64u32, 48u32);
+    let samples: Vec<u16> = (0..w * h).map(|i| (i * 7) as u16).collect();
+    let r = |num, den| Rational { num, den };
+    let matrix = [r(1, 2); 9];
+    let neutral = [r(1, 2), r(1, 1), r(2, 3)];
+    let exact = [
+        r(262_172, 256),
+        r(262_224, 256),
+        r(262_223, 256),
+        r(262_178, 256),
+    ];
+    let list_1 = single_fix_bad_pixels_constant_list(0, 0, 0);
+    let list_3 = opcode_list(&[raw_opcode(1, 0x0104_0000, 0, &[0; 68])]);
+    let block = [0u8; 13];
+    let xmp = b"<x:xmpmeta xmlns:x='adobe:ns:meta/'/>";
+    let jpeg = [0xFF, 0xD8, 1, 2, 3, 0xFF, 0xD9];
+    let area = |top, left| ActiveArea {
+        top,
+        left,
+        bottom: 46,
+        right: 60,
+    };
+
+    let mut good = WriteOptions::default();
+    good.unique_camera_model = Some("Allocation Bayer");
+    good.active_area = Some(area(2, 4));
+    good.cfa = Some(CfaPattern::new([2, 2], &[0, 1, 1, 2]));
+    good.color_matrix_1 = &matrix;
+    good.as_shot_neutral = &neutral;
+    good.black_level_repeat_dim = Some([2, 2]);
+    good.black_level_exact = &exact;
+    good.opcode_list_1 = Some(&list_1);
+    good.opcode_list_3 = Some(&list_3);
+    let mut exif = ExifBlock::default();
+    exif.bytes = &block;
+    exif.exif_ifd = Some(0);
+    exif.gps_ifd = Some(6);
+    good.exif_block = Some(exif);
+    good.xmp = Some(xmp);
+    good.make = Some("Allocation");
+    good.model = Some("Bayer");
+    good.software = Some("irradiance");
+    good.date_time = Some("2026:12:31 10:00:00");
+    good.artist = Some("");
+    good.copyright = Some("    ");
+    good.localized_camera_model = Some("Allocation Bayer");
+    good.camera_serial_number = Some("0001");
+    good.baseline_exposure = Some(r(-1, 2));
+    good.baseline_noise = Some(r(1, 1));
+    good.baseline_sharpness = Some(r(3, 2));
+    good.linear_response_limit = Some(r(1, 1));
+    let mut preview = JpegPreview::default();
+    preview.jpeg = &jpeg;
+    preview.width = 64;
+    preview.height = 48;
+    preview.color = JpegPreviewColor::YCbCr;
+    good.preview = Some(preview);
+
+    // One refusal per reason, each from the good options.
+    let with = |f: &dyn Fn(&mut WriteOptions<'_>)| {
+        let mut o = good.clone();
+        f(&mut o);
+        o
+    };
+    let shape = |repeat_dim, pattern: &'static [u8], plane_color: &'static [u8]| {
+        let mut p = CfaPattern::new(repeat_dim, pattern);
+        p.plane_color = plane_color;
+        Some(p)
+    };
+    let refusals = [
+        with(&|o| o.black_level = &[1, 2, 3, 4]),
+        with(&|o| o.black_level_exact = &[]),
+        with(&|o| o.black_level_exact = &[Rational { num: -1, den: 1 }; 4]),
+        with(&|o| o.cfa = shape([0, 2], &[], &[0, 1, 2])),
+        with(&|o| o.cfa = shape([2, 2], &[0], &[0, 1, 2])),
+        with(&|o| o.cfa = shape([2, 2], &[0, 1, 1, 2], &[0, 1, 1])),
+        with(&|o| o.cfa = shape([2, 2], &[0, 1, 1, 3], &[0, 1, 2])),
+        with(&|o| o.cfa = shape([2, 2], &[0, 0, 1, 2], &[0, 1, 2])),
+        with(&|o| o.cfa = None),
+        with(&|o| o.color_matrix_1 = &[]),
+        with(&|o| o.color_matrix_1 = &[Rational { num: 1, den: 1 }; 8]),
+        with(&|o| o.color_matrix_1 = &[Rational { num: 1, den: 0 }; 9]),
+        with(&|o| o.as_shot_neutral = &[Rational { num: 1, den: 1 }; 2]),
+        with(&|o| o.as_shot_neutral = &[Rational { num: 0, den: 1 }; 3]),
+        with(&|o| {
+            o.active_area = Some(ActiveArea {
+                top: 3,
+                left: 4,
+                bottom: 46,
+                right: 60,
+            })
+        }),
+    ];
+
+    for framing in [
+        Framing::FullSensor,
+        Framing::FullActiveArea,
+        Framing::StandardCrop,
+    ] {
+        let o = with(&|o| o.framing = framing);
+        let len = written_len(&samples, w, h, &o, 1 << 20).expect("valid input");
+        let mut dst = vec![0u8; len];
+        set_counting(true);
+        let counted_len = written_len(&samples, w, h, &o, 1 << 20);
+        let written = write_into(&samples, w, h, &o, 1 << 20, &mut dst);
+        set_counting(false);
+        assert_eq!(counted_len.ok(), Some(len));
+        assert!(written.is_ok(), "{framing:?}: {written:?}");
+        std::hint::black_box(&dst);
+    }
+    for (i, o) in refusals.iter().enumerate() {
+        set_counting(true);
+        let refused = written_len(&samples, w, h, o, 1 << 20);
+        let refused_write = write_into(&samples, w, h, o, 1 << 20, &mut []);
+        set_counting(false);
+        assert!(
+            refused.is_err() && refused_write.is_err(),
+            "refusal {i}: {refused:?}"
+        );
+    }
+    let allocations = allocations_so_far();
+    assert_eq!(allocations, 0, "a CFA write or refusal allocated");
+
+    // Negative control: this thread's counter does count.
+    set_counting(true);
+    let v: Vec<u8> = std::hint::black_box(Vec::with_capacity(64));
+    set_counting(false);
+    drop(v);
+    assert!(allocations_so_far() > allocations);
 }

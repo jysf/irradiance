@@ -20,6 +20,9 @@
 //!    headers (`dng_write_fuzz::version_rule`) gives; on
 //!    `Err(UnsupportedOpcodeVersion)`, that walk finds a mandatory opcode
 //!    above 1.7.1.0.
+//! 6. `SPEC-102`, `DEC-090`: on `Ok`, the CFA description, `ColorMatrix1`,
+//!    `AsShotNeutral` and the black levels (integer or exact) read back as the
+//!    options gave them, at every framing, and no tag reads as malformed.
 //!
 //! Run with the rustup shim first on PATH (see `fuzz_targets/ifd.rs`):
 //!
@@ -119,6 +122,36 @@ fuzz_target!(|data: &[u8]| {
         (tag(50706), tag(50707)),
         (Some(rule.dng_version.to_vec()), Some(rule.backward.to_vec())),
         "the version tags follow DEC-099"
+    );
+
+    let read_cfa = sensor.color_filter.as_ref().map(|c| {
+        (
+            c.repeat_dim,
+            c.pattern.as_slice(),
+            c.plane_color.as_slice(),
+            c.layout,
+        )
+    });
+    let given_cfa = options
+        .cfa
+        .map(|p| (p.repeat_dim.map(u32::from), p.pattern, p.plane_color, 1));
+    assert_eq!(read_cfa, given_cfa, "the CFA reads back unchanged");
+    assert_eq!(
+        sensor.color_matrix_1.as_deref().unwrap_or(&[]),
+        options.color_matrix_1
+    );
+    assert_eq!(
+        sensor.as_shot_neutral.as_deref().unwrap_or(&[]),
+        options.as_shot_neutral
+    );
+    assert_eq!(sensor.black_levels_exact, options.black_level_exact);
+    if options.black_level_exact.is_empty() {
+        assert_eq!(sensor.black_levels, options.black_level);
+    }
+    assert!(
+        sensor.malformed_tags.is_empty(),
+        "malformed: {:?}",
+        sensor.malformed_tags
     );
 
     let previews: Vec<_> = container.previews().collect();

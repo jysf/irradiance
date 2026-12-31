@@ -18,7 +18,7 @@ handoff:
   from_role: architect
   to_role: implementer             # implementer | verifier
   created_at: 2026-11-28
-  status: pending                  # pending | accepted | completed | rejected
+  status: completed                 # pending | accepted | completed | rejected
 
 task:
   spec_id: SPEC-102
@@ -46,18 +46,18 @@ repo:
 # write why in `notes` — then set `cost.metering_source: none` in
 # .repo-context.yaml so the gate stops asking. Do not invent a number.
 handback:
-  status: null                     # completed | blocked | rejected
-  agent: null                      # the model that ACTUALLY ran (message.model) —
+  status: completed                     # completed | blocked | rejected
+  agent: claude-opus-5-6                      # the model that ACTUALLY ran (message.model) —
                                    #   to_agent above is a prediction from tier_map
   verdict: null                    # verify handoffs: approved | punch-list | rejected
-  basis: null                      # transcript | agent-result | slash-cost | api-usage | estimate
-  tokens_total: null               # REAL combined count — what cost-audit reads
-  estimated_usd: null              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
-  duration_minutes: null
-  branch: null
-  pr: null
-  completed_at: null               # YYYY-MM-DD
-  notes: null                      # if unusual; double-quote it — an unquoted " #" starts a YAML comment
+  basis: transcript                      # transcript | agent-result | slash-cost | api-usage | estimate
+  tokens_total: 8872395               # REAL combined count — what cost-audit reads
+  estimated_usd: 7.15              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
+  duration_minutes: 34
+  branch: feat/spec-102-cfa-plane-core
+  pr: https://github.com/jysf/irradiance/pull/543
+  completed_at: 2026-12-31               # YYYY-MM-DD
+  notes: "Floor: transcript summed while the session was live, plus one compaction call. Priced at list rates; cache reads at 0.20 per million, 1-hour cache writes at 8."                      # if unusual; double-quote it — an unquoted " #" starts a YAML comment
   synced_at: null                  # stamped by `just handback-sync` — do not edit
 ---
 
@@ -227,38 +227,105 @@ this — it transcribes it. The reflection questions are part of completion.*
 
 ### Execution notes
 
-- **Branch / PR:** [link]
-- **Completed at:** YYYY-MM-DD
-- **All acceptance criteria met?** yes/no (if no, explain)
-- **For `verify`:** the verdict — ✅ APPROVED (at commit SHA) / ⚠ PUNCH LIST / ❌ REJECTED
+- **Branch / PR:** `feat/spec-102-cfa-plane-core`, https://github.com/jysf/irradiance/pull/543
+- **Completed at:** 2026-12-31
+- **All acceptance criteria met?** Yes, on arm64. The x86_64 leg is CI's.
+
+**Pins.** C1, C2 and C3 matched the first time and were not edited: `91840a53f769dd4e9990ca43a74835e5` (1,064 bytes),
+`f8ac9a705dc55defa1fccfd4226afbce` (772) and `fdb344a1b5b48e059837e338a3f1bc18` (716). Every mono pin recorded on `main` in the first commit still holds: 12 synthetic,
+18 held re-wraps and the 3 older pins.
+
+**Red first.** All six test binaries failed to compile against `main`, only for the missing API. To see the tests fail one by one, I then ran them on a stub with the new API and
+no behaviour. Red there: 9 of the 11 tests `dng_write_cfa` had then, all 4 in `dng_write_cfa_corpus`, `ac11_cfa_write_allocates_nothing`,
+`checks_run_in_the_documented_order` and `fuzz_seeds_reach_their_named_outcome`. Two were green on the stub: `ac7_older_opcode_checks_win_at_an_odd_origin` and
+`ac2_cfa_write_follows_the_version_rule`. They pin rules the CFA path inherits. The second then gained a Photometric 32803 assertion; both kill mutants below.
+
+**AC8.** All ten held colour files round-trip at all three framings. At `FullSensor`, seven demosaic equal to their source. The other three (Q2, Q3-PB, SL3-PB) are refused by the
+demosaic exactly as their source is: `UnsupportedRequiredOpcode { list: 1, id: 4 }`.
+
+**AC9, dng_validate 1.7.1.** "4" is exactly the four padding warnings of DEC-090 item 6; "0" is no complaint.
+
+| File | `FullSensor` | `FullActiveArea` | `StandardCrop` |
+|---|---|---|---|
+| `CANON-EOS-5D-MARK-III/5G4A9394.DNG` | 4 | 4 | 0 |
+| `NIKON-D300S/_DSC4615.DNG` | 4 | 4 | 0 |
+| `GOOGLE-PIXEL-3A/IMG_20190918_164153.dng` | 4 | 4 | 0 |
+| `GOOGLE-PIXEL-4A/PXL_20201121_100251397.dng` | 4 | 4 | 0 |
+| `GOOGLE-PIXEL-7-PRO/PXL_20221204_063131635.dng` | 4 | 4 | 0 |
+| `LEICA-M10/f5381888.dng` | 4 | 4 | 0 |
+| `LEICA-Q2/L1000750.DNG` | 4 | 4 | 0 |
+| `LEICA-M11-PB/leica_m11_01.dng` | 4 | 4 | 0 |
+| `LEICA-Q3-PB/leica_q3_01.dng` | 4 | 4 | 0 |
+| `LEICA-SL3-PB/leica_sl3_01.dng` | 4 | 4 | 0 |
+
+The synthetic files: C1 gives 4, C2 gives 0, C3 gives 4. The red-proofs fail the bar as they should: C2 without `ColorMatrix1` is an Error and a nonzero exit, C2 with a whole-area crop
+gives the four warnings, and C1 without `AsShotNeutral` gives a fifth.
+
+**AC10.** exiftool reads back the CFA and colour tags, and dnglab's raw checksum equals the source's for all ten files, with no skips.
+
+**Mutants.** 56 run, 55 killed, 1 equivalent (`ColorMatrix1` count fixed at 9, which the spec predicted). Two survived the first run and each got a test: `CFARepeatPatternDim` and
+`CFAPattern` placed after Copyright, and a harness that lets any warning through at the whole-area framings. The mutants ran before the merge of `main` and before the enum reorder below;
+neither changes a check or an emitted byte.
+
+| Clause | Mutant | Turned red |
+|---|---|---|
+| 5 (order) | both level forms after the count; CFA and colour before the levels; colour tags after the orientation | `ac6_new_checks_run_in_order`, `checks_run_in_the_documented_order` |
+| 5 (order) | level values before the count; plane colour before the pattern count; matrix or neutral values before their count | `ac6_new_checks_run_in_order` |
+| 5 (order) | pattern colour before plane colour; support before shape or before pattern colour; colour count before missing; colour tags before the CFA | `ac6_new_checks_run_in_order`, `ac6_every_new_refusal_is_typed` |
+| 4 (order) | odd-origin refusal before the walk, or before the version ceiling | `ac7_older_opcode_checks_win_at_an_odd_origin` |
+| 1 | Photometric 32803 or `CFALayout` for a mono write | `ac1_mono_outputs_are_byte_identical_to_the_base`, `ac2_cfa_tags_match_the_table` |
+| 1 | `new()` with an empty or wrong plane colour | `ac2_cfa_tags_match_the_table`, `ac3_pre_registered_cfa_bytes` and 9 more |
+| 2 | wrong type for `CFAPattern` (two), `ColorMatrix1`, `AsShotNeutral` or exact `BlackLevel`; `CFAPlaneColor` or `CFALayout` left out | `ac2_cfa_tags_match_the_table`, `ac3_pre_registered_cfa_bytes` |
+| 2 | 33421 and 33422 after 33432 | `ac2_every_tag_at_once_stays_in_ascending_order` (added) |
+| 2 | backward version fixed at 1.1 or 1.3; `DNGVersion` fixed at 1.4 | `ac2_cfa_write_follows_the_version_rule` |
+| 3 | greens in a column, `[0,0,1,2]`, or plane colours `[2,1,0]` accepted | `ac6_writer_accepts_what_demosaic_accepts`, `ac6_every_new_refusal_is_typed` |
+| 3 | one phase dropped | `ac4_round_trip_every_phase_framing_and_level_form`, `ac6_writer_accepts_what_demosaic_accepts` |
+| 3 | `repeat_dim` not checked | `ac6_every_new_refusal_is_typed` |
+| 4 | pattern re-phased by the origin's parity | `ac5_phase_survives_an_odd_origin_cut` |
+| 4 | `ActiveArea` dropped at `FullSensor` | `ac2_cfa_tags_match_the_table`, `ac3`, `ac4`, `ac5`, `ac7` |
+| 4 | odd-origin rule ignored, applied to mono, at even origins or at `FullSensor`; only top or only left checked | `ac7_fix_bad_pixels_under_an_odd_origin_cut` |
+| 5 | exact level: negative numerator, negative or zero denominator accepted, zero numerator refused | `ac6_every_new_refusal_is_typed` |
+| 5 | matrix: zero denominator accepted, negative denominator refused; neutral: zero numerator or denominator accepted | `ac6_every_new_refusal_is_typed` |
+| 5 | colour tags written on a mono file; plane colour 6 refused or 7 accepted; a check in `write_into` only | `ac6_every_new_refusal_is_typed` |
+| 5 | `ColorMatrix1` count fixed at 9 | none: equivalent |
+| 6 | the harness ignores warnings, or lets any warning through at the whole-area framings | `ac9_dng_validate_accepts_cfa_outputs_at_the_bar` (extended) |
+
+**Gates.** `just test` with the corpus set: 1,398 passed, 0 failed, 1 ignored, in one run, with all 17 corpus files, exiftool and dnglab present. The three SDK cross-checks (SPEC-060, SPEC-085, SPEC-099) skipped by
+name because their local output folders are not set. These also passed: `just fmt-check`, `just lint-ci`, `just lint-fuzz`, `just doc-check`, `just wasm-check`, `just validate`, `just pb-guard` (both checks, with the
+local pin file), `just cost-audit`, `just gate-audit`, `just name-length-check`, `just decisions-index`, the no-allow lint, the package-targets check and `cargo check` on Rust 1.90.
+The `dng_write` fuzz target ran 1,975,043 inputs in 61 seconds, clean.
+
+`just semver-check-offline 0.3.2 minor` failed on its first run and then passed. My eight new `WriteInputError` reasons sat in the middle of the enum and renumbered 13 published variants. They
+now follow the 0.3.2 ones, with a comment saying why.
 
 ### Cost self-report
 
-Mirror what you put in the `handback:` front-matter, and say where the number
-came from. **This is the number that lands in the spec** — the orchestrator
-transcribes it via `just handback-sync`, it does not estimate it.
-
-- **Tokens (total):** <real number, or null + why>
-- **Estimated USD:** <number, or null>
-- **Duration (minutes):** <estimate>
-- **Source of the number:** `/cost` | API `usage` | harness report | none available
+- **Tokens (total):** 8,872,395 (floor)
+- **Estimated USD:** 7.15
+- **Duration (minutes):** 34
+- **Source of the number:** this session's transcript, one count per message id, plus the one context-compaction call, which is logged in a separate file. Taken while the session was live.
+  Priced at the list rates for `claude-opus-5-6`, read on 2026-12-31: 4 in, 8 for 1-hour cache writes, 0.20 for cache reads, 20 out, per million.
 
 ### Drift and new artifacts
 
-- **New decisions emitted:**
-  - `DEC-NNN` — <title> (if any)
+- **New decisions emitted:** none. `DEC-090` was proposed at design.
 - **Deviations from spec:**
-  - [list]
-- **Follow-up work identified:**
-  - [any new specs that should be added to the stage's backlog]
+  - The spec's level table is wrong for three files. `BlackLevel` in the Canon 5D Mark III, Pixel 3a and Pixel 4a files is `RATIONAL` with whole values, not `LONG`. The test helper picks
+    the form from the file, so nothing else changed.
+  - The rule-clause map says AC3 catches a tag-order mutant. It cannot, because no registered file carries Copyright. A new test does.
+  - AC9's red-proofs patch the bytes of C2 and C1 and do not use the test writer.
+  - `RATIONAL` values are written with `i32::to_le_bytes` after the sign check, not through `u32::try_from`. The bytes are the same, and there is no cast.
+- **Changed outside the new tests:** the dng_validate and dnglab helpers moved from `tests/dng_write_corpus.rs` to `tests/support/writer_tools.rs`, and the counter in
+  `tests/dng_write_alloc.rs` is now per thread so that two tests can share the binary. No existing assertion was weakened. The `Error` count went from 91 to 92, and `DEC-051` says so.
+- **Follow-up work identified:** `README.md` still calls the writer monochrome. I left it for the ship cycle.
 
 ### Reflection (3 questions, short answers)
 
 1. **What was unclear in the spec or handoff that slowed you down?**
-   — <answer>
+   — Little. The level table's wrong types cost a comment I had to correct.
 
 2. **Was there a constraint or decision that should have been listed but wasn't?**
-   — <answer>
+   — Yes: new reasons must go at the end of `WriteInputError`. The enum has no explicit discriminants, so a variant added in the middle is a breaking change even under `#[non_exhaustive]`.
 
 3. **If you did this task again, what would you do differently?**
-   — <answer>
+   — Run the semver gate right after the API stub compiles, not at the end.
