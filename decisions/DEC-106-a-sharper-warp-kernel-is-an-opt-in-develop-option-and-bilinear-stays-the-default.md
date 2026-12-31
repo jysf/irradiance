@@ -86,7 +86,8 @@ The maintainer asked for the sharper warp to be optional and under the user's co
 
 Catmull-Rom is separable, so either order is valid. A prototype measured both on an 8368x5584 plane.
 Columns first took 516 to 526 ms on one thread and rows first 546 to 554 ms. No sample differed between the two orders on
-the fixtures probed, so tests cannot pin the order there; it is fixed by this text.
+the fixtures probed, so those fixtures cannot pin the order; it is fixed by this text. The `SPEC-129` verify found positions
+where the order does change a sample, and a unit test of the sampler now pins it at four such positions.
 
 ## Alternatives Considered
 
@@ -104,8 +105,9 @@ the fixtures probed, so tests cannot pin the order there; it is fixed by this te
 
 - The sharper develop costs time. The prototype predicts about 1.7 times today's develop on one thread and
   about 1.5 times on eight. `SPEC-129` sets the limit at 2.0.
-- It can overshoot at a hard edge: 7.4% of the step on a straight edge and 15.4% at a corner. The clamp
-  hides this only at black and white.
+- It can overshoot at a hard edge: 7.4% of the step on a straight edge and 15.4% at a corner. Small details
+  overshoot more: 12.5% on a two-pixel line and 26.6% on a two-by-two dot. No image can exceed 28.125% (9/32) of the
+  range of the samples read. The clamp hides this only at black and white.
 - It keeps more noise as well as more detail: 0.82 of white noise, against 0.67 for bilinear.
 - `DEC-059` §3 still guarantees that a `FullActiveArea` source position is inside the image. The wider taps
   can still be clamped at the border, by at most one more row or column than bilinear's.

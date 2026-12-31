@@ -26,6 +26,7 @@ use irradiance::develop::{
     scratch_len_threaded, DevelopOptions, Framing,
 };
 use irradiance::ifd::{ActiveArea, DefaultCropOrigin, DefaultCropSize, Sensor};
+use irradiance::warp::WarpKernel;
 
 struct Counting;
 
@@ -159,7 +160,8 @@ fn mono_plane(s: &Sensor) -> Vec<u16> {
 
 /// Every call the AC covers: the four mono cases and the mix without and with
 /// the warp and with the CA step, each in a non-transposing and a transposing
-/// orientation, prepared before counting.
+/// orientation and under both warp kernels (`SPEC-129`/FU-1), prepared before
+/// counting.
 fn calls() -> Vec<(String, Sensor, Vec<u16>, DevelopOptions)> {
     let mut out = Vec::new();
     for orientation in [1, 6] {
@@ -200,6 +202,15 @@ fn calls() -> Vec<(String, Sensor, Vec<u16>, DevelopOptions)> {
         full.framing = Framing::StandardCrop;
         out.push((format!("mix CA orientation {orientation}"), ca, src, full));
     }
+    let cubic: Vec<_> = out
+        .iter()
+        .map(|(label, s, src, o)| {
+            let mut o = *o;
+            o.warp_kernel = WarpKernel::CatmullRom;
+            (format!("{label} CatmullRom"), s.clone(), src.clone(), o)
+        })
+        .collect();
+    out.extend(cubic);
     out
 }
 
