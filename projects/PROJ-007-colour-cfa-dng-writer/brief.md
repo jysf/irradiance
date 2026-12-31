@@ -21,9 +21,9 @@ value:
   thesis: >
     irradiance 0.2.7 writes a DNG only for a monochrome plane. If the same opt-in `write`
     feature also writes a colour filter array (CFA) plane with its colour tags,
-    uncompressed or lossless-compressed, then irradiance becomes the only permissive
-    pure-Rust crate that can produce a colour raw file Lightroom and Adobe's validator
-    develop. That covers both a file made from scratch (the "turn any photo into a RAW"
+    uncompressed or lossless-compressed, then irradiance is one permissive
+    pure-Rust crate, with no dependencies, that writes both monochrome and colour raw files
+    Lightroom and Adobe's validator develop. That covers both a file made from scratch (the "turn any photo into a RAW"
     demo, invented sensors included) and a camera's sensor plane re-wrapped as DNG. The
     mono output does not change.
   beneficiaries:
@@ -73,6 +73,11 @@ roadmap:
 > plus open PR 327 on 2026-11-27. PROJ-006 is running in parallel, so mint spec and DEC IDs
 > with `just new-spec` at design time, never from this file.
 
+> **Thesis narrowed 2026-12-30 (jysf).** The thesis first said irradiance would be the only
+> permissive pure-Rust crate to write a colour raw. That was false: `gamut-dng` 2.0.0 writes
+> colour CFA DNGs that Adobe's validator accepts, though it refuses monochrome. The
+> measurements are in [`docs/head-to-head.md`](../../docs/head-to-head.md). Scope is unchanged.
+
 ## What This Project Is
 
 This project extends `irradiance::dng::write` (feature `write`, 0.2.7) from one monochrome
@@ -96,8 +101,8 @@ own. The trigger that has actually arrived is the maintainer's demo idea, record
 > develops. You could even let people design their own colour-filter pattern ("invent a
 > sensor") and watch the demosaic struggle with it.
 
-The 0.2.7 writer cannot do this, because it writes `LinearRaw` only. No other permissive Rust
-crate writes a colour DNG, so the demo shows off the one thing only irradiance has. The same
+The 0.2.7 writer cannot do this, because it writes `LinearRaw` only. What the project adds
+is mono and colour writing in one crate with no dependencies. The same
 core also serves the raw-to-DNG re-wrap later. That is the second use the maintainer named,
 and ARW samples are expected from 2026-11-28.
 
