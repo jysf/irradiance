@@ -5,7 +5,7 @@
 
 stage:
   id: STAGE-039                     # stable, zero-padded, continuous across the repo
-  status: active                    # proposed | active | shipped | cancelled | on_hold
+  status: shipped                   # proposed | active | shipped | cancelled | on_hold
   priority: medium                  # critical | high | medium | low
   target_complete: null             # optional: YYYY-MM-DD
 
@@ -15,7 +15,7 @@ repo:
   id: irradiance
 
 created_at: 2026-11-28
-shipped_at: null
+shipped_at: 2026-12-31
 
 # What part of the project's value thesis this stage advances.
 # If you can't articulate value_contribution, the stage may be
@@ -53,6 +53,10 @@ orchestration_cost:
       estimated_usd: 16.41
       recorded_at: 2026-12-29
       notes: "SPEC-128 orchestration and design: the quantiser probe, SPEC-128, DEC-105, HANDOFF-265/266, the build/verify/ship prompts and cycle checks. A FLOOR: the orchestrating session 1ca9c408-059b-411f-bf83-f77669c0f8ce measured live on 2026-12-29 at 32,540,320 tokens / 28.78 USD, minus its SPEC-101 entry above (15,637,789 / 12.37), so the two entries do not double-count."
+    - tokens_total: 22606987
+      estimated_usd: 16.42
+      recorded_at: 2026-12-31
+      notes: "SPEC-127 orchestration and design: the Hable probe, SPEC-127, DEC-107, HANDOFF-268/270, the build/verify/ship prompts and cycle checks. A FLOOR: the SPEC-127 orchestrating session's transcript 371830e2-6d53-4f44-9e0b-afc447193241.jsonl and its subagents folder, measured on 2026-12-31 during SPEC-127's ship while the session was still running (deduped by message.id, largest output each). Main session: 98 unique message.ids, all claude-opus-5-5, input 216, cache-creation 275,557 (all 1-hour), cache-read 22,213,934, output 96,727, 22,586,434 tokens / 16.28 USD at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. One claude-haiku-5-5 web-fetch subagent: 2 message.ids, 20,553 tokens (input 4, cache-creation 13,649 as 5-minute writes, cache-read 4,723, output 2,177); docs/cost-tracking.md lists no Haiku rates, so it is priced at the Opus rates above with 5-minute writes at 1.25x, 0.14 USD, an upper bound. The prompt's figure before this ship started was 20,699,317 tokens, about 15.10 USD."
 
                                     #   estimated_usd: N
                                     #   recorded_at: YYYY-MM-DD
@@ -95,9 +99,9 @@ Format: `- [status] SPEC-ID (cycle) — one-line summary`
 
 - [x] SPEC-101 (shipped on 2026-12-28) [M] — `ToneMapOptions`, `tone_map_f32_into`, its refusals and extended Reinhard, with the oracle, red-proof, sweep test and hashes; `DEC-089`
 - [x] SPEC-128 (shipped on 2026-12-29) [S] — `encode_srgb16_from_f32_into` / `encode_srgb8_from_f32_into`: the `[0, 1]` `f32` to sRGB16/sRGB8 encoders, quantising round half up in `f64` to `u16` and looking up the existing tables; `DEC-105`
-- [ ] SPEC-127 (build) [S] — Hable as a second `ToneMapCurve`: the post's Uncharted 2 operator in a cancellation-free `f64` form, normalised at the white point (default 11.2, shared `white_point`), no built-in exposure bias; also owns `SPEC-101/FU-2` (a non-dyadic hash; the reorder is unobservable) and `FU-3` (the scan's path forms); `DEC-107`
+- [x] SPEC-127 (shipped on 2026-12-31) [S] — Hable as a second `ToneMapCurve`: the post's Uncharted 2 operator in a cancellation-free `f64` form, normalised at the white point (default 11.2, shared `white_point`), no built-in exposure bias; also owns `SPEC-101/FU-2` (a non-dyadic hash; the reorder is unobservable) and `FU-3` (the scan's path forms); `DEC-107`
 
-**Count:** 2 shipped / 1 active / 0 pending
+**Count:** 3 shipped / 0 active / 0 pending
 
 ## Design Notes
 
@@ -128,4 +132,43 @@ Format: `- [status] SPEC-ID (cycle) — one-line summary`
 
 ## Stage-Level Reflection
 
-*Filled in when status moves to shipped.*
+*Filled in at the close, 2026-12-31, from the three specs' reflections and cost records.*
+
+- **Did we deliver the outcome in "What This Stage Is"?** Yes. `tone_map_f32_into` maps
+  scene-linear `f32` into display-linear `[0, 1]` by extended Reinhard (SPEC-101, `DEC-089`)
+  or Hable (SPEC-127, `DEC-107`), per channel in basic-operations `f64`, and
+  `encode_srgb16_from_f32_into` / `encode_srgb8_from_f32_into` (SPEC-128, `DEC-105`) quantise
+  that `[0, 1]` to the existing tables. `PROJ-008`'s first four success signals hold for both
+  curves: each curve is checked within 1 `f32` ulp against an independent `f64` form over
+  every non-negative finite `f32` (at the design probe) and on the oracle's input set (in the
+  suite), with the oracle shown red; the outputs are hashed and agree on the x86_64 leg under
+  `TONE_MAP_VERSION = "1"`; non-finite input is refused before any write, and the 46,080-case
+  sweep never panics; no existing output changed and `[dependencies]` is empty. Each spec
+  landed in its own PR with its oracle shown red. SPEC-101 and SPEC-128 shipped in 0.3.2;
+  Hable waits for a later 0.3.x release.
+- **How many specs did it actually take?** Three, as planned: SPEC-101 [M], SPEC-128 [S] and
+  SPEC-127 [S], each landing at its expected size.
+- **How many outlines survived unchanged?** n/a, not framed with `just frame-stage`. Of the
+  three outlines written at framing, all three held their scope to ship. Two were re-minted
+  (the "SPEC-102" and "SPEC-103" IDs belonged to PROJ-007, so they became SPEC-128 and
+  SPEC-127), and Hable also took two carried follow-ups (`SPEC-101/FU-2` and `FU-3`).
+- **What changed between starting and shipping?** The release split (2026-12-30): SPEC-101
+  and SPEC-128 went out as 0.3.2 without waiting for Hable, and the maintainer asked for
+  tunable Hable constants, framed as STAGE-047 / SPEC-130 at this close.
+- **Lessons that should update AGENTS.md, templates, or constraints?**
+  - None landed. The recurring shape across the three verifies was a doc or probe summary
+    claim the measurements already contradicted (SPEC-128/FU-1, SPEC-127/FU-1 and FU-3), each
+    fixed at its ship. A candidate design-template line, not added here: a probe's summary
+    sentence quotes the measured extremes, and a claim about output values says whether it
+    holds before or after the final cast.
+- **Signals dispositioned at this close?** All 20 `disposition_at: stage-close` signals with
+  status `watch` were walked and stay `watch`; none reached its bar. Two got notes:
+  `closed-form-numeric-needs-extreme-magnitude-fixtures` was applied (whole-domain probes at
+  2²⁴ and 2⁻²⁴, and Hable's cancellation-free form), and
+  `analytic-oracle-premise-must-survive-rounding` has a related, uncounted candidate
+  (SPEC-127/FU-3, a doc sentence true before the cast and false after it).
+  `token-estimate-undershoots-corpus-probing-specs` records SPEC-128 and SPEC-127 running
+  at 1.75 and 2.49 times their 15M estimates (26.2M and 37.3M), neither corpus-probing; SPEC-127's estimate left out the design, which is in the orchestration entry.
+- **Should any spec-level reflections be promoted to stage-level lessons?**
+  - The probe-summary and before-or-after-the-cast candidate above, as a watch item only if
+    it recurs outside this stage.

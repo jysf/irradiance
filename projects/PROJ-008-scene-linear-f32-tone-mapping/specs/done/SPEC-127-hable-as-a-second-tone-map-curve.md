@@ -6,19 +6,19 @@
 task:
   id: SPEC-127
   type: story                      # epic | story | task | bug | chore
-  cycle: verify  # frame | design | build | verify | ship
+  cycle: ship  # frame | design | build | verify | ship
   blocked: false
   priority: medium                 # critical | high | medium | low
   complexity: S                    # XS | S | M | L | XL | XXL — the EXPECTED size, set at design
                                    #   (XL/XXL almost certainly means it's a stage, not a spec)
-  complexity_actual: null          # stamped at ship: what it ACTUALLY took, same scale.
+  complexity_actual: S             # stamped at ship: what it ACTUALLY took, same scale.
                                    #   Expected-vs-actual drift is what `just calibration` reads.
-  verify_verdict: null             # approved | punch-list | rejected — the OUTCOME of the verify
+  verify_verdict: approved  # approved | punch-list | rejected — the OUTCOME of the verify
                                    #   cycle, stamped by `just advance-cycle` when the spec leaves
                                    #   verify (same three verdicts Prompt 4 already returns).
                                    #   Recorded in front-matter, not just prose, so "verify never
                                    #   rejects anything" stops being a hunch and becomes a number.
-  verify_rounds: []                # every verify outcome, oldest first, appended by
+  verify_rounds: [approved]  # every verify outcome, oldest first, appended by
                                    #   `just advance-cycle` each time the spec leaves verify.
                                    #   verify_verdict keeps only the LAST one, so a spec sent
                                    #   back and then approved read as "approved": irradiance's
@@ -82,25 +82,34 @@ cost:
       agent: claude-opus-5-5
       interface: other
       basis: transcript
-      tokens_total: 11081247
-      estimated_usd: 8.37
+      tokens_total: 14005077
+      estimated_usd: 10.10
       duration_minutes: 55
-      recorded_at: 2026-12-30
-      notes: "A FLOOR measured over transcript 85f7f1c5-c918-4015-90d0-c83917631aa1.jsonl (the session id in this session's tool-results and tasks paths) after the PR was opened, before the handback commit: 61 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents. Input 124, cache-creation 176,099 (all 1-hour), cache-read 10,857,996, output 47,028, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Determinism hashes recorded on macOS arm64; the x86_64 CI leg checks them."
+      recorded_at: 2026-12-31
+      notes: "Re-summed after the session ended, 2026-12-31, by the orchestrating session over the whole build transcript 85f7f1c5-c918-4015-90d0-c83917631aa1.jsonl: 74 unique message.ids, largest output each, all claude-opus-5-5, no subagents. Input 152, cache-creation 187,150 (all 1-hour), cache-read 13,763,811, output 53,964, priced per docs/cost-tracking.md Pricing with 1-hour cache writes at 2x. The handback's 11,081,247 tokens and 8.37 USD were a live floor; duration_minutes is the handback's figure, not re-measured. The build is PR 536 (squash-merged as 55b89cd). The handback's original note follows. A FLOOR measured over transcript 85f7f1c5-c918-4015-90d0-c83917631aa1.jsonl (the session id in this session's tool-results and tasks paths) after the PR was opened, before the handback commit: 61 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents. Input 124, cache-creation 176,099 (all 1-hour), cache-read 10,857,996, output 47,028, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. Determinism hashes recorded on macOS arm64; the x86_64 CI leg checks them."
     - cycle: verify
       handoff: HANDOFF-270
       agent: claude-opus-5-5
       interface: other
       basis: transcript
-      tokens_total: 6919093
-      estimated_usd: 5.51
+      tokens_total: 9828347
+      estimated_usd: 7.47
       duration_minutes: 60
       recorded_at: 2026-12-31
-      notes: "A FLOOR measured over transcript 6296caf6-af01-41ea-8335-a201a9df7bed.jsonl (the session id in this session's scratchpad tool-results and tasks paths) before the handback commit: 44 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents. Input 88, cache-creation 144,431 (all 1-hour), cache-read 6,746,909, output 27,665, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. APPROVED at 55b89cd with three follow-ups (FU-1 to FU-3), none ship-blocking."
+      notes: "Re-summed after the session ended, 2026-12-31, by the orchestrating session over the whole verify transcript 6296caf6-af01-41ea-8335-a201a9df7bed.jsonl: 58 unique message.ids, largest output each, all claude-opus-5-5, no subagents. Input 118, cache-creation 162,486 (all 1-hour), cache-read 9,624,457, output 41,286, priced as the build. The handback's 6,919,093 tokens and 5.51 USD were a live floor taken before the handback commit; duration_minutes is the handback's figure, not re-measured. Verdict approved at 55b89cd, one round, FU-1 to FU-3; the verify is PR 539 (squash-merged as f4abf7a). The handback's original note follows. A FLOOR measured over transcript 6296caf6-af01-41ea-8335-a201a9df7bed.jsonl (the session id in this session's scratchpad tool-results and tasks paths) before the handback commit: 44 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents. Input 88, cache-creation 144,431 (all 1-hour), cache-read 6,746,909, output 27,665, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. APPROVED at 55b89cd with three follow-ups (FU-1 to FU-3), none ship-blocking."
+    - cycle: ship
+      agent: claude-opus-5-5
+      interface: claude-code
+      basis: transcript
+      tokens_total: 13516375
+      estimated_usd: 9.45
+      recorded_at: 2026-12-31
+      notes: "A FLOOR measured live over this ship session's own transcript 7a3f2ad3-e692-4ea3-af44-eb9c1c312528.jsonl (anchored on the session id in this session's tool-results and tasks paths; the only transcript in this worktree's project directory), before the commit, push, PR and brag entry: 81 unique message.ids, largest output each, all claude-opus-5-5, no subagents. Input 162, cache-creation 170,849 (all 1-hour), cache-read 13,301,614, output 43,750, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. It fixed FU-1 and FU-3 (doc text) and FU-2 (test code, shown red on a scratch copy), accepted DEC-107, shipped STAGE-039 and framed the tunable-Hable-constants spec in a new stage."
   totals:
-    tokens_total: 18000340
-    estimated_usd: 13.88
-    session_count: 3
+    tokens_total: 37349799
+    estimated_usd: 27.02
+    session_count: 4
+shipped_at: 2026-12-31
 ---
 
 # SPEC-127: Hable as a second tone-map curve
@@ -501,31 +510,46 @@ Written at design; the build makes them pass. "Red" says how each is first seen 
 *Appended during **ship**. Three questions, short answers.*
 
 1. **What would I do differently next time?**
-   — <answer>
+   — Write a probe's summary line from the measured extremes, not from a reading of them. The
+   design probe measured the right count and the right largest failing input, then summarised
+   them as "every input below about 6.0e-10", which the count itself contradicts (FU-1). And
+   when a doc says "stays below 1.0", say whether that is the `f64` value or the cast `f32`:
+   the AC1 anchor `11.2f32 → 1.0` already contradicted the sentence the build wrote (FU-3).
 
 2. **Does any template, constraint, or decision need updating?**
-   — <answer — if yes but not done this session, record it in
-   `/guidance/signals.yaml`: `type: lesson` (with its N-count) for a recurring
-   coding pattern, `type: process-debt` for tooling/process friction. A close
-   then forces the decision. See `docs/signals.md`.>
+   — `DEC-107` is accepted at this ship, with only FU-1's wording changed in option A. No
+   template or constraint change. FU-2 widens a hand-written list (the banned names), the same
+   shape as `preflight-tool-lists-are-hand-written`, but it is a test-module list fixed here,
+   not new evidence for that signal, which is about pre-flight tool lists.
 
 3. **Is there a follow-up spec I should write now before I forget?**
-   — <answer>
+   — Yes, and it is framed at this ship at the maintainer's request (2026-12-30): tunable Hable
+   constants, in a new proposed stage of `PROJ-008`. Hable's release belongs to a later 0.3.x
+   release, not to this ship.
 
-4. **Where was the worst defect caught?** — one word from a fixed vocabulary so
-   the defect-escape distribution is greppable across specs:
-   `design` | `build` | `verify` | `ship` | `escaped` (reached prod/runtime) |
-   `none` (clean first try).
-   — <one word>
-   *(Runtime/operational defects — the escape-prone class — only exist once the
-   artifact meets its real host. `escaped` here is a signal to strengthen the
-   §12 behavioral pre-flight for that surface.)*
+4. **Where was the worst defect caught?**
+   — verify
+   *(FU-1, FU-3: two doc claims the measurements contradicted; FU-2: six names missing from a
+   test-only list. No code defect: every AC4 count, anchor and hash held at the build.)*
 
-5. **What can a user do now that they couldn't before?** — one sentence,
-   before → after; quote the confirming number if one exists, name the outcome
-   if not. Write `none` if this spec has no user-visible outcome — that is a
-   real, greppable result, not a blank. This is the line a downstream work-log's
-   `impact` field is transcribed from, and both halves are already written above
-   (## Context is the before, ## Goal is the after): confirm the prediction,
-   don't reconstruct it from memory.
-   — <answer | none>
+5. **What can a user do now that they couldn't before?**
+   — Before, `tone_map_f32_into` had one curve, extended Reinhard. After, a caller can pick
+   `ToneMapCurve::Hable`, Hable's filmic operator normalised at a white point (default 11.2),
+   computed in an exact cancellation-free form within 1 `f32` ulp of an independent form over
+   all 2,139,095,040 non-negative finite `f32` at nine option sets, and pinned by cross-arch
+   hashes.
+
+## Follow-ups
+
+| id | finding | disposition |
+|---|---|---|
+| `FU-1` | `DEC-107` option A and this spec's design-probe table said the literal form is more than 1 ulp off on "every input below about 6.0e-10"; 6.077954e-10 is the largest such input, and 19,849,071 inputs below it are within 1 ulp | `fixed` at ship — `decisions/DEC-107-…md:125` and this spec's probe table: "more than 1 ulp off on 787,882,244 inputs at (1, 11.2), the largest of them about 6.08e-10", the `1e-30` example kept. Doc text only; no rustdoc or doc carried the claim |
+| `FU-2` | The source scan's banned-name list missed `sin_cos`, `asin`, `acos`, `asinh`, `acosh` and `atanh`; planted `a.sin_cos()` and `a.asin()` passed | `fixed` at ship — `src/tone.rs:719` (`BANNED_CALLS`, 22 to 28 names) and `src/tone.rs:785` (`the_source_scan_catches_every_banned_call`: each new name in all three forms, and the pairs `asinh`/`asin`, `acosh`/`acos`, `atanh`/`atan`, `sin_cos`/`sin`). Test code only; `src/tone.rs` and `src/tone_table.rs` still scan clean. Shown red on a scratch copy outside the worktree: `a.asin()`, and each of the other five as a path call, planted in the shipped `hable` turns `no_transcendental_on_the_encode_path` red (`calls ["asin"]`), and the old 22-name list fails the widened scan test at `f64::asinh(` |
+| `FU-3` | `tone_map_f32_into`'s rustdoc said the output stays below 1.0 below `w`, for Reinhard and for Hable; the `f32` cast can round to exactly 1.0 just below `w` | `fixed` at ship — `src/tone.rs:367-371` (Reinhard) and `src/tone.rs:388-392` (Hable): the `f64` value stays below 1.0, the cast can round to 1.0 just below `w`, so the output never exceeds 1.0 and reaches it at or just below `w`. Doc text only. Each cited case was run through the library on a scratch copy: the largest `f32` below 4.0 under Reinhard's defaults gives `0x3f800000`, and `11.2f32` under Hable's (the AC1 anchor) gives `0x3f800000` |
+
+**The build's deviation (a note, not a finding).** `hable_default_white_point_is_11_2` started
+green against the prescribed stub, which already had the `Hable` variant, where the spec
+expected it red. The verify found the 11.2 default pinned three other ways:
+`hable_none_uses_white_point_11_2` (`None` against `Some(11.2)` on the sweep and against
+`Some(4.0)` at `x = 1.0`), the oracle's green run (`None` against a restated 11.2) and
+`HABLE_COMMITTED[0]`, which hashes `None`.
