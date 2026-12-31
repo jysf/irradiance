@@ -1,0 +1,65 @@
+distinct 61x47: 2867 pixels
+  Bilinear: differs at 2816, largest 8857
+  A075: differs at 2835, largest 4003
+  SwapOuter: differs at 2852, largest 4136
+  RowsOnly: differs at 2789, largest 5518
+  NoHalf: differs at 1411, largest 1
+  NoNeg: differs at 2866, largest 7546
+  TapZero: differs at 46, largest 1235
+  TapReflect: differs at 46, largest 825
+  Unclamped: differs at 30, largest 65488
+  ColumnsFirst: differs at 0, largest 0
+  Fma: differs at 0, largest 0
+  Horner: differs at 0, largest 0
+full-scale stripes: 2867 pixels
+  Bilinear: differs at 696, largest 3153
+  A075: differs at 696, largest 1577
+  SwapOuter: differs at 696, largest 3153
+  RowsOnly: differs at 0, largest 0
+  NoHalf: differs at 525, largest 1
+  NoNeg: differs at 672, largest 267
+  TapZero: differs at 12, largest 628
+  TapReflect: differs at 0, largest 0
+  Unclamped: differs at 1403, largest 65535
+  ColumnsFirst: differs at 0, largest 0
+  Fma: differs at 0, largest 0
+  Horner: differs at 0, largest 0
+distinct, scale 1.05: 2867 pixels
+  Bilinear: differs at 2591, largest 8833
+  A075: differs at 2785, largest 3721
+  SwapOuter: differs at 2778, largest 4313
+  RowsOnly: differs at 2433, largest 5473
+  NoHalf: differs at 1387, largest 1
+  NoNeg: differs at 2802, largest 7627
+  TapZero: differs at 205, largest 3096
+  TapReflect: differs at 209, largest 2714
+  Unclamped: differs at 17, largest 65269
+  ColumnsFirst: differs at 0, largest 0
+  Fma: differs at 0, largest 0
+  Horner: differs at 0, largest 0
+impulse x=2.5: catmull 2625 bilinear 6000
+impulse x=2.75: catmull 2203 bilinear 6000
+impulse x=3: catmull 6000 bilinear 6000
+impulse x=3.25: catmull 18234 bilinear 19500
+impulse x=3.5: catmull 36375 bilinear 33000
+impulse x=4: catmull 60000 bilinear 60000
+impulse x=4.5: catmull 36375 bilinear 33000
+impulse x=5.5: catmull 2625 bilinear 6000
+1 threads, 8368x5584: develop today 329 ms; warp pass bilinear 287, catmull rows first 554, columns first 526 ms; predicted develop (columns first) 568 ms = 1.73x
+8 threads, 8368x5584: develop today 69 ms; warp pass bilinear 49, catmull rows first 90, columns first 81 ms; predicted develop (columns first) 101 ms = 1.45x
+1 threads, 8368x5584: develop today 323 ms; warp pass bilinear 287, catmull rows first 546, columns first 516 ms; predicted develop (columns first) 552 ms = 1.71x
+8 threads, 8368x5584: develop today 64 ms; warp pass bilinear 43, catmull rows first 81, columns first 78 ms; predicted develop (columns first) 98 ms = 1.55x
+distinct 61x47: probe bilinear == apply_warp_into: true; bilinear fnv 0xe02bf862f5335bfc, catmull fnv 0x194465933278a19c
+distinct 61x47 scale 1.05: probe bilinear == apply_warp_into: true; bilinear fnv 0x53a51663625a43cf, catmull fnv 0x2165a19e57c53af1
+impulse scale 0.25: probe bilinear == apply_warp_into: true; bilinear fnv 0xfef8811d9d07bdf7, catmull fnv 0x4cd4abee20b2fb67
+  row 4: bilinear [6000, 6000, 6000, 6000, 6000, 19500, 33000, 46500, 60000, 46500, 33000, 19500, 6000, 6000, 6000, 6000, 6000]
+         catmull  [6000, 4734, 2625, 2203, 6000, 18234, 36375, 52828, 60000, 52828, 36375, 18234, 6000, 2203, 2625, 4734, 6000]
+full-scale impulse scale 0.25: probe bilinear == apply_warp_into: true; bilinear fnv 0xf01756f57d0e96df, catmull fnv 0x4194ae76637f008f
+  row 4: bilinear [0, 0, 0, 0, 0, 16384, 32768, 49151, 65535, 49151, 32768, 16384, 0, 0, 0, 0, 0]
+         catmull  [0, 0, 0, 0, 0, 14848, 36863, 56831, 65535, 56831, 36863, 14848, 0, 0, 0, 0, 0]
+edge scale 0.01: probe bilinear == apply_warp_into: true; bilinear fnv 0x83c41dc6bc642450, catmull fnv 0x0b88ae3098c3e98d
+  overshoot above the step: bilinear 0 catmull 1481 of 20000
+corner scale 0.01: probe bilinear == apply_warp_into: true; bilinear fnv 0x84bf26e636c10730, catmull fnv 0x54f8e16e6da900e8
+  overshoot above the step: bilinear 0 catmull 3073 of 20000
+uniform noise: probe bilinear == apply_warp_into: true; bilinear fnv 0xcbbf42ba11ef25b4, catmull fnv 0xb3ddc7ae7c0af2db
+  noise kept: bilinear 0.673 catmull 0.819

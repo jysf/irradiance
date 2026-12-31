@@ -1,0 +1,171 @@
+CONTROL LEICA-M10: probe HA vs irradiance demosaic_into, 0 differing samples of 4124400
+CONTROL LEICA-Q2: probe HA vs irradiance demosaic_into, 0 differing samples of 5846400
+CONTROL LEICA-Q3-PB: probe HA vs irradiance demosaic_into, 0 differing samples of 5880000
+CONTROL LEICA-SL3-PB: probe HA vs irradiance demosaic_into, 0 differing samples of 5880000
+CONTROL LEICA-M11-PB: probe HA vs irradiance demosaic_into, 0 differing samples of 5880000
+CONTROL CANON-EOS-5D-MARK-III: probe HA vs irradiance demosaic_into, 0 differing samples of 4078200
+CONTROL NIKON-D300S: probe HA vs irradiance demosaic_into, 0 differing samples of 2271240
+
+== clean: camera RGB, balanced, gamma-2.2 CPSNR dB
+  LEICA-M10              shipped 39.32  shipped+WB 38.93  patent/2 34.63  patent/2+WB 38.44
+  LEICA-Q2               shipped 45.03  shipped+WB 44.09  patent/2 40.10  patent/2+WB 44.19
+  LEICA-Q3-PB            shipped 33.85  shipped+WB 34.53  patent/2 28.73  patent/2+WB 35.40
+  LEICA-SL3-PB           shipped 42.80  shipped+WB 44.80  patent/2 37.22  patent/2+WB 45.92
+  LEICA-M11-PB           shipped 41.61  shipped+WB 43.10  patent/2 34.47  patent/2+WB 43.64
+  CANON-EOS-5D-MARK-III  shipped 52.19  shipped+WB 51.81  patent/2 45.94  patent/2+WB 52.79
+  NIKON-D300S            shipped 46.35  shipped+WB 44.97  patent/2 43.31  patent/2+WB 45.90
+  MEAN                   shipped 43.02  shipped+WB 43.18  patent/2 37.77  patent/2+WB 43.75
+== clean, mono weights native121 (leave-one-out for the trained arms)   columns: ["shipped", "shipped+WB", "patent/2", "patent/2+WB", "linear7x7", "adapt7x7"]
+  LEICA-M10               42.56  42.56  40.05  42.46  42.32  42.61
+  LEICA-Q2                48.80  48.28  46.39  48.42  46.03  47.73
+  LEICA-Q3-PB             38.82  38.69  36.42  39.29  37.56  38.47
+  LEICA-SL3-PB            48.90  49.56  45.47  50.00  49.39  50.20
+  LEICA-M11-PB            46.36  46.96  41.56  47.35  46.51  47.95
+  CANON-EOS-5D-MARK-III   57.76  56.59  54.69  57.72  51.98  54.28
+  NIKON-D300S             50.40  49.56  48.91  49.89  48.97  50.36
+  MEAN                    47.66  47.46  44.78  47.88  46.11  47.37   best-count [3, 0, 0, 1, 0, 3]
+== clean, mono weights rec709 (leave-one-out for the trained arms)   columns: ["shipped", "shipped+WB", "patent/2", "patent/2+WB", "linear7x7", "adapt7x7"]
+  LEICA-M10               41.65  41.80  40.43  41.88  41.26  41.28
+  LEICA-Q2                48.16  47.81  47.45  47.91  42.17  42.67
+  LEICA-Q3-PB             36.02  34.71  35.77  34.99  35.93  36.72
+  LEICA-SL3-PB            49.78  49.55  49.95  49.35  48.05  48.63
+  LEICA-M11-PB            44.73  45.46  41.64  45.75  43.71  44.47
+  CANON-EOS-5D-MARK-III   57.06  56.03  56.92  57.15  50.53  53.32
+  NIKON-D300S             49.05  48.24  47.47  48.48  43.39  43.88
+  MEAN                    46.64  46.23  45.66  46.50  43.57  44.42   best-count [2, 0, 1, 3, 0, 1]
+== clean, mono weights red (leave-one-out for the trained arms)   columns: ["shipped", "shipped+WB", "patent/2", "patent/2+WB", "linear7x7", "adapt7x7"]
+  LEICA-M10               36.44  35.76  30.72  36.67  36.15  36.24
+  LEICA-Q2                43.19  42.08  38.53  43.20  36.77  37.03
+  LEICA-Q3-PB             30.10  33.73  24.85  32.60  30.83  31.23
+  LEICA-SL3-PB            42.85  43.45  43.53  45.11  44.15  44.33
+  LEICA-M11-PB            36.49  39.76  29.03  41.36  40.80  41.51
+  CANON-EOS-5D-MARK-III   49.59  46.87  48.28  50.62  43.67  45.19
+  NIKON-D300S             43.19  41.77  39.24  43.00  40.83  41.27
+  MEAN                    40.26  40.49  36.31  41.79  39.03  39.54   best-count [1, 1, 0, 4, 0, 1]
+== clean, mono weights ortho (leave-one-out for the trained arms)   columns: ["shipped", "shipped+WB", "patent/2", "patent/2+WB", "linear7x7", "adapt7x7"]
+  LEICA-M10               40.94  41.07  40.08  40.27  38.30  38.46
+  LEICA-Q2                47.15  46.39  46.23  45.88  41.25  42.21
+  LEICA-Q3-PB             37.32  36.48  37.10  36.89  36.51  37.28
+  LEICA-SL3-PB            45.46  47.37  41.19  47.57  46.52  47.08
+  LEICA-M11-PB            45.67  45.90  45.25  45.60  42.69  43.65
+  CANON-EOS-5D-MARK-III   55.48  53.45  53.76  53.85  47.77  48.79
+  NIKON-D300S             49.78  49.03  49.47  48.67  41.70  42.14
+  MEAN                    45.97  45.67  44.73  45.53  42.11  42.80   best-count [4, 2, 0, 1, 0, 0]
+
+== ISO1600-like: camera RGB, balanced, gamma-2.2 CPSNR dB
+  LEICA-M10              shipped 38.31  shipped+WB 38.05  patent/2 34.02  patent/2+WB 37.45
+  LEICA-Q2               shipped 41.69  shipped+WB 41.50  patent/2 37.90  patent/2+WB 41.08
+  LEICA-Q3-PB            shipped 33.42  shipped+WB 34.12  patent/2 28.49  patent/2+WB 34.78
+  LEICA-SL3-PB           shipped 40.24  shipped+WB 42.07  patent/2 35.43  patent/2+WB 42.30
+  LEICA-M11-PB           shipped 39.53  shipped+WB 40.91  patent/2 33.53  patent/2+WB 40.93
+  CANON-EOS-5D-MARK-III  shipped 43.22  shipped+WB 43.86  patent/2 39.99  patent/2+WB 43.25
+  NIKON-D300S            shipped 42.16  shipped+WB 41.69  patent/2 39.76  patent/2+WB 41.45
+  MEAN                   shipped 39.79  shipped+WB 40.32  patent/2 35.59  patent/2+WB 40.18
+== ISO1600-like, mono weights native121 (leave-one-out for the trained arms)   columns: ["shipped", "shipped+WB", "patent/2", "patent/2+WB", "linear7x7", "adapt7x7"]
+  LEICA-M10               41.26  41.30  38.88  40.87  41.29  41.56
+  LEICA-Q2                44.67  44.67  42.44  43.97  43.52  44.25
+  LEICA-Q3-PB             38.13  38.06  35.78  38.36  37.39  38.16
+  LEICA-SL3-PB            45.06  45.76  42.16  45.21  45.49  45.74
+  LEICA-M11-PB            43.59  44.13  39.73  43.77  43.80  44.38
+  CANON-EOS-5D-MARK-III   46.29  46.60  44.00  45.55  45.46  45.80
+  NIKON-D300S             44.84  44.68  43.07  43.83  44.28  44.59
+  MEAN                    43.41  43.60  40.87  43.08  43.03  43.49   best-count [2, 2, 0, 1, 0, 2]
+== ISO1600-like, mono weights rec709 (leave-one-out for the trained arms)   columns: ["shipped", "shipped+WB", "patent/2", "patent/2+WB", "linear7x7", "adapt7x7"]
+  LEICA-M10               40.43  40.50  39.23  40.42  40.27  40.34
+  LEICA-Q2                43.94  43.66  43.15  43.48  40.81  41.12
+  LEICA-Q3-PB             35.49  34.23  35.28  34.53  36.02  36.81
+  LEICA-SL3-PB            46.09  45.36  46.00  45.07  45.29  45.56
+  LEICA-M11-PB            42.29  42.64  39.89  42.79  42.07  42.42
+  CANON-EOS-5D-MARK-III   46.30  45.61  45.95  45.48  45.37  45.88
+  NIKON-D300S             43.69  43.42  42.51  43.14  41.47  41.63
+  MEAN                    42.60  42.20  41.71  42.13  41.62  41.96   best-count [4, 1, 0, 1, 0, 1]
+== ISO1600-like, mono weights red (leave-one-out for the trained arms)   columns: ["shipped", "shipped+WB", "patent/2", "patent/2+WB", "linear7x7", "adapt7x7"]
+  LEICA-M10               35.43  35.08  30.19  35.76  35.57  35.63
+  LEICA-Q2                39.85  39.84  36.07  39.99  35.92  35.88
+  LEICA-Q3-PB             29.76  33.16  24.69  32.11  31.05  31.53
+  LEICA-SL3-PB            41.57  41.94  41.74  42.49  42.64  42.75
+  LEICA-M11-PB            34.57  37.52  28.20  38.38  38.98  39.43
+  CANON-EOS-5D-MARK-III   42.05  41.85  40.25  42.29  41.43  42.20
+  NIKON-D300S             39.60  39.23  36.57  39.44  39.13  39.36
+  MEAN                    37.55  38.38  33.96  38.64  37.82  38.11   best-count [1, 1, 0, 3, 0, 2]
+== ISO1600-like, mono weights ortho (leave-one-out for the trained arms)   columns: ["shipped", "shipped+WB", "patent/2", "patent/2+WB", "linear7x7", "adapt7x7"]
+  LEICA-M10               39.89  39.82  39.07  39.02  37.87  38.01
+  LEICA-Q2                43.73  43.11  42.93  42.59  40.06  40.77
+  LEICA-Q3-PB             36.79  35.91  36.62  36.26  36.06  36.62
+  LEICA-SL3-PB            41.89  43.39  38.66  43.32  43.80  44.05
+  LEICA-M11-PB            43.73  43.16  43.41  42.85  41.35  41.92
+  CANON-EOS-5D-MARK-III   44.40  43.93  43.79  43.91  43.69  44.09
+  NIKON-D300S             44.14  43.70  43.45  43.14  40.11  40.29
+  MEAN                    42.08  41.86  41.13  41.58  40.42  40.82   best-count [6, 0, 0, 0, 0, 1]
+
+== ISO6400-like: camera RGB, balanced, gamma-2.2 CPSNR dB
+  LEICA-M10              shipped 36.20  shipped+WB 36.16  patent/2 32.56  patent/2+WB 35.40
+  LEICA-Q2               shipped 37.46  shipped+WB 37.76  patent/2 34.40  patent/2+WB 37.01
+  LEICA-Q3-PB            shipped 32.28  shipped+WB 33.02  patent/2 27.85  patent/2+WB 33.24
+  LEICA-SL3-PB           shipped 36.29  shipped+WB 38.10  patent/2 32.49  patent/2+WB 37.79
+  LEICA-M11-PB           shipped 36.00  shipped+WB 37.32  patent/2 31.58  patent/2+WB 36.89
+  CANON-EOS-5D-MARK-III  shipped 37.55  shipped+WB 38.33  patent/2 34.65  patent/2+WB 37.52
+  NIKON-D300S            shipped 37.51  shipped+WB 37.49  patent/2 35.38  patent/2+WB 36.69
+  MEAN                   shipped 36.18  shipped+WB 36.88  patent/2 32.70  patent/2+WB 36.36
+== ISO6400-like, mono weights native121 (leave-one-out for the trained arms)   columns: ["shipped", "shipped+WB", "patent/2", "patent/2+WB", "linear7x7", "adapt7x7"]
+  LEICA-M10               38.81  38.88  36.56  38.08  39.32  39.43
+  LEICA-Q2                40.16  40.40  38.00  39.34  40.41  40.76
+  LEICA-Q3-PB             36.56  36.61  34.32  36.40  35.60  35.96
+  LEICA-SL3-PB            40.70  41.42  38.26  40.45  41.64  41.87
+  LEICA-M11-PB            39.78  40.33  36.81  39.50  40.59  40.92
+  CANON-EOS-5D-MARK-III   40.53  40.95  38.30  39.76  41.08  41.35
+  NIKON-D300S             39.86  39.91  38.00  38.71  40.27  40.49
+  MEAN                    39.49  39.79  37.18  38.89  39.84  40.11   best-count [0, 1, 0, 0, 0, 6]
+== ISO6400-like, mono weights rec709 (leave-one-out for the trained arms)   columns: ["shipped", "shipped+WB", "patent/2", "patent/2+WB", "linear7x7", "adapt7x7"]
+  LEICA-M10               38.06  38.02  36.88  37.76  38.49  38.47
+  LEICA-Q2                39.37  39.14  38.56  38.85  38.69  38.90
+  LEICA-Q3-PB             34.15  33.03  34.04  33.35  35.15  35.69
+  LEICA-SL3-PB            41.69  40.79  41.43  40.45  42.03  42.26
+  LEICA-M11-PB            38.64  38.72  36.99  38.78  39.66  39.89
+  CANON-EOS-5D-MARK-III   40.54  39.90  40.15  39.69  41.31  41.61
+  NIKON-D300S             38.73  38.63  37.65  38.18  38.89  39.03
+  MEAN                    38.74  38.32  37.96  38.15  39.17  39.41   best-count [1, 0, 0, 0, 1, 5]
+== ISO6400-like, mono weights red (leave-one-out for the trained arms)   columns: ["shipped", "shipped+WB", "patent/2", "patent/2+WB", "linear7x7", "adapt7x7"]
+  LEICA-M10               33.35  33.50  28.91  33.80  34.44  34.44
+  LEICA-Q2                35.61  36.36  32.33  35.84  34.55  34.54
+  LEICA-Q3-PB             28.82  31.74  24.26  30.84  31.00  31.53
+  LEICA-SL3-PB            39.01  39.10  38.51  38.65  40.43  40.53
+  LEICA-M11-PB            31.32  33.88  26.59  34.18  36.54  36.83
+  CANON-EOS-5D-MARK-III   36.55  36.91  34.70  36.68  38.79  39.27
+  NIKON-D300S             35.17  35.45  32.71  35.04  36.89  37.07
+  MEAN                    34.26  35.28  31.14  35.01  36.09  36.31   best-count [0, 2, 0, 0, 1, 4]
+== ISO6400-like, mono weights ortho (leave-one-out for the trained arms)   columns: ["shipped", "shipped+WB", "patent/2", "patent/2+WB", "linear7x7", "adapt7x7"]
+  LEICA-M10               37.77  37.44  36.99  36.63  36.87  36.93
+  LEICA-Q2                39.59  39.07  38.87  38.55  38.08  38.55
+  LEICA-Q3-PB             35.46  34.50  35.37  34.74  34.22  34.50
+  LEICA-SL3-PB            37.60  38.88  35.32  38.70  40.50  40.73
+  LEICA-M11-PB            40.42  39.27  40.17  38.92  39.20  39.58
+  CANON-EOS-5D-MARK-III   38.57  38.24  38.11  38.19  39.92  40.21
+  NIKON-D300S             39.10  38.76  38.31  38.13  37.78  37.96
+  MEAN                    38.36  38.02  37.59  37.69  38.08  38.35   best-count [5, 0, 0, 0, 0, 2]
+
+== gratings, M10 neutral, rec709 mix: amplitude retained / RMS error over amplitude   ["shipped", "shipped+WB", "patent/2", "patent/2+WB", "linear7x7", "adapt7x7"]
+  neutral       horizontal f=0.15:  1.00/0.00  0.98/0.02  1.05/0.05  1.00/0.00  0.99/0.02  0.99/0.02
+  neutral       horizontal f=0.25:  1.01/0.00  0.90/0.08  1.17/0.13  1.00/0.00  0.99/0.02  1.00/0.02
+  neutral       horizontal f=0.35:  1.01/0.01  0.91/0.09  1.14/0.16  1.00/0.00  0.82/0.20  0.93/0.08
+  neutral       horizontal f=0.45:  1.01/0.01  0.89/0.11  1.17/0.18  1.00/0.00  0.50/0.53  0.81/0.20
+  neutral       diagonal   f=0.15:  1.02/0.04  1.05/0.07  1.06/0.06  1.05/0.07  0.96/0.04  0.96/0.04
+  neutral       diagonal   f=0.25:  1.01/0.07  1.06/0.10  1.09/0.11  1.08/0.10  0.95/0.06  0.95/0.06
+  neutral       diagonal   f=0.35:  0.89/0.14  0.95/0.06  1.01/0.17  1.01/0.01  0.94/0.09  0.92/0.10
+  neutral       diagonal   f=0.45:  0.63/0.33  0.68/0.25  0.76/0.33  0.75/0.23  0.75/0.25  0.78/0.23
+  green-magenta horizontal f=0.15:  1.08/0.08  1.04/0.04  1.14/0.14  1.08/0.07  0.95/0.17  1.06/0.09
+  green-magenta horizontal f=0.25:  1.34/0.25  1.19/0.14  1.56/0.42  1.33/0.25  0.98/0.29  1.34/0.27
+  green-magenta horizontal f=0.35:  1.29/0.29  1.17/0.16  1.43/0.45  1.28/0.28  0.75/0.45  1.16/0.32
+  green-magenta horizontal f=0.45:  1.33/0.33  1.20/0.20  1.50/0.53  1.33/0.33  0.61/0.57  1.09/0.33
+  green-magenta diagonal   f=0.15:  0.94/0.15  0.89/0.15  1.00/0.19  0.93/0.16  0.92/0.20  0.87/0.27
+  green-magenta diagonal   f=0.25:  0.81/0.37  0.72/0.37  0.93/0.44  0.79/0.39  0.72/0.47  0.69/0.50
+  green-magenta diagonal   f=0.35:  0.62/0.61  0.51/0.61  0.75/0.67  0.58/0.63  0.56/0.62  0.56/0.62
+  green-magenta diagonal   f=0.45:  0.37/0.81  0.28/0.82  0.49/0.85  0.34/0.83  0.44/0.74  0.46/0.72
+  red-only      horizontal f=0.15:  0.79/0.21  0.79/0.21  0.79/0.21  0.79/0.21  0.92/0.60  0.99/0.24
+  red-only      horizontal f=0.25:  0.09/0.68  0.09/0.68  0.09/0.68  0.09/0.68  0.16/0.73  0.15/0.66
+  red-only      horizontal f=0.35:  0.21/0.79  0.21/0.79  0.21/0.79  0.21/0.79  0.61/0.83  0.28/0.88
+  red-only      horizontal f=0.45:  0.02/0.98  0.02/0.98  0.02/0.98  0.02/0.98  0.11/1.04  0.04/1.07
+  red-only      diagonal   f=0.15:  0.87/0.34  1.04/0.52  0.76/0.40  0.93/0.57  0.88/0.65  0.93/0.75
+  red-only      diagonal   f=0.25:  0.75/0.69  1.10/1.08  0.64/0.74  0.99/1.12  0.92/1.17  0.95/1.21
+  red-only      diagonal   f=0.35:  0.78/0.79  1.21/1.30  0.65/0.84  1.08/1.34  1.07/1.37  1.03/1.32
+  red-only      diagonal   f=0.45:  0.53/0.85  0.89/1.21  0.57/0.79  0.93/1.17  0.86/1.23  0.90/1.25

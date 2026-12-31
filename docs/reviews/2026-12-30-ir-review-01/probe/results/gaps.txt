@@ -1,0 +1,45 @@
+    Finished `release` profile [optimized] target(s) in 1.02s
+     Running `target/release/gaps`
+TIME LEICA-Q2-MONO/L1021223.DNG compression Uncompressed median 10.5 ms (alloc + unpack)
+TIME LEICA-Q2-MONO/L1026192.DNG compression Uncompressed median 10.3 ms (alloc + unpack)
+TIME LEICA-Q2-MONO/L1026192.DNG compression Uncompressed median 10.3 ms (alloc + unpack)
+TIME LEICA-M-MONOCHROM/L1000622.DNG compression Uncompressed median 0.8 ms (alloc + unpack)
+TIME LEICA-M-MONOCHROM-TYP246/M2462362.DNG compression Jpeg median 82.7 ms (alloc + unpack)
+TIME PENTAX-K3III-MONO/K3III.DNG compression Jpeg median 92.9 ms (alloc + unpack)
+TIME LEICA-Q2/L1000750.DNG compression Uncompressed median 10.2 ms (alloc + unpack)
+TIME LEICA-M10/f5381888.dng compression Jpeg median 114.0 ms (alloc + unpack)
+TIME LEICA-M11-PB/leica_m11_01.dng compression Jpeg median 286.3 ms (alloc + unpack)
+TIME LEICA-Q3-PB/leica_q3_01.dng compression Jpeg median 254.4 ms (alloc + unpack)
+TIME LEICA-SL3-PB/leica_sl3_01.dng compression Jpeg median 200.9 ms (alloc + unpack)
+TIME GOOGLE-PIXEL-7-PRO/PXL_20221204_063131635.dng compression Jpeg median 46.5 ms (alloc + unpack)
+TIME GOOGLE-PIXEL-4A/PXL_20201121_100251397.dng compression Jpeg median 54.0 ms (alloc + unpack)
+TIME GOOGLE-PIXEL-3A/IMG_20190918_164153.dng compression Jpeg median 46.7 ms (alloc + unpack)
+TIME CANON-EOS-5D-MARK-III/5G4A9394.DNG compression Uncompressed median 1.1 ms (alloc + unpack)
+TIME NIKON-D300S/_DSC4615.DNG compression Uncompressed median 0.6 ms (alloc + unpack)
+ALPHA 0.00 output pixels touching rows >= 5614: 151056
+ALPHA 0.05 output pixels touching rows >= 5614: 108738
+ALPHA 0.10 output pixels touching rows >= 5614: 63866
+ALPHA 0.15 output pixels touching rows >= 5614: 37484
+ALPHA 0.20 output pixels touching rows >= 5614: 21278
+ALPHA 0.25 output pixels touching rows >= 5614: 10082
+ALPHA 0.30 output pixels touching rows >= 5614: 2762
+ALPHA 0.35 output pixels touching rows >= 5614: 0
+ALPHA 0.40 output pixels touching rows >= 5614: 0
+ALPHA 0.45 output pixels touching rows >= 5614: 0
+ALPHA 0.50 output pixels touching rows >= 5614: 0
+ALPHA 0.55 output pixels touching rows >= 5614: 0
+ALPHA 0.60 output pixels touching rows >= 5614: 0
+ALPHA 0.65 output pixels touching rows >= 5614: 0
+ALPHA 0.70 output pixels touching rows >= 5614: 0
+ALPHA 0.75 output pixels touching rows >= 5614: 0
+ALPHA 0.80 output pixels touching rows >= 5614: 0
+ALPHA 0.85 output pixels touching rows >= 5614: 0
+ALPHA 0.90 output pixels touching rows >= 5614: 0
+ALPHA 0.95 output pixels touching rows >= 5614: 0
+ALPHA 1.00 output pixels touching rows >= 5614: 0
+OVERSHOOT Bilinear step 13000->52000: under 0.0% over 0.0% of step
+OVERSHOOT Catmull step 13000->52000: under 7.4% over 7.4% of step
+OVERSHOOT Lanczos3 step 13000->52000: under 11.8% over 11.8% of step
+OVERSHOOT Bilinear step 6000->60000: under 0.0% over 0.0% of step
+OVERSHOOT Catmull step 6000->60000: under 7.4% over 7.4% of step
+OVERSHOOT Lanczos3 step 6000->60000: under 11.1% over 10.2% of step
