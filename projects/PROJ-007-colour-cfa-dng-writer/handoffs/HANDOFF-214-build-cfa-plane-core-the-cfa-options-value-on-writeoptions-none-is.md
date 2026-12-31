@@ -58,7 +58,7 @@ handback:
   pr: https://github.com/jysf/irradiance/pull/543
   completed_at: 2026-12-31               # YYYY-MM-DD
   notes: "Floor: transcript summed while the session was live, plus one compaction call. Priced at list rates; cache reads at 0.20 per million, 1-hour cache writes at 8."                      # if unusual; double-quote it — an unquoted " #" starts a YAML comment
-  synced_at: null                  # stamped by `just handback-sync` — do not edit
+  synced_at: 2026-12-31
 ---
 
 # HANDOFF-214: CFA plane core: a 2×2 Bayer CFA plane with `ColorMatrix1` and `AsShotNeutral`, written as tags at every framing

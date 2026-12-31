@@ -18,7 +18,7 @@ handoff:
   from_role: architect
   to_role: verifier             # implementer | verifier
   created_at: 2026-12-31
-  status: pending                  # pending | accepted | completed | rejected
+  status: completed                  # pending | accepted | completed | rejected
 
 task:
   spec_id: SPEC-102
@@ -46,19 +46,19 @@ repo:
 # write why in `notes` — then set `cost.metering_source: none` in
 # .repo-context.yaml so the gate stops asking. Do not invent a number.
 handback:
-  status: null                     # completed | blocked | rejected
-  agent: null                      # the model that ACTUALLY ran (message.model) —
+  status: completed                     # completed | blocked | rejected
+  agent: claude-opus-5-6                      # the model that ACTUALLY ran (message.model) —
                                    #   to_agent above is a prediction from tier_map
-  verdict: null                    # verify handoffs: approved | punch-list | rejected
-  basis: null                      # transcript | agent-result | slash-cost | api-usage | estimate
-  tokens_total: null               # REAL combined count — what cost-audit reads
-  estimated_usd: null              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
-  duration_minutes: null
-  branch: null
-  pr: null
-  completed_at: null               # YYYY-MM-DD
-  notes: null                      # if unusual; double-quote it — an unquoted " #" starts a YAML comment
-  synced_at: null                  # stamped by `just handback-sync` — do not edit
+  verdict: approved                    # verify handoffs: approved | punch-list | rejected
+  basis: transcript                      # transcript | agent-result | slash-cost | api-usage | estimate
+  tokens_total: 7144185               # REAL combined count — what cost-audit reads
+  estimated_usd: 4.54              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
+  duration_minutes: 20
+  branch: verify/spec-102-cfa-plane-core
+  pr: https://github.com/jysf/irradiance/pull/545
+  completed_at: 2026-12-31               # YYYY-MM-DD
+  notes: "Floor: transcript summed while the session was live. Priced per component at the claude-opus-5-6 rates HANDOFF-214 records (4 in, 8 for 1-hour cache writes, 0.20 for cache reads, 20 out, per million)."                      # if unusual; double-quote it — an unquoted " #" starts a YAML comment
+  synced_at: 2026-12-31
 ---
 
 # HANDOFF-271: CFA plane core: a 2×2 Bayer CFA plane with `ColorMatrix1` and `AsShotNeutral`, written as tags at every framing
@@ -272,16 +272,16 @@ In `just test` the three SDK cross-checks (SPEC-060, SPEC-085, SPEC-099) skipped
 
 ### Execution notes
 
-- **Branch / PR:** `verify/spec-102-cfa-plane-core`, @@PR@@
+- **Branch / PR:** `verify/spec-102-cfa-plane-core`, https://github.com/jysf/irradiance/pull/545
 - **Completed at:** 2026-12-31
 - **All acceptance criteria met?** Yes, AC1 to AC11.
 - **For `verify`:** ✅ APPROVED (at `5a9dde3`)
 
 ### Cost self-report
 
-- **Tokens (total):** @@TOK@@ (floor)
-- **Estimated USD:** @@USD@@
-- **Duration (minutes):** @@MIN@@
+- **Tokens (total):** 7,144,185 (floor)
+- **Estimated USD:** 4.54
+- **Duration (minutes):** 20
 - **Source of the number:** this session's own transcript, one count per message id, taken while the session was live. Priced per component at the `claude-opus-5-6` rates HANDOFF-214 records.
 
 ### Drift and new artifacts
