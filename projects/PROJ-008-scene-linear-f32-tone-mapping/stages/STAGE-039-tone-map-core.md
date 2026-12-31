@@ -95,9 +95,9 @@ Format: `- [status] SPEC-ID (cycle) — one-line summary`
 
 - [x] SPEC-101 (shipped on 2026-12-28) [M] — `ToneMapOptions`, `tone_map_f32_into`, its refusals and extended Reinhard, with the oracle, red-proof, sweep test and hashes; `DEC-089`
 - [x] SPEC-128 (shipped on 2026-12-29) [S] — `encode_srgb16_from_f32_into` / `encode_srgb8_from_f32_into`: the `[0, 1]` `f32` to sRGB16/sRGB8 encoders, quantising round half up in `f64` to `u16` and looking up the existing tables; `DEC-105`
-- [ ] SPEC-127 (frame) [S] — Hable as a second `ToneMapCurve`, with default white point 11.2 through SPEC-101's shared `white_point` and no built-in exposure bias (or the bias stated in the documented formula); documents the formula exactly; also owns `SPEC-101/FU-2` (a non-dyadic hash) and `FU-3` (the scan's path forms)
+- [ ] SPEC-127 (build) [S] — Hable as a second `ToneMapCurve`: the post's Uncharted 2 operator in a cancellation-free `f64` form, normalised at the white point (default 11.2, shared `white_point`), no built-in exposure bias; also owns `SPEC-101/FU-2` (a non-dyadic hash; the reorder is unobservable) and `FU-3` (the scan's path forms); `DEC-107`
 
-**Count:** 2 shipped / 0 active / 1 pending
+**Count:** 2 shipped / 1 active / 0 pending
 
 ## Design Notes
 

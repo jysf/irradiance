@@ -7,4 +7,8 @@ Cycle prompts live in `prompts/SPEC-127-<cycle>.md`.
 
 ## Instructions
 
-_(Timeline will be populated as the architect writes each cycle's prompt.)_
+- [x] **frame** (2026-12-28, at SPEC-101's ship): minted SPEC-127 to own Hable and `SPEC-101/FU-2` and `FU-3`.
+- [x] **design** (2026-12-30, the SPEC-127 orchestrating session): on `design/spec-127-hable`, cut from `main` at `cbbe881`; re-ran the Hable probe over every non-negative finite `f32` at nine option sets; wrote the spec and `DEC-107` (proposed); wrote HANDOFF-268 and `prompts/SPEC-127-build.md`. The design PR is for jysf to review before the build starts.
+- [ ] **build** — `prompts/SPEC-127-build.md`, `HANDOFF-268`. Starts once the design PR is merged.
+- [ ] **verify** — prompt and handoff written by the orchestrator after the build PR merges; a cold session.
+- [ ] **ship** — prompt written by the orchestrator after the verify PR merges.
