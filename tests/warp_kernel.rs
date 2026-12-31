@@ -477,6 +477,38 @@ fn overshoot_is_inside_its_bounds() {
     assert!(f5 < f6 && f6 <= 3100, "F6: {f6}");
 }
 
+/// SPEC-129/FU-2: the larger overshoots the kernel's docs state, for a step of
+/// 20000: a two-pixel line, a two-by-two dot, and the worst pattern there is,
+/// bright exactly where the kernel's weight is positive. Halfway between
+/// pixels the weights on one axis are -1/16, 9/16, 9/16, -1/16, so the bounds
+/// are 1/8, 17/64 and 9/32 of the step.
+#[test]
+fn small_details_overshoot_by_the_documented_amounts() {
+    let inner = |v: u32| v == 127 || v == 128;
+    let outer = |v: u32| v == 126 || v == 129;
+    let level = |bright: bool| if bright { 40000 } else { 20000 };
+    let line = plane_of(256, 256, |x, _| level(inner(x)));
+    let dot = plane_of(256, 256, |x, y| level(inner(x) && inner(y)));
+    let worst = plane_of(256, 256, |x, y| {
+        level((inner(x) && inner(y)) || (outer(x) && outer(y)))
+    });
+    for (name, src, bound) in [
+        ("line", &line, 2500),
+        ("dot", &dot, 5312),
+        ("worst", &worst, 5625),
+    ] {
+        let over = |kernel| {
+            let out = warped(&centred(HUNDREDTH), kernel, 256, 256, src);
+            i32::from(*out.iter().max().expect("samples")) - 40000
+        };
+        assert_eq!(over(WarpKernel::Bilinear), 0, "{name}");
+        let got = over(WarpKernel::CatmullRom);
+        eprintln!("overshoot of a 20000 step: {name} {got}");
+        // The nearest position is 0.005 of a pixel from halfway.
+        assert!((bound - 5..=bound).contains(&got), "{name}: {got}");
+    }
+}
+
 /// AC6: how much of white noise's standard deviation each kernel keeps, away
 /// from the outer 32 pixels.
 #[test]

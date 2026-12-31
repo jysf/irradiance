@@ -23,7 +23,8 @@ the patch lane files fixes here (`[Unreleased] → Fixed`), and a release spec
 - **An optional sharper kernel for the lens-correction warp** (SPEC-129, PROJ-002, DEC-106).
   `DevelopOptions::warp_kernel` takes a `warp::WarpKernel`: `Bilinear`, the default, or
   `CatmullRom`, a 4x4 cubic that keeps more fine detail. It also keeps more noise, can
-  overshoot at a hard edge (the result is clamped to `[0, 65535]`), and is slower. It applies
+  overshoot next to hard contrast (never by more than 9/32 of the local range; the result is
+  clamped to `[0, 65535]`), and is slower. It applies
   to the monochrome develop and the developed mix; the colour develop stays bilinear, and
   without a warp the option has no effect. `warp::apply_warp_with_into` is the same choice
   for a caller that warps a plane itself. Default output is byte-identical, and
@@ -35,6 +36,8 @@ the patch lane files fixes here (`[Unreleased] → Fixed`), and a release spec
   also finds the path-call forms, such as `f64::mul_add(..)` and `map(f64::sqrt)`
   (SPEC-101/FU-3). A non-dyadic extended-Reinhard determinism hash (exposure 1.3, white
   point 11.2) is added (SPEC-101/FU-2). Tests only; no library behaviour changes.
+- The Catmull-Rom warp kernel's tests now count worker-thread allocations, pin the order of
+  its sums and check its documented overshoot (SPEC-129/FU-1 to FU-3). Tests and docs only.
 
 ## [0.3.2] - 2026-12-30
 

@@ -150,9 +150,12 @@ pub enum WarpKernel {
     /// Catmull-Rom, a separable cubic over the nearest 4x4 samples: sharper
     /// than [`WarpKernel::Bilinear`], and slower. It keeps more of the finest
     /// detail and also more of the noise (about 0.82 of white noise's standard
-    /// deviation, against 0.67), and it can overshoot at a hard edge: by up to
-    /// about 7.4% of the step at a straight edge and 15.4% at a corner. The
-    /// result is clamped to `[0, 65535]`.
+    /// deviation, against 0.67), and it can overshoot next to hard contrast:
+    /// by up to about 7.4% of the step at a straight edge, 15.4% at a corner,
+    /// 12.5% on a two-pixel line and 26.6% on a two-by-two dot. For any image
+    /// it stays within 28.125% (9/32) of the range of the samples it reads,
+    /// above their maximum or below their minimum, before rounding. The result
+    /// is clamped to `[0, 65535]`.
     CatmullRom,
 }
 
@@ -1697,6 +1700,30 @@ mod tests {
             }
         }
         assert_eq!(checked, 61 * 47);
+    }
+
+    /// SPEC-129/FU-3: the order of the sums is part of the contract (`DEC-106`
+    /// item 3). At these positions the exact result is halfway between two
+    /// samples, so the order decides the rounding. The values were computed
+    /// outside the library. Each path's pair of positions goes red on rows
+    /// first, on either sum taken last to first or in pairs, and on a fused
+    /// multiply-add.
+    #[test]
+    fn catmull_rom_sums_in_the_contract_order() {
+        let (w, h) = (10u32, 8u32);
+        let src: Vec<u16> = (0..h)
+            .flat_map(|y| (0..w).map(move |x| (x, y)))
+            .map(|(x, y)| u16::try_from(16_000 * ((7 * x + 3 * y + 2 * x * y) % 5)).unwrap())
+            .collect();
+        for (path, x, y, want) in [
+            ("interior", 5.5, 2.9, 51_922),
+            ("interior", 1.1, 2.5, 30_998),
+            ("clamped", 8.5, 5.3, 29_233),
+            ("clamped", 8.5, 4.7, 29_532),
+        ] {
+            let got = catmull_rom_sample(&src, (w, h), w as usize, x, y);
+            assert_eq!(got, want, "{path} ({x}, {y})");
+        }
     }
 
     // ── SPEC-112 / DEC-095 item 1: the hoisted radial map ───────────────────
