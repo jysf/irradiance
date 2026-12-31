@@ -1832,12 +1832,12 @@ signals:
   - id: parallel-tests-share-a-global-counter
     type: lesson
     summary: "A test-harness measurement kept in process-global state (a counting allocator's AtomicUsize tally) is read by tests the harness runs in parallel, so one test's count includes another's work; keep every part of the measurement per thread, or serialise the file."
-    evidence: "N=1, STAGE-020 2026-11-14. tests/plane_units_alloc.rs kept its on/off switch thread-local but its tally global. q2m_units_allocate_nothing (expects 0) failed once in the SPEC-070 design probe and 4 of 4 parallel local runs at the SPEC-070 build head (verify), passing alone and serially; the other test's Compression 7 decode allocates about 10. CI never saw it (no corpus). Fixed in PR 243 by a per-thread tally, the pattern tests/develop_scratch_alloc.rs already used."
+    evidence: "N=1, STAGE-020 2026-11-14. tests/plane_units_alloc.rs kept its on/off switch thread-local but its tally global. q2m_units_allocate_nothing (expects 0) failed once in the SPEC-070 design probe and 4 of 4 parallel local runs at the SPEC-070 build head (verify), passing alone and serially; the other test's Compression 7 decode allocates about 10. CI never saw it (no corpus). Fixed in PR 243 by a per-thread tally, the pattern tests/develop_scratch_alloc.rs already used. Caveat, SPEC-129/FU-1 (2026-12-30): the per-thread form cannot see allocations on worker threads the code under test spawns; for threaded code use a process-wide count with the tests serialised, as tests/develop_threaded_alloc.rs does."
     bar: "N=3 same-outcome"
     status: watch
     disposition_at: stage-close
     first_flagged: 2026-11-14
-    last_touched: 2026-12-08
+    last_touched: 2026-12-31
     raised_by: claude
     notes: |
       Capture, do NOT promote: N=1. Falsifier, cheap at review: for any test using a
