@@ -6,19 +6,19 @@
 task:
   id: SPEC-129
   type: story                      # epic | story | task | bug | chore
-  cycle: verify  # frame | design | build | verify | ship
+  cycle: ship  # frame | design | build | verify | ship
   blocked: false
   priority: medium                 # critical | high | medium | low
   complexity: M                    # XS | S | M | L | XL | XXL — the EXPECTED size, set at design
                                    #   (XL/XXL almost certainly means it's a stage, not a spec)
-  complexity_actual: null          # stamped at ship: what it ACTUALLY took, same scale.
+  complexity_actual: M             # stamped at ship: what it ACTUALLY took, same scale.
                                    #   Expected-vs-actual drift is what `just calibration` reads.
-  verify_verdict: null             # approved | punch-list | rejected — the OUTCOME of the verify
+  verify_verdict: approved  # approved | punch-list | rejected — the OUTCOME of the verify
                                    #   cycle, stamped by `just advance-cycle` when the spec leaves
                                    #   verify (same three verdicts Prompt 4 already returns).
                                    #   Recorded in front-matter, not just prose, so "verify never
                                    #   rejects anything" stops being a hunch and becomes a number.
-  verify_rounds: []                # every verify outcome, oldest first, appended by
+  verify_rounds: [approved]  # every verify outcome, oldest first, appended by
                                    #   `just advance-cycle` each time the spec leaves verify.
                                    #   verify_verdict keeps only the LAST one, so a spec sent
                                    #   back and then approved read as "approved": irradiance's
@@ -82,25 +82,34 @@ cost:
       agent: claude-opus-5-6
       interface: other
       basis: transcript
-      tokens_total: 7543140
-      estimated_usd: 6.31
+      tokens_total: 8295092
+      estimated_usd: 6.57
       duration_minutes: 36
       recorded_at: 2026-12-30
-      notes: "Floor: transcript summed while the session was live. Priced at list rates; cache reads at 0.20 per million, 1-hour cache writes at 8."
+      notes: "Re-summed after the session ended, 2026-12-31, by the orchestrating session over the whole build transcript e8988de2-23ce-4bd5-b5da-8a3981b9fc5c.jsonl (deduped by message.id, largest output each, all claude-opus-5-6, no subagents). The handback's 7,543,140 tokens and 6.31 USD was a live floor; duration_minutes is the handback's figure. The build is PR 533, squash-merged as 8327ded. The handback's original note follows. Floor: transcript summed while the session was live. Priced at list rates; cache reads at 0.20 per million, 1-hour cache writes at 8."
     - cycle: verify
       handoff: HANDOFF-269
       agent: claude-opus-5-6
       interface: other
       basis: transcript
-      tokens_total: 5407359
-      estimated_usd: 3.80
+      tokens_total: 6877819
+      estimated_usd: 4.20
       duration_minutes: 29
       recorded_at: 2026-12-30
-      notes: "A floor, taken before the handback commit. 25 messages, no subagents: input 52, cache writes 236,893 (236,893 of them 1-hour), cache reads 5,126,479, output 43,935. List rates per million, read from the pricing page: 4 in, 8 for 1-hour and 5 for 5-minute cache writes, 0.20 cache reads, 20 out. Verdict approved at 8327ded with FU-1 to FU-3."
+      notes: "Re-summed after the session ended, 2026-12-31, by the orchestrating session over the whole verify transcript 7abbf6ba-c199-41ad-abf1-5177239691b5.jsonl (deduped by message.id, largest output each, all claude-opus-5-6, no subagents). The handback's 5,407,359 tokens and 3.80 USD was a live floor; duration_minutes is the handback's figure. Approved in one round; the verify is PR 537, squash-merged as c1b00df. The handback's original note follows. A floor, taken before the handback commit. 25 messages, no subagents: input 52, cache writes 236,893 (236,893 of them 1-hour), cache reads 5,126,479, output 43,935. List rates per million, read from the pricing page: 4 in, 8 for 1-hour and 5 for 5-minute cache writes, 0.20 cache reads, 20 out. Verdict approved at 8327ded with FU-1 to FU-3."
+    - cycle: ship
+      agent: claude-opus-5-6
+      interface: claude-code
+      basis: transcript
+      tokens_total: 1537405
+      estimated_usd: 1.02
+      recorded_at: 2026-12-31
+      notes: "A FLOOR, measured live over the orchestrating session's own transcript e4a7fd28-490d-4bfb-a043-2e00ec990f8a.jsonl from the maintainer's go-ahead to ship, before the archive, commit, PR and brag entry: 7 unique message.ids, largest output each, no subagents. Input 14, cache writes 59,482 (all 1-hour), cache reads 1,465,522, output 12,387, at 4, 8, 0.20 and 20 USD per million. The same session's earlier spend on this spec, the PR 538 fixes included, is in STAGE-046's orchestration_cost."
   totals:
-    tokens_total: 12950499
-    estimated_usd: 10.11
-    session_count: 3
+    tokens_total: 16710316
+    estimated_usd: 11.79
+    session_count: 4
+shipped_at: 2026-12-31
 ---
 
 # SPEC-129: A Catmull-Rom option for the lens-correction warp
@@ -372,31 +381,32 @@ clamp is also invisible in Rust, because a cast from `f64` to `u16` saturates; M
 *Appended during **ship**. Three questions, short answers.*
 
 1. **What would I do differently next time?**
-   — <answer>
+   — Ask, for each clause marked "not observable", whether some other input makes it observable. The
+   design found that the order of the sums moved no sample on F1 or F2 and wrote "none" in the clause map. Positions whose
+   exact result is a rounding tie do show it, and a short search finds them (FU-3). The overshoot figures had the
+   same gap: they were measured on two shapes and written as if they were the limit (FU-2).
 
 2. **Does any template, constraint, or decision need updating?**
-   — <answer — if yes but not done this session, record it in
-   `/guidance/signals.yaml`: `type: lesson` (with its N-count) for a recurring
-   coding pattern, `type: process-debt` for tooling/process friction. A close
-   then forces the decision. See `docs/signals.md`.>
+   — `DEC-106` is accepted at this ship. Its overshoot figures and its note on the order of the sums were
+   corrected in PR 538; the rule itself is unchanged. The signal `parallel-tests-share-a-global-counter` gains a caveat: a
+   per-thread allocation counter cannot see worker threads (FU-1). No template or constraint change.
 
 3. **Is there a follow-up spec I should write now before I forget?**
-   — <answer>
+   — No. All three follow-ups are fixed. The option goes out in the next release, which is a spec of its own.
 
-4. **Where was the worst defect caught?** — one word from a fixed vocabulary so
-   the defect-escape distribution is greppable across specs:
-   `design` | `build` | `verify` | `ship` | `escaped` (reached prod/runtime) |
-   `none` (clean first try).
-   — <one word>
-   *(Runtime/operational defects — the escape-prone class — only exist once the
-   artifact meets its real host. `escaped` here is a signal to strengthen the
-   §12 behavioral pre-flight for that surface.)*
+4. **Where was the worst defect caught?**
+   — verify
+   *(FU-1, an allocation test that could not see worker threads. No defect was found in the library code.)*
 
-5. **What can a user do now that they couldn't before?** — one sentence,
-   before → after; quote the confirming number if one exists, name the outcome
-   if not. Write `none` if this spec has no user-visible outcome — that is a
-   real, greppable result, not a blank. This is the line a downstream work-log's
-   `impact` field is transcribed from, and both halves are already written above
-   (## Context is the before, ## Goal is the after): confirm the prediction,
-   don't reconstruct it from memory.
-   — <answer | none>
+5. **What can a user do now that they couldn't before?**
+   — Before, every lens-corrected develop was resampled bilinearly, which keeps about half of the finest contrast in flat
+   areas. After, a caller can set `DevelopOptions::warp_kernel` to `CatmullRom` and keep about 0.68 of it, for 1.81
+   times the develop time on one thread and 1.60 times on eight, with the default output byte-identical to 0.3.2.
+
+## Follow-ups
+
+| id | finding | disposition |
+|---|---|---|
+| `FU-1` | No committed test saw an allocation made on a worker thread by the Catmull-Rom path | `fixed` — PR 538, `tests/develop_threaded_alloc.rs:205`: every case also runs under `CatmullRom`. Both of the verify's regressions fail both tests on a scratch copy |
+| `FU-2` | The docs gave the overshoot at an edge and a corner, and small details exceed both | `fixed` — PR 538, `src/warp.rs:154` and `DEC-106`: 12.5% on a two-pixel line, 26.6% on a two-by-two dot, at most 9/32 of the range read for any image. Checked by `tests/warp_kernel.rs:486` |
+| `FU-3` | Nothing pinned the order of the sums, which `DEC-106` item 3 fixes | `fixed` — PR 538, `src/warp.rs:1712`: four rounding ties, two on each path. Seven wrong orders each fail it on a scratch copy |

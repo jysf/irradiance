@@ -112,7 +112,7 @@ Regenerate after adding or superseding one; `just decisions-index --check` fails
 | [DEC-103](DEC-103-filter-presets-are-frozen-weight-sets-from-bt709-luminance-times-an-ideal-filter-s-passed-band.md) | filter presets are frozen weight sets from BT.709 luminance times an ideal filter's passed band | 0.8 | accepted | PROJ-006 | — |
 | [DEC-104](DEC-104-the-colour-family-skips-an-optional-opcode-whose-parameters-cannot-be-read-and-never-reads-one-it-does-not-apply.md) | the colour family skips an optional opcode whose parameters cannot be read, and never reads one it does not apply | 0.8 | accepted | PROJ-006 | — |
 | [DEC-105](DEC-105-the-display-linear-f32-srgb-encoders-quantise-to-u16-round-half-up-in-f64-clamp-to-0-1-and-refuse-non-finite-input.md) | the display-linear `f32` sRGB encoders quantise to `u16` by round half up in `f64`, clamp to `[0, 1]`, refuse non-finite input, then look up the committed tables | 0.85 | accepted | PROJ-008 | — |
-| [DEC-106](DEC-106-a-sharper-warp-kernel-is-an-opt-in-develop-option-and-bilinear-stays-the-default.md) | a sharper warp kernel is an opt-in develop option, and bilinear stays the default | 0.85 | proposed | PROJ-002 | — |
+| [DEC-106](DEC-106-a-sharper-warp-kernel-is-an-opt-in-develop-option-and-bilinear-stays-the-default.md) | a sharper warp kernel is an opt-in develop option, and bilinear stays the default | 0.85 | accepted | PROJ-002 | — |
 | [DEC-107](DEC-107-hable-is-the-uncharted-2-operator-normalised-at-the-white-point-in-a-cancellation-free-form-with-no-built-in-bias.md) | Hable is the Uncharted 2 operator normalised at the white point, in a cancellation-free form, with no built-in bias | 0.85 | proposed | PROJ-008 | — |
 
 ## Superseded
