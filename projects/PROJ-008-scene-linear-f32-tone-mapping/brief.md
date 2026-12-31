@@ -234,9 +234,19 @@ Format: `- [status] STAGE-ID — one-line summary`
   struct, the `f32` entry, its refusals and extended Reinhard, with the oracle, red-proof,
   sweep test and hashes; SPEC-102, the `[0, 1]` `f32` to sRGB16/sRGB8 encoders through the
   existing tables; SPEC-103, Hable. ~125M tokens / ~$90.
-- [ ] STAGE-040 (proposed) — The 0.2.x release of the tone mapper. ~45M / ~$30.
+  SPEC-101 and the encoder spec (minted SPEC-128) shipped; Hable minted SPEC-127.
+- [ ] STAGE-040 (active) — The 0.3.2 release of SPEC-101 and SPEC-128 (written "0.2.x"
+  before 0.3.0 shipped). ~45M / ~$30 estimated for a release stage; this one is one PR.
 
-**Count:** 0 shipped / 0 active / 2 pending
+**Count:** 0 shipped / 2 active / 0 pending
+
+**Release split (2026-12-30).** The maintainer chose to release 0.3.2 now with SPEC-101
+and SPEC-128 only, and to move SPEC-127 (Hable) to a later release. STAGE-040 is that
+0.3.2 release, cut the way 0.3.1 was (PR 522): one release PR with the version bump, the
+CHANGELOG promotion, the README status and an offline semver check against 0.3.1, and no
+release spec; the maintainer tags and publishes. STAGE-039 stays active for SPEC-127 and
+no longer gates STAGE-040. `ToneMapCurve` is `#[non_exhaustive]`, so adding Hable in a later
+release is additive. Elsewhere in this brief, read "0.2.x release" as 0.3.2.
 
 **Cost estimate.** About 170M tokens / $120 for the project. The baseline is PROJ-005's
 actuals: an [S] spec 13–20M, an [M] spec 17–36M, stage orchestration about 0.7× the spec

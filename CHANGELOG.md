@@ -8,6 +8,8 @@ the patch lane files fixes here (`[Unreleased] → Fixed`), and a release spec
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-30
+
 ### Added
 
 - **A scene-linear `f32` tone map** (SPEC-101, PROJ-008, DEC-089).
