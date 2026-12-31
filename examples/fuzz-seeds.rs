@@ -1802,9 +1802,12 @@ fn write_seeds(
 /// list, and one per refusal that is cheap to reach; SPEC-081 adds one with
 /// every metadata field set and one per metadata refusal; SPEC-082 adds one
 /// with a preview (and one gray) and one per preview refusal; SPEC-118 adds
-/// two opcode-version cases and two opcode refusals.
+/// two opcode-version cases and two opcode refusals; SPEC-102 adds five CFA
+/// writes and one per CFA, colour-tag and exact-level refusal.
 fn dng_write_seeds() -> Vec<(&'static str, Vec<u8>)> {
-    use dng_write_fuzz::{baseline, encode, with_all_metadata, with_preview, Case};
+    use dng_write_fuzz::{
+        baseline, bayer, encode, with_all_metadata, with_cfa, with_preview, Case,
+    };
     let with = |f: &dyn Fn(&mut Case)| {
         let mut c = baseline();
         f(&mut c);
@@ -1817,6 +1820,11 @@ fn dng_write_seeds() -> Vec<(&'static str, Vec<u8>)> {
     };
     let with_preview_case = |f: &dyn Fn(&mut Case)| {
         let mut c = with_preview();
+        f(&mut c);
+        encode(&c)
+    };
+    let with_cfa_case = |f: &dyn Fn(&mut Case)| {
+        let mut c = with_cfa();
         f(&mut c);
         encode(&c)
     };
@@ -1958,6 +1966,102 @@ fn dng_write_seeds() -> Vec<(&'static str, Vec<u8>)> {
         (
             "refuse-preview-dimensions",
             with_preview_case(&|c| c.preview_tall = true),
+        ),
+        // SPEC-102: each Bayer phase, exact levels, one seed per new reason.
+        ("cfa-rggb", encode(&with_cfa())),
+        (
+            "cfa-bggr",
+            with_cfa_case(&|c| {
+                c.cfa = Some(bayer(1));
+                c.framing = 0;
+            }),
+        ),
+        (
+            "cfa-grbg",
+            with_cfa_case(&|c| {
+                c.cfa = Some(bayer(2));
+                c.framing = 1;
+            }),
+        ),
+        (
+            "cfa-gbrg",
+            with_cfa_case(&|c| {
+                c.cfa = Some(bayer(3));
+                c.as_shot_neutral = None;
+            }),
+        ),
+        (
+            "cfa-exact-levels",
+            with_cfa_case(&|c| {
+                c.black_level = Vec::new();
+                c.repeat_dim = Some([2, 2]);
+                c.black_level_exact = Some(vec![[127, 2], [126, 4], [0, 1], [9, 8]]);
+            }),
+        ),
+        (
+            "refuse-black-both-forms",
+            with(&|c| c.black_level_exact = Some(vec![[1, 1]])),
+        ),
+        (
+            "refuse-black-exact",
+            with(&|c| {
+                c.black_level = Vec::new();
+                c.black_level_exact = Some(vec![[-1, 1]]);
+            }),
+        ),
+        (
+            "refuse-cfa-repeat-dim",
+            with_cfa_case(&|c| {
+                if let Some(p) = &mut c.cfa {
+                    p.repeat_dim = [0, 2];
+                }
+            }),
+        ),
+        (
+            "refuse-cfa-pattern-count",
+            with_cfa_case(&|c| {
+                if let Some(p) = &mut c.cfa {
+                    p.pattern.pop();
+                }
+            }),
+        ),
+        (
+            "refuse-cfa-plane-color",
+            with_cfa_case(&|c| {
+                if let Some(p) = &mut c.cfa {
+                    p.plane_color = vec![0, 1, 1];
+                }
+            }),
+        ),
+        (
+            "refuse-cfa-pattern-color",
+            with_cfa_case(&|c| {
+                if let Some(p) = &mut c.cfa {
+                    p.pattern = vec![0, 1, 1, 3];
+                }
+            }),
+        ),
+        (
+            "refuse-cfa-unsupported",
+            with_cfa_case(&|c| {
+                if let Some(p) = &mut c.cfa {
+                    p.pattern = vec![0, 0, 1, 2];
+                }
+            }),
+        ),
+        ("refuse-color-tag-mono", with_cfa_case(&|c| c.cfa = None)),
+        (
+            "refuse-color-matrix-missing",
+            with_cfa_case(&|c| c.color_matrix_1 = None),
+        ),
+        (
+            "refuse-color-tag-count",
+            with_cfa_case(&|c| c.as_shot_neutral = Some(vec![[1, 1]; 2])),
+        ),
+        // The baseline's active area starts at row 1.
+        (
+            "refuse-cfa-odd-origin-list-1",
+            with_cfa_case(&|c| c.lists[0] = Some(fix_bad_pixels_constant.clone())),
         ),
     ]
 }

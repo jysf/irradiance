@@ -93,6 +93,43 @@ pub enum WriteInputError {
     },
     /// `BlackLevelRepeatDim` has a zero dimension.
     BlackLevelRepeatDimInvalid,
+    /// Both `black_level` and `black_level_exact` were given: the file has one
+    /// `BlackLevel` tag (`DEC-090` item 5).
+    BlackLevelBothForms,
+    /// `CFARepeatPatternDim` has a zero dimension (`DEC-090` item 5).
+    CfaRepeatDimInvalid,
+    /// The number of `CFAPattern` values is not rows × cols of the repeat
+    /// dimensions.
+    CfaPatternCount {
+        /// rows × cols.
+        expected: u32,
+        /// The number of values given.
+        actual: usize,
+    },
+    /// `CFAPlaneColor` is empty, repeats a colour, or holds a code above 6
+    /// (TIFF/EP's last, white).
+    CfaPlaneColorInvalid,
+    /// A `CFAPattern` value names a colour that `CFAPlaneColor` does not list.
+    CfaPatternColorInvalid {
+        /// The first such value's position in the pattern.
+        index: usize,
+    },
+    /// A CFA was given without `ColorMatrix1`, which DNG requires with it.
+    MissingColorMatrix,
+    /// A colour tag's number of values does not match the CFA's colours.
+    ColorTagCount {
+        /// The DNG tag name of the field.
+        field: &'static str,
+        /// 3 × colours for `ColorMatrix1`, colours for `AsShotNeutral`.
+        expected: usize,
+        /// The number of values given.
+        actual: usize,
+    },
+    /// A colour tag was given without a CFA: a monochrome plane has none.
+    ColorTagWithoutCfa {
+        /// The DNG tag name of the field.
+        field: &'static str,
+    },
     /// `UniqueCameraModel` is missing, empty, or only spaces (`DEC-071` §3a).
     MissingUniqueCameraModel,
     /// An ASCII field holds a byte outside printable ASCII (0x20 to 0x7E), or
@@ -108,8 +145,12 @@ pub enum WriteInputError {
     /// A rendering hint (`DEC-074`) has a zero denominator, or one of the
     /// three unsigned `RATIONAL` hints has a negative numerator or denominator
     /// (`DEC-081` §3). `BaselineExposure` (`SRATIONAL`) takes any sign.
+    ///
+    /// Also (`DEC-090` item 5) an exact `BlackLevel` with a zero denominator
+    /// or a negative part, a `ColorMatrix1` value with a zero denominator, or
+    /// an `AsShotNeutral` value whose two parts are not both positive.
     RationalInvalid {
-        /// The DNG tag name of the hint.
+        /// The DNG tag name of the field.
         field: &'static str,
     },
     /// An EXIF block was given with neither an Exif nor a GPS IFD offset
@@ -188,6 +229,37 @@ impl fmt::Display for WriteInputError {
             WriteInputError::BlackLevelRepeatDimInvalid => {
                 f.write_str("BlackLevelRepeatDim has a zero dimension")
             }
+            WriteInputError::BlackLevelBothForms => {
+                f.write_str("BlackLevel was given both as integers and as exact rationals")
+            }
+            WriteInputError::CfaRepeatDimInvalid => {
+                f.write_str("CFARepeatPatternDim has a zero dimension")
+            }
+            WriteInputError::CfaPatternCount { expected, actual } => write!(
+                f,
+                "{actual} CFAPattern value(s) given, the repeat dimensions need {expected}"
+            ),
+            WriteInputError::CfaPlaneColorInvalid => {
+                f.write_str("CFAPlaneColor is empty, repeats a colour, or holds a code above 6")
+            }
+            WriteInputError::CfaPatternColorInvalid { index } => write!(
+                f,
+                "CFAPattern value {index} is a colour CFAPlaneColor does not list"
+            ),
+            WriteInputError::MissingColorMatrix => {
+                f.write_str("ColorMatrix1 is required with a colour filter array")
+            }
+            WriteInputError::ColorTagCount {
+                field,
+                expected,
+                actual,
+            } => write!(
+                f,
+                "{actual} {field} value(s) given, the CFA's colours need {expected}"
+            ),
+            WriteInputError::ColorTagWithoutCfa { field } => {
+                write!(f, "{field} was given without a colour filter array")
+            }
             WriteInputError::MissingUniqueCameraModel => {
                 f.write_str("UniqueCameraModel is required and must not be empty or blank")
             }
@@ -199,7 +271,7 @@ impl fmt::Display for WriteInputError {
             }
             WriteInputError::RationalInvalid { field } => write!(
                 f,
-                "{field} has a zero denominator, or a negative part where the tag is unsigned"
+                "{field} has a zero denominator, or a part whose sign the tag does not allow"
             ),
             WriteInputError::ExifBlockWithoutIfd => {
                 f.write_str("the EXIF block names neither an Exif nor a GPS IFD offset")

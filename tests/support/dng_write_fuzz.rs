@@ -32,12 +32,15 @@
 //! | 1 + n | the XMP packet (if flagged): length, bytes |
 //! | 1 + n | each flagged descriptive string: length, bytes |
 //! | 2 | each flagged hint: numerator, denominator, as `i8` |
-//! | 1 | preview flags (`SPEC-082`): bit 0 a preview, 1 gray (else YCbCr), 2 add 65536 to its height |
+//! | 1 | preview flags (`SPEC-082`): bit 0 a preview, 1 gray (else YCbCr), 2 add 65536 to its height; and `SPEC-102`'s: bit 3 a CFA, 4 `ColorMatrix1`, 5 `AsShotNeutral`, 6 exact black levels |
 //! | 1 + n, 2, 2 | the preview (if flagged): JPEG length, bytes; width, height, `u16` LE |
+//! | 1 | the CFA selector (if flagged): `% 5`, 0 to 3 the Bayer phases RGGB, BGGR, GRBG, GBRG over the default plane colour, 4 any other shape |
+//! | 2, 1 + n, 1 + n | the other shape: repeat dim rows, cols (`% 5`); pattern length, bytes; plane-colour length, bytes |
+//! | 1 + 2n | each flagged rational list, in the flags' order: count (`% 17`), then numerator, denominator as `i8` |
 //! | rest | samples, `u16` LE, repeated to fill the plane |
 #![allow(dead_code)]
 
-use irradiance::dng::write::{ExifBlock, JpegPreview, JpegPreviewColor};
+use irradiance::dng::write::{CfaPattern, ExifBlock, JpegPreview, JpegPreviewColor};
 use irradiance::dng::write::{Framing, WriteOptions};
 use irradiance::ifd::{ActiveArea, DefaultCropOrigin, DefaultCropSize, Rational};
 
@@ -77,6 +80,33 @@ pub struct Case {
     pub preview_gray: bool,
     /// Adds 65536 to the height, so the upper bound is reachable.
     pub preview_tall: bool,
+    /// The CFA description (`SPEC-102`); `None` writes a mono plane.
+    pub cfa: Option<CfaCase>,
+    /// `None` and an empty list both leave the option empty.
+    pub color_matrix_1: Option<Vec<[i8; 2]>>,
+    pub as_shot_neutral: Option<Vec<[i8; 2]>>,
+    pub black_level_exact: Option<Vec<[i8; 2]>>,
+}
+
+/// A `CfaPattern`'s fields, owned.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CfaCase {
+    /// Rows, cols, each below 5.
+    pub repeat_dim: [u8; 2],
+    pub pattern: Vec<u8>,
+    pub plane_color: Vec<u8>,
+}
+
+/// The Bayer phases the CFA selector's values 0 to 3 name.
+const PHASES: [[u8; 4]; 4] = [[0, 1, 1, 2], [2, 1, 1, 0], [1, 0, 2, 1], [1, 2, 0, 1]];
+
+/// A 2×2 Bayer phase over the default plane colour.
+pub fn bayer(phase: usize) -> CfaCase {
+    CfaCase {
+        repeat_dim: [2, 2],
+        pattern: PHASES[phase].to_vec(),
+        plane_color: vec![0, 1, 2],
+    }
 }
 
 /// What [`Case::options`] borrows from: the widened values.
@@ -85,6 +115,20 @@ pub struct Owned {
     pub masked: Vec<ActiveArea>,
     pub model: Option<String>,
     pub strings: [Option<String>; 8],
+    pub color_matrix_1: Vec<Rational>,
+    pub as_shot_neutral: Vec<Rational>,
+    pub black_level_exact: Vec<Rational>,
+}
+
+/// An optional rational list, widened; absent is empty.
+fn widen(list: &Option<Vec<[i8; 2]>>) -> Vec<Rational> {
+    list.iter()
+        .flatten()
+        .map(|&[n, d]| Rational {
+            num: i32::from(n),
+            den: i32::from(d),
+        })
+        .collect()
 }
 
 fn rect(r: [u8; 4]) -> ActiveArea {
@@ -117,6 +161,9 @@ impl Case {
                 .strings
                 .clone()
                 .map(|s| s.as_ref().map(|b| String::from_utf8_lossy(b).into_owned())),
+            color_matrix_1: widen(&self.color_matrix_1),
+            as_shot_neutral: widen(&self.as_shot_neutral),
+            black_level_exact: widen(&self.black_level_exact),
         }
     }
 
@@ -187,6 +234,14 @@ impl Case {
             };
             p
         });
+        o.cfa = self.cfa.as_ref().map(|c| {
+            let mut p = CfaPattern::new(c.repeat_dim.map(u16::from), &c.pattern);
+            p.plane_color = &c.plane_color;
+            p
+        });
+        o.color_matrix_1 = &owned.color_matrix_1;
+        o.as_shot_neutral = &owned.as_shot_neutral;
+        o.black_level_exact = &owned.black_level_exact;
         o
     }
 }
@@ -211,6 +266,20 @@ impl Reader<'_> {
     fn bytes(&mut self) -> Vec<u8> {
         let n = usize::from(self.u8());
         (0..n).map(|_| self.u8()).collect()
+    }
+    fn cfa(&mut self) -> CfaCase {
+        match self.u8() % 5 {
+            4 => CfaCase {
+                repeat_dim: [self.u8() % 5, self.u8() % 5],
+                pattern: self.bytes(),
+                plane_color: self.bytes(),
+            },
+            phase => bayer(usize::from(phase)),
+        }
+    }
+    fn rationals(&mut self) -> Vec<[i8; 2]> {
+        let n = self.u8() % 17;
+        (0..n).map(|_| [self.u8() as i8, self.u8() as i8]).collect()
     }
     fn rest(&self) -> &[u8] {
         self.data.get(self.at..).unwrap_or(&[])
@@ -259,6 +328,12 @@ pub fn decode(data: &[u8]) -> Case {
     };
     let preview_gray = preview_flags & 2 != 0;
     let preview_tall = preview_flags & 4 != 0;
+    // SPEC-102: the flags byte's spare bits, so every earlier seed decodes as
+    // it did.
+    let cfa = (preview_flags & 8 != 0).then(|| r.cfa());
+    let color_matrix_1 = (preview_flags & 16 != 0).then(|| r.rationals());
+    let as_shot_neutral = (preview_flags & 32 != 0).then(|| r.rationals());
+    let black_level_exact = (preview_flags & 64 != 0).then(|| r.rationals());
 
     let pixels = (width * height) as usize;
     let raw: Vec<u16> = r
@@ -307,6 +382,10 @@ pub fn decode(data: &[u8]) -> Case {
         preview_height,
         preview_gray,
         preview_tall,
+        cfa,
+        color_matrix_1,
+        as_shot_neutral,
+        black_level_exact,
     }
 }
 
@@ -398,9 +477,17 @@ pub fn encode(c: &Case) -> Vec<u8> {
         out.push(*d as u8);
     }
     let mut preview_flags = 0u8;
-    for (n, on) in [c.preview.is_some(), c.preview_gray, c.preview_tall]
-        .into_iter()
-        .enumerate()
+    for (n, on) in [
+        c.preview.is_some(),
+        c.preview_gray,
+        c.preview_tall,
+        c.cfa.is_some(),
+        c.color_matrix_1.is_some(),
+        c.as_shot_neutral.is_some(),
+        c.black_level_exact.is_some(),
+    ]
+    .into_iter()
+    .enumerate()
     {
         if on {
             preview_flags |= 1 << n;
@@ -411,6 +498,25 @@ pub fn encode(c: &Case) -> Vec<u8> {
         push_bytes(&mut out, jpeg);
         out.extend_from_slice(&c.preview_width.to_le_bytes());
         out.extend_from_slice(&c.preview_height.to_le_bytes());
+    }
+    if let Some(cfa) = &c.cfa {
+        match (0..4u8).find(|&p| *cfa == bayer(usize::from(p))) {
+            Some(phase) => out.push(phase),
+            None => {
+                out.push(4);
+                out.extend_from_slice(&cfa.repeat_dim);
+                push_bytes(&mut out, &cfa.pattern);
+                push_bytes(&mut out, &cfa.plane_color);
+            }
+        }
+    }
+    for list in [&c.color_matrix_1, &c.as_shot_neutral, &c.black_level_exact]
+        .into_iter()
+        .flatten()
+    {
+        let kept = &list[..list.len().min(16)];
+        out.push(kept.len() as u8);
+        out.extend(kept.iter().flatten().map(|&v| v as u8));
     }
     for s in &c.samples {
         out.extend_from_slice(&s.to_le_bytes());
@@ -454,6 +560,10 @@ pub fn baseline() -> Case {
         preview_height: 0,
         preview_gray: false,
         preview_tall: false,
+        cfa: None,
+        color_matrix_1: None,
+        as_shot_neutral: None,
+        black_level_exact: None,
     }
 }
 
@@ -487,6 +597,26 @@ pub fn with_preview() -> Case {
     c.preview = Some(vec![0xFF, 0xD8, 1, 2, 3, 0xFF, 0xD9]);
     c.preview_width = 40;
     c.preview_height = 30;
+    c
+}
+
+/// [`baseline`] as an RGGB plane with both colour tags (`SPEC-102`). The
+/// baseline's active area starts at row 1, an odd origin.
+pub fn with_cfa() -> Case {
+    let mut c = baseline();
+    c.cfa = Some(bayer(0));
+    c.color_matrix_1 = Some(vec![
+        [80, 100],
+        [-20, 100],
+        [-10, 100],
+        [-40, 100],
+        [120, 100],
+        [20, 100],
+        [-5, 100],
+        [15, 100],
+        [60, 100],
+    ]);
+    c.as_shot_neutral = Some(vec![[1, 2], [1, 1], [3, 5]]);
     c
 }
 

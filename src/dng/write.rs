@@ -1,5 +1,6 @@
-//! The mono `u16` DNG writer (`SPEC-061`): one monochrome sensor plane,
-//! unchanged, as an uncompressed little-endian DNG in a caller-sized buffer.
+//! The `u16` DNG writer: one sensor plane, monochrome (`SPEC-061`) or a 2×2
+//! Bayer colour filter array (`SPEC-102`), unchanged, as an uncompressed
+//! little-endian DNG in a caller-sized buffer.
 //!
 //! # Use
 //!
@@ -74,6 +75,80 @@
 //! (the JPEG's length), `PlanarConfiguration` 1. The JPEG is copied verbatim
 //! and never decoded. Without a preview none of this is written.
 //!
+//! ## A colour filter array
+//!
+//! With [`WriteOptions::cfa`] the plane is a CFA mosaic (`DEC-090`). The file
+//! is the monochrome one, laid out the same way, with these tags changed or
+//! added:
+//!
+//! | Tag | Type | Count | Value |
+//! |---|---|---|---|
+//! | `PhotometricInterpretation` (262) | `SHORT` | 1 | 32803, in place of 34892 |
+//! | `CFARepeatPatternDim` (33421) | `SHORT` | 2 | rows, columns |
+//! | `CFAPattern` (33422) | `BYTE` | rows × columns | the pattern, verbatim |
+//! | `CFAPlaneColor` (50710) | `BYTE` | colours | always written |
+//! | `CFALayout` (50711) | `SHORT` | 1 | 1 (rectangular), always written |
+//! | `ColorMatrix1` (50721) | `SRATIONAL` | 3 × colours | required, verbatim |
+//! | `AsShotNeutral` (50728) | `RATIONAL` | colours | when given, verbatim |
+//!
+//! ```
+//! use irradiance::dng::write::{write_to_vec, CfaPattern, WriteOptions};
+//! use irradiance::ifd::Rational;
+//!
+//! let samples = vec![1000u16; 64 * 48];
+//! let r = |num| Rational { num, den: 10_000 };
+//! // Made-up numbers: use your own sensor's XYZ-to-camera matrix.
+//! let matrix = [
+//!     r(8000), r(-2000), r(-1000),
+//!     r(-4000), r(12000), r(2000),
+//!     r(-500), r(1500), r(6000),
+//! ];
+//! let neutral = [r(5000), r(10_000), r(6000)];
+//! let mut options = WriteOptions::default();
+//! options.unique_camera_model = Some("Example Bayer");
+//! options.cfa = Some(CfaPattern::new([2, 2], &[0, 1, 1, 2])); // RGGB
+//! options.color_matrix_1 = &matrix;
+//! options.as_shot_neutral = &neutral;
+//! let file = write_to_vec(&samples, 64, 48, &options, 1 << 28)?;
+//! assert_eq!(&file[..4], b"II*\0");
+//! # Ok::<(), irradiance::Error>(())
+//! ```
+//!
+//! Accepted today are the four Bayer phases (RGGB, BGGR, GRBG, GBRG) over
+//! `CFAPlaneColor` 0, 1, 2; any other valid pattern is
+//! [`Error::UnsupportedCfaForWriting`]. `CFAPattern` and the `BlackLevel`
+//! repeat count from the active area's origin (`DEC-040`), which is where the
+//! framings that cut, cut. So neither is ever rewritten, and every photosite
+//! keeps its colour, at odd origins too.
+//!
+//! A CFA file at [`Framing::FullSensor`] or [`Framing::FullActiveArea`] has a
+//! default crop reaching the active area's edge. Adobe's `dng_validate` then
+//! warns "Too little padding" on each edge, because its demosaic wants two
+//! photosites around the crop. That is what those framings mean (`DEC-090`
+//! item 6); use [`Framing::StandardCrop`] with an inset crop to avoid it.
+//! Leaving out `AsShotNeutral` is legal and also draws a warning.
+//!
+//! `BlackLevel` is `LONG` from [`WriteOptions::black_level`] or `RATIONAL`
+//! from [`WriteOptions::black_level_exact`], for a monochrome plane as well.
+//!
+//! ## Tags not written
+//!
+//! Only the tags named here are written. There is no pass-through for a
+//! source's other tags, so re-writing a file drops them: among them
+//! `DNGPrivateData`, the MakerNote (unless the caller's [`ExifBlock`] holds
+//! one), `OriginalRawFileData` and `OriginalRawFileName`. Adobe's converter
+//! keeps MakerNotes; this writer does not.
+//!
+//! ## Camera name
+//!
+//! `UniqueCameraModel` is the caller's choice, and raw converters act on it:
+//! Lightroom looks up its own camera profile by that name. A file that names
+//! a real camera can therefore render with Adobe's profile instead of the
+//! matrix written here. Give a made-up or modified sensor its own name. The
+//! writer neither checks the name nor marks a file as synthetic.
+//!
+//! ## Framing
+//!
 //! Framing (`DEC-073`) is expressed as tags. Samples are cut only at the
 //! `ActiveArea` edge and never rotated:
 //!
@@ -90,7 +165,10 @@
 //! 1.7.1.0, the newest irradiance knows (`DEC-099` §4). Under the two
 //! framings that cut, `OpcodeList1` (which works on stored-plane coordinates)
 //! is accepted only when every opcode in it is position-independent: today
-//! only `FixBadPixelsConstant` (id 4, `DEC-075` §5).
+//! only `FixBadPixelsConstant` (id 4, `DEC-075` §5). Not even that one is
+//! accepted for a CFA plane whose active area's top or left is odd: the opcode
+//! names a Bayer phase counted from the stored plane's origin, which such a
+//! cut would shift (`DEC-090` item 4). Write it at full-sensor framing.
 //!
 //! # Checks and their order
 //!
@@ -98,8 +176,13 @@
 //! and return the same error for the same input; [`write_into`] then also
 //! checks `dst`'s length. The order is: the pixel budget
 //! ([`Error::PlaneTooLarge`], before any size arithmetic), the sample count,
-//! the geometry (active area, default crop, masked areas), the levels, the
-//! orientation, `UniqueCameraModel`, the descriptive strings in tag order
+//! the geometry (active area, default crop, masked areas), the levels (the
+//! repeat dimensions, not both forms, the count, then exact values), the CFA
+//! (its repeat dimensions, the pattern's count, the plane colours, each
+//! pattern value, then whether the writer supports it), the colour tags in
+//! tag order (none without a CFA; with one, `ColorMatrix1` present, its count
+//! and its values, then `AsShotNeutral`'s count and values), the orientation,
+//! `UniqueCameraModel`, the descriptive strings in tag order
 //! (printable ASCII of at most 1024 bytes, then `DateTime`'s form), the
 //! rendering hints in tag order, the EXIF block's IFD offsets (at least one,
 //! each even and leaving room for its entry count inside the block), the XMP
@@ -109,9 +192,11 @@
 //! 1.7.1.0; then `OpcodeList1`'s allow-list under a cut), the output size.
 //! Every refusal is [`Error::InvalidWriteInput`] with a [`WriteInputError`]
 //! reason (`ErrorKind::CallerError`), except a mandatory opcode newer than
-//! 1.7.1.0, which is [`Error::UnsupportedOpcodeVersion`], and an
-//! `OpcodeList1` opcode a cut would shift, which is
-//! [`Error::UnsupportedOpcodeForFraming`] (both `ErrorKind::Unsupported`).
+//! 1.7.1.0, which is [`Error::UnsupportedOpcodeVersion`], an `OpcodeList1`
+//! opcode a cut would shift, which is
+//! [`Error::UnsupportedOpcodeForFraming`], and a valid CFA the writer does not
+//! write yet, which is [`Error::UnsupportedCfaForWriting`] (all three
+//! `ErrorKind::Unsupported`).
 //!
 //! # Allocation and determinism
 //!
@@ -126,18 +211,22 @@
 //! 50735), Exif 2.32 §4.6.3 (the `ExifIFD` and `GPSInfo` pointers), XMP
 //! Specification Part 3 §1.1.4 (tag 700), TIFF Technical Note 2 and TIFF/EP
 //! (the JPEG preview subfile), ITU-T T.81 (the SOI marker only), `DEC-072`,
-//! `DEC-074`, `DEC-081`, `DEC-082` and `DEC-008` in the writing direction; the layout follows this repository's own test writer
+//! `DEC-074`, `DEC-081`, `DEC-082` and `DEC-008` in the writing direction; for
+//! a CFA plane, TIFF/EP (`CFARepeatPatternDim`, `CFAPattern` and the colour
+//! codes) and DNG 1.7.1 (tags 50710, 50711, 50714, 50721, 50728); the layout follows this repository's own test writer
 //! (`tests/support/dng_writer.rs`, `SPEC-057`). No writer implementation was
 //! read.
 
 use crate::ifd::Rational;
 use crate::ifd::{
-    ActiveArea, DefaultCropOrigin, DefaultCropSize, TAG_ACTIVE_AREA, TAG_BITS_PER_SAMPLE,
-    TAG_BLACK_LEVEL, TAG_BLACK_LEVEL_REPEAT_DIM, TAG_COMPRESSION, TAG_DEFAULT_CROP_ORIGIN,
-    TAG_DEFAULT_CROP_SIZE, TAG_DNG_BACKWARD_VERSION, TAG_DNG_VERSION, TAG_IMAGE_LENGTH,
-    TAG_IMAGE_WIDTH, TAG_MASKED_AREAS, TAG_NEW_SUBFILE_TYPE, TAG_OPCODE_LIST_1, TAG_OPCODE_LIST_2,
-    TAG_OPCODE_LIST_3, TAG_ORIENTATION, TAG_PHOTOMETRIC, TAG_ROWS_PER_STRIP, TAG_SAMPLES_PER_PIXEL,
-    TAG_STRIP_BYTE_COUNTS, TAG_STRIP_OFFSETS, TAG_SUB_IFDS, TAG_WHITE_LEVEL,
+    ActiveArea, DefaultCropOrigin, DefaultCropSize, TAG_ACTIVE_AREA, TAG_AS_SHOT_NEUTRAL,
+    TAG_BITS_PER_SAMPLE, TAG_BLACK_LEVEL, TAG_BLACK_LEVEL_REPEAT_DIM, TAG_CFA_LAYOUT,
+    TAG_CFA_PATTERN, TAG_CFA_PLANE_COLOR, TAG_CFA_REPEAT_PATTERN_DIM, TAG_COLOR_MATRIX_1,
+    TAG_COMPRESSION, TAG_DEFAULT_CROP_ORIGIN, TAG_DEFAULT_CROP_SIZE, TAG_DNG_BACKWARD_VERSION,
+    TAG_DNG_VERSION, TAG_IMAGE_LENGTH, TAG_IMAGE_WIDTH, TAG_MASKED_AREAS, TAG_NEW_SUBFILE_TYPE,
+    TAG_OPCODE_LIST_1, TAG_OPCODE_LIST_2, TAG_OPCODE_LIST_3, TAG_ORIENTATION, TAG_PHOTOMETRIC,
+    TAG_ROWS_PER_STRIP, TAG_SAMPLES_PER_PIXEL, TAG_STRIP_BYTE_COUNTS, TAG_STRIP_OFFSETS,
+    TAG_SUB_IFDS, TAG_WHITE_LEVEL,
 };
 use crate::opcode::{FLAG_OPTIONAL, MAX_SUPPORTED_OPCODE_VERSION};
 use crate::Error;
@@ -241,6 +330,61 @@ pub struct WriteOptions<'a> {
     /// writes no preview, and the file is then byte for byte what it was
     /// before previews existed.
     pub preview: Option<JpegPreview<'a>>,
+    /// The colour filter array (`SPEC-102`, `DEC-090`). `None`, the default,
+    /// writes a monochrome `LinearRaw` plane, byte for byte as before CFAs
+    /// existed. `Some` writes a CFA plane and needs
+    /// [`WriteOptions::color_matrix_1`]. The writer accepts the four 2×2
+    /// Bayer phases; any other valid pattern is
+    /// [`Error::UnsupportedCfaForWriting`].
+    pub cfa: Option<CfaPattern<'a>>,
+    /// `ColorMatrix1` (`SRATIONAL`), XYZ to camera space, row-major: 3 values
+    /// per colour of the CFA, written as given. Required with a CFA and
+    /// refused without one. A zero denominator is refused. Empty writes no
+    /// tag.
+    pub color_matrix_1: &'a [Rational],
+    /// `AsShotNeutral` (`RATIONAL`), one value per colour of the CFA, each
+    /// numerator and denominator positive, written as given. Refused without
+    /// a CFA. Empty writes no tag, which is legal but not recommended.
+    pub as_shot_neutral: &'a [Rational],
+    /// `BlackLevel` as exact `RATIONAL`s, in place of
+    /// [`WriteOptions::black_level`], for a source whose levels are fractions
+    /// ([`crate::ifd::Sensor::black_levels_exact`]). The same count rule;
+    /// giving both forms is refused. A zero denominator or a negative part is
+    /// refused. Works for mono and CFA writes. Empty means not given.
+    pub black_level_exact: &'a [Rational],
+}
+
+/// A colour filter array's description (`SPEC-102`, `DEC-090` item 1), for
+/// [`WriteOptions::cfa`]. Colour codes are TIFF/EP's: 0 red, 1 green, 2 blue,
+/// 3 cyan, 4 magenta, 5 yellow, 6 white.
+///
+/// The type can describe any rectangular CFA; what the writer accepts today is
+/// narrower (see [`WriteOptions::cfa`]). `CFALayout` is always written as 1,
+/// rectangular. `#[non_exhaustive]` (`DEC-052`): start from
+/// [`CfaPattern::new`] and assign fields.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct CfaPattern<'a> {
+    /// `CFARepeatPatternDim` as `[rows, cols]`.
+    pub repeat_dim: [u16; 2],
+    /// `CFAPattern`: rows × cols colour codes, row-major. The first is the
+    /// photosite at the active area's origin (`DEC-040`), not the stored
+    /// plane's. Written verbatim under every framing.
+    pub pattern: &'a [u8],
+    /// `CFAPlaneColor`: which colour each plane holds. Default `[0, 1, 2]`.
+    pub plane_color: &'a [u8],
+}
+
+impl<'a> CfaPattern<'a> {
+    /// `pattern`, repeating every `repeat_dim` `[rows, cols]`, over red, green
+    /// and blue planes. Nothing is checked here; the writer checks it.
+    pub const fn new(repeat_dim: [u16; 2], pattern: &'a [u8]) -> Self {
+        CfaPattern {
+            repeat_dim,
+            pattern,
+            plane_color: &[0, 1, 2],
+        }
+    }
 }
 
 /// A caller-encoded JPEG preview (`DEC-071` §5, `DEC-082`). The writer never
@@ -345,6 +489,10 @@ impl Default for WriteOptions<'_> {
             baseline_sharpness: None,
             linear_response_limit: None,
             preview: None,
+            cfa: None,
+            color_matrix_1: &[],
+            as_shot_neutral: &[],
+            black_level_exact: &[],
         }
     }
 }
@@ -388,6 +536,10 @@ pub fn written_len(
 ///   length ([`WriteInputError::OutputBufferWrongLength`], checked last).
 /// - [`Error::UnsupportedOpcodeForFraming`] when the framing cuts the margin
 ///   and `OpcodeList1` holds an opcode whose coordinates the cut would shift.
+/// - [`Error::UnsupportedOpcodeVersion`] when a mandatory opcode declares a
+///   version newer than 1.7.1.0.
+/// - [`Error::UnsupportedCfaForWriting`] for a valid CFA that is not one of
+///   the four 2×2 Bayer phases over red, green and blue.
 pub fn write_into(
     samples: &[u16],
     width: u32,
@@ -462,6 +614,12 @@ const TYPE_SRATIONAL: u16 = 10;
 
 /// DNG `LinearRaw`.
 const PHOTOMETRIC_LINEAR_RAW: u16 = 34892;
+/// TIFF/EP colour filter array.
+const PHOTOMETRIC_CFA: u16 = 32803;
+/// `CFALayout` rectangular, the only one written (`DEC-090` item 1).
+const CFA_LAYOUT_RECTANGULAR: u16 = 1;
+/// TIFF/EP's last colour code, white.
+const MAX_CFA_COLOR: u8 = 6;
 
 /// The lowest `DNGVersion` written (`DEC-075` §3). It is raised to
 /// `DNGBackwardVersion` when that is higher (`DEC-099` §3).
@@ -523,6 +681,10 @@ enum Value<'a> {
     Rational(u32, u32),
     /// One `SRATIONAL`: numerator, denominator.
     SRational(i32, i32),
+    /// `RATIONAL`s, every part checked non-negative by [`plan`].
+    Rationals(&'a [Rational]),
+    /// `SRATIONAL`s.
+    SRationals(&'a [Rational]),
     /// The strip's offset, a LONG known only after layout.
     StripOffset,
     /// The preview IFD's offset (IFD0's `SubIFDs`), a LONG known only after
@@ -548,8 +710,8 @@ impl Value<'_> {
             Value::Bytes4(_) | Value::Bytes(_) => TYPE_BYTE,
             Value::Ascii(_) => TYPE_ASCII,
             Value::Undefined(_) => TYPE_UNDEFINED,
-            Value::Rational(..) => TYPE_RATIONAL,
-            Value::SRational(..) => TYPE_SRATIONAL,
+            Value::Rational(..) | Value::Rationals(_) => TYPE_RATIONAL,
+            Value::SRational(..) | Value::SRationals(_) => TYPE_SRATIONAL,
         }
     }
 
@@ -568,6 +730,7 @@ impl Value<'_> {
             Value::Shorts3(_) => Some(3),
             Value::Longs4(_) | Value::Bytes4(_) => Some(4),
             Value::Longs(v) => len(v.len()),
+            Value::Rationals(v) | Value::SRationals(v) => len(v.len()),
             Value::Rects(v) => len(v.len())?.checked_mul(4),
             Value::Ascii(v) => len(v.len())?.checked_add(1),
             Value::Undefined(v) | Value::Bytes(v) => len(v.len()),
@@ -594,7 +757,7 @@ struct Entry<'a> {
 
 /// One slot per tag the writer can emit, in ascending tag order, so the IFD
 /// is a fixed-size array (no allocation) and sorted by construction.
-const SLOTS: usize = 41;
+const SLOTS: usize = 47;
 
 /// The preview IFD's entries (`DEC-082` §3), all always written.
 const PREVIEW_SLOTS: usize = 11;
@@ -750,7 +913,12 @@ fn plan<'a>(
         }
         None => 1,
     };
-    let blacks = options.black_level.len();
+    // One BlackLevel tag, in one of two forms (DEC-090 item 5).
+    let exact_blacks = options.black_level_exact;
+    if !options.black_level.is_empty() && !exact_blacks.is_empty() {
+        return Err(invalid(WriteInputError::BlackLevelBothForms));
+    }
+    let blacks = options.black_level.len().max(exact_blacks.len());
     let blacks_ok = u32::try_from(blacks).ok() == Some(expected_blacks)
         || (blacks == 0 && options.black_level_repeat_dim.is_none());
     if !blacks_ok {
@@ -758,6 +926,30 @@ fn plan<'a>(
             expected: expected_blacks,
             actual: blacks,
         }));
+    }
+
+    if exact_blacks.iter().any(|r| r.num < 0 || r.den <= 0) {
+        return Err(invalid(WriteInputError::RationalInvalid {
+            field: "BlackLevel",
+        }));
+    }
+
+    // 4a, 4b. The CFA, then the colour tags (DEC-090 item 5).
+    match options.cfa {
+        Some(cfa) => {
+            check_cfa(&cfa)?;
+            check_color_tags(&cfa, options)?;
+        }
+        None => {
+            for (field, values) in [
+                ("ColorMatrix1", options.color_matrix_1),
+                ("AsShotNeutral", options.as_shot_neutral),
+            ] {
+                if !values.is_empty() {
+                    return Err(invalid(WriteInputError::ColorTagWithoutCfa { field }));
+                }
+            }
+        }
     }
 
     // 5. The orientation.
@@ -873,9 +1065,19 @@ fn plan<'a>(
     // anything an earlier list holds; then a mandatory opcode newer than
     // irradiance knows; then, under a cut, list 1's allow-list (DEC-075 §5),
     // since only list 1 works on stored-plane coordinates.
+    //
+    // On a CFA plane whose active area starts at an odd row or column, no
+    // list-1 opcode survives a cut: FixBadPixelsConstant's BayerPhase counts
+    // from the stored plane's origin, which the cut moves (DEC-090 item 4).
+    let cut_shifts_phase = options.cfa.is_some() && (active.top % 2 != 0 || active.left % 2 != 0);
+    let list_1_allowed = if cut_shifts_phase {
+        &[][..]
+    } else {
+        &LIST_1_POSITION_INDEPENDENT[..]
+    };
     let mut walks = [ListWalk::default(); 3];
     for (walk, (list, bytes, allowed)) in walks.iter_mut().zip([
-        (1, options.opcode_list_1, &LIST_1_POSITION_INDEPENDENT[..]),
+        (1, options.opcode_list_1, list_1_allowed),
         (2, options.opcode_list_2, &[][..]),
         (3, options.opcode_list_3, &[][..]),
     ]) {
@@ -969,6 +1171,16 @@ fn plan<'a>(
     let e = |tag: u16, value: Value<'a>| Some(Entry { tag, value });
     // Optional tags: the slot is filled only when the option is `Some`.
     let o = |tag: u16, value: Option<Value<'a>>| value.map(|value| Entry { tag, value });
+    // Slice tags: an empty slice writes no tag.
+    let some = |values: &'a [Rational]| (!values.is_empty()).then_some(values);
+    let photometric = match options.cfa {
+        Some(_) => PHOTOMETRIC_CFA,
+        None => PHOTOMETRIC_LINEAR_RAW,
+    };
+    let black_level = match some(options.black_level_exact) {
+        Some(exact) => Some(Value::Rationals(exact)),
+        None => (!options.black_level.is_empty()).then_some(Value::Longs(options.black_level)),
+    };
     // Ascending tag order: the IFD's order is this array's order.
     let entries: [Option<Entry<'a>>; SLOTS] = [
         e(TAG_NEW_SUBFILE_TYPE, Value::Long(0)),
@@ -976,7 +1188,7 @@ fn plan<'a>(
         e(TAG_IMAGE_LENGTH, Value::Long(out_height)),
         e(TAG_BITS_PER_SAMPLE, Value::Short(16)),
         e(TAG_COMPRESSION, Value::Short(1)),
-        e(TAG_PHOTOMETRIC, Value::Short(PHOTOMETRIC_LINEAR_RAW)),
+        e(TAG_PHOTOMETRIC, Value::Short(photometric)),
         o(TAG_MAKE, ascii(options.make)),
         o(TAG_MODEL, ascii(options.model)),
         e(TAG_STRIP_OFFSETS, Value::StripOffset),
@@ -992,6 +1204,14 @@ fn plan<'a>(
             .preview
             .and_then(|_| e(TAG_SUB_IFDS, Value::PreviewIfdOffset)),
         o(TAG_XML_PACKET, options.xmp.map(Value::Bytes)),
+        o(
+            TAG_CFA_REPEAT_PATTERN_DIM,
+            options.cfa.map(|c| Value::Shorts2(c.repeat_dim)),
+        ),
+        o(
+            TAG_CFA_PATTERN,
+            options.cfa.map(|c| Value::Bytes(c.pattern)),
+        ),
         o(TAG_COPYRIGHT, ascii(options.copyright)),
         o(TAG_EXIF_IFD, exif_pointer),
         o(TAG_GPS_INFO, gps_pointer),
@@ -1002,15 +1222,29 @@ fn plan<'a>(
             TAG_LOCALIZED_CAMERA_MODEL,
             ascii(options.localized_camera_model),
         ),
+        o(
+            TAG_CFA_PLANE_COLOR,
+            options.cfa.map(|c| Value::Bytes(c.plane_color)),
+        ),
+        o(
+            TAG_CFA_LAYOUT,
+            options.cfa.map(|_| Value::Short(CFA_LAYOUT_RECTANGULAR)),
+        ),
         options
             .black_level_repeat_dim
             .and_then(|d| e(TAG_BLACK_LEVEL_REPEAT_DIM, Value::Shorts2(d))),
-        (!options.black_level.is_empty())
-            .then_some(())
-            .and_then(|()| e(TAG_BLACK_LEVEL, Value::Longs(options.black_level))),
+        o(TAG_BLACK_LEVEL, black_level),
         e(TAG_WHITE_LEVEL, Value::Long(options.white_level)),
         e(TAG_DEFAULT_CROP_ORIGIN, Value::Longs2(crop_origin)),
         e(TAG_DEFAULT_CROP_SIZE, Value::Longs2(crop_size)),
+        o(
+            TAG_COLOR_MATRIX_1,
+            some(options.color_matrix_1).map(Value::SRationals),
+        ),
+        o(
+            TAG_AS_SHOT_NEUTRAL,
+            some(options.as_shot_neutral).map(Value::Rationals),
+        ),
         o(TAG_BASELINE_EXPOSURE, baseline_exposure),
         o(TAG_BASELINE_NOISE, baseline_noise),
         o(TAG_BASELINE_SHARPNESS, baseline_sharpness),
@@ -1089,6 +1323,90 @@ fn plan<'a>(
         plane_width: width,
         total,
     })
+}
+
+/// Step 4a (`DEC-090` items 3 and 5): the CFA description is well-formed DNG,
+/// and then one the writer writes.
+fn check_cfa(cfa: &CfaPattern<'_>) -> Result<(), Error> {
+    let [rows, cols] = cfa.repeat_dim;
+    if rows == 0 || cols == 0 {
+        return Err(invalid(WriteInputError::CfaRepeatDimInvalid));
+    }
+    // Two u16s: the product always fits a u32.
+    let expected = u32::from(rows)
+        .checked_mul(u32::from(cols))
+        .ok_or_else(too_large)?;
+    if u32::try_from(cfa.pattern.len()).ok() != Some(expected) {
+        return Err(invalid(WriteInputError::CfaPatternCount {
+            expected,
+            actual: cfa.pattern.len(),
+        }));
+    }
+    // Seven codes exist, so an over-long list fails within its first eight.
+    let bad_code = |(i, &code): (usize, &u8)| {
+        code > MAX_CFA_COLOR || cfa.plane_color.iter().take(i).any(|&seen| seen == code)
+    };
+    if cfa.plane_color.is_empty() || cfa.plane_color.iter().enumerate().any(bad_code) {
+        return Err(invalid(WriteInputError::CfaPlaneColorInvalid));
+    }
+    if let Some(index) = cfa
+        .pattern
+        .iter()
+        .position(|code| !cfa.plane_color.contains(code))
+    {
+        return Err(invalid(WriteInputError::CfaPatternColorInvalid { index }));
+    }
+    // The develop's acceptance rule, restated rather than called: a change
+    // there must not silently change what is written (SPEC-102 §3).
+    let bayer = matches!(
+        cfa.pattern,
+        [0, 1, 1, 2] | [2, 1, 1, 0] | [1, 0, 2, 1] | [1, 2, 0, 1]
+    );
+    if cfa.repeat_dim != [2, 2] || cfa.plane_color != [0, 1, 2] || !bayer {
+        return Err(Error::UnsupportedCfaForWriting {
+            repeat_dim: cfa.repeat_dim,
+            colors: cfa.plane_color.len(),
+        });
+    }
+    Ok(())
+}
+
+/// Step 4b with a CFA (`DEC-090` item 5): `ColorMatrix1`, then
+/// `AsShotNeutral`. The counts and denominators are the reader's shape rules
+/// (`DEC-078` §7), so no written tag reads back as malformed.
+fn check_color_tags(cfa: &CfaPattern<'_>, options: &WriteOptions<'_>) -> Result<(), Error> {
+    let colors = cfa.plane_color.len();
+    let count = |field: &'static str, values: &[Rational], expected: usize| {
+        if values.len() == expected {
+            Ok(())
+        } else {
+            Err(invalid(WriteInputError::ColorTagCount {
+                field,
+                expected,
+                actual: values.len(),
+            }))
+        }
+    };
+
+    let matrix = options.color_matrix_1;
+    if matrix.is_empty() {
+        return Err(invalid(WriteInputError::MissingColorMatrix));
+    }
+    let field = "ColorMatrix1";
+    count(field, matrix, colors.checked_mul(3).ok_or_else(too_large)?)?;
+    if matrix.iter().any(|r| r.den == 0) {
+        return Err(invalid(WriteInputError::RationalInvalid { field }));
+    }
+
+    let neutral = options.as_shot_neutral;
+    if !neutral.is_empty() {
+        let field = "AsShotNeutral";
+        count(field, neutral, colors)?;
+        if neutral.iter().any(|r| r.num <= 0 || r.den <= 0) {
+            return Err(invalid(WriteInputError::RationalInvalid { field }));
+        }
+    }
+    Ok(())
 }
 
 /// `UniqueCameraModel`'s bytes, already validated by [`plan`].
@@ -1397,6 +1715,17 @@ fn emit(value: Value<'_>, out: &mut [u8], resolved: Resolved) {
             };
             *n = num.to_le_bytes();
             *d = den.to_le_bytes();
+        }
+        // A non-negative i32 has the same bytes as that value's u32, so the
+        // checked RATIONALs need no conversion.
+        Value::Rationals(v) | Value::SRationals(v) => {
+            for (o, r) in out.as_chunks_mut::<8>().0.iter_mut().zip(v) {
+                let [n, d] = o.as_chunks_mut::<4>().0 else {
+                    return;
+                };
+                *n = r.num.to_le_bytes();
+                *d = r.den.to_le_bytes();
+            }
         }
         Value::Ascii(v) => {
             // The NUL terminator is the byte after the text: `out` is

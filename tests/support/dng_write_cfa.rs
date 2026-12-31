@@ -1,0 +1,201 @@
+//! `SPEC-102`'s synthetic CFA fixtures, shared by `tests/dng_write_cfa.rs`
+//! (tier A) and `tests/dng_write_cfa_corpus.rs` (the tool oracles), and the
+//! byte patches both red-proofs use. All own-work values (`DEC-003`).
+#![allow(dead_code)]
+
+use irradiance::dng::write::{write_to_vec, CfaPattern, Framing, WriteOptions};
+use irradiance::ifd::{ActiveArea, DefaultCropOrigin, DefaultCropSize, Rational};
+
+pub const BUDGET: usize = 1 << 24;
+pub const MODEL: &str = "irradiance test mono";
+pub const FRAMINGS: [Framing; 3] = [
+    Framing::FullSensor,
+    Framing::FullActiveArea,
+    Framing::StandardCrop,
+];
+
+pub const RGGB: [u8; 4] = [0, 1, 1, 2];
+pub const BGGR: [u8; 4] = [2, 1, 1, 0];
+pub const GRBG: [u8; 4] = [1, 0, 2, 1];
+pub const GBRG: [u8; 4] = [1, 2, 0, 1];
+pub const PHASES: [[u8; 4]; 4] = [RGGB, BGGR, GRBG, GBRG];
+
+pub const fn r(num: i32, den: i32) -> Rational {
+    Rational { num, den }
+}
+
+pub const COLOR_MATRIX_1: [Rational; 9] = [
+    r(8000, 10000),
+    r(-2000, 10000),
+    r(-1000, 10000),
+    r(-4000, 10000),
+    r(12000, 10000),
+    r(2000, 10000),
+    r(-500, 10000),
+    r(1500, 10000),
+    r(6000, 10000),
+];
+pub const AS_SHOT_NEUTRAL: [Rational; 3] = [r(5, 10), r(1, 1), r(6, 10)];
+pub const BLACK_EXACT: [Rational; 4] = [
+    r(262_172, 256),
+    r(262_224, 256),
+    r(262_223, 256),
+    r(262_178, 256),
+];
+pub const BLACK_LONG: [u32; 4] = [64, 65, 66, 67];
+
+/// The 20×14 plane of the pins (`plane` in `tests/dng_write.rs`).
+pub const PLANE_W: u32 = 20;
+pub const PLANE_H: u32 = 14;
+
+pub fn plane(width: u32, height: u32) -> Vec<u16> {
+    (0..width * height)
+        .map(|i| (i.wrapping_mul(2_654_435_761) >> 9) as u16 | 1)
+        .collect()
+}
+
+pub fn area(top: u32, left: u32, bottom: u32, right: u32) -> ActiveArea {
+    ActiveArea {
+        top,
+        left,
+        bottom,
+        right,
+    }
+}
+
+/// `margin_area()` in `tests/dng_write.rs`: an odd left origin.
+pub fn margin_area() -> ActiveArea {
+    area(2, 3, 12, 17)
+}
+
+pub fn crop(x: u32, y: u32, width: u32, height: u32) -> (DefaultCropOrigin, DefaultCropSize) {
+    (
+        DefaultCropOrigin { x, y },
+        DefaultCropSize { width, height },
+    )
+}
+
+/// A valid CFA write: `pattern` with the default plane colour, both colour
+/// tags, the model name.
+pub fn cfa_options(pattern: &[u8]) -> WriteOptions<'_> {
+    let mut o = WriteOptions::default();
+    o.unique_camera_model = Some(MODEL);
+    o.cfa = Some(CfaPattern::new([2, 2], pattern));
+    o.color_matrix_1 = &COLOR_MATRIX_1;
+    o.as_shot_neutral = &AS_SHOT_NEUTRAL;
+    o
+}
+
+/// One pre-registered pin: name, options, MD5, length, whether its framing is
+/// a whole-area one (four `dng_validate` padding warnings).
+pub struct Pin {
+    pub name: &'static str,
+    pub options: WriteOptions<'static>,
+    pub md5: &'static str,
+    pub len: usize,
+    pub whole_area: bool,
+}
+
+/// C1, C2 and C3 (`SPEC-102`, Implementation Context). The MD5s come from an
+/// independent builder and are pre-registered: a miss is reported, the pin is
+/// never edited.
+pub fn pins() -> [Pin; 3] {
+    let mut c1 = cfa_options(&RGGB);
+    c1.framing = Framing::FullSensor;
+    c1.active_area = Some(margin_area());
+    c1.black_level_repeat_dim = Some([2, 2]);
+    c1.black_level = &BLACK_LONG;
+    c1.white_level = 60000;
+
+    let mut c2 = cfa_options(&BGGR);
+    c2.framing = Framing::StandardCrop;
+    c2.active_area = Some(margin_area());
+    c2.default_crop = Some(crop(2, 2, 10, 6));
+    c2.black_level_repeat_dim = Some([2, 2]);
+    c2.black_level_exact = &BLACK_EXACT;
+
+    let mut c3 = cfa_options(&GBRG);
+    c3.framing = Framing::FullActiveArea;
+    c3.active_area = Some(margin_area());
+    c3.orientation = 6;
+
+    [
+        Pin {
+            name: "C1",
+            options: c1,
+            md5: "91840a53f769dd4e9990ca43a74835e5",
+            len: 1064,
+            whole_area: true,
+        },
+        Pin {
+            name: "C2",
+            options: c2,
+            md5: "f8ac9a705dc55defa1fccfd4226afbce",
+            len: 772,
+            whole_area: false,
+        },
+        Pin {
+            name: "C3",
+            options: c3,
+            md5: "fdb344a1b5b48e059837e338a3f1bc18",
+            len: 716,
+            whole_area: true,
+        },
+    ]
+}
+
+pub fn write_pin(pin: &Pin) -> Vec<u8> {
+    write_to_vec(
+        &plane(PLANE_W, PLANE_H),
+        PLANE_W,
+        PLANE_H,
+        &pin.options,
+        BUDGET,
+    )
+    .unwrap_or_else(|e| panic!("{}: {e}", pin.name))
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Patching a written little-endian file, by its bytes alone
+// ─────────────────────────────────────────────────────────────────────────────
+
+fn le16(file: &[u8], at: usize) -> usize {
+    usize::from(u16::from_le_bytes([file[at], file[at + 1]]))
+}
+
+fn le32(file: &[u8], at: usize) -> usize {
+    u32::from_le_bytes(file[at..at + 4].try_into().unwrap()) as usize
+}
+
+/// The byte offset of `tag`'s 12-byte entry in IFD0.
+fn entry_at(file: &[u8], tag: u16) -> usize {
+    let ifd = le32(file, 4);
+    (0..le16(file, ifd))
+        .map(|i| ifd + 2 + i * 12)
+        .find(|&at| le16(file, at) == usize::from(tag))
+        .unwrap_or_else(|| panic!("tag {tag} is in IFD0"))
+}
+
+/// `file` with `tag`'s entry taken out of IFD0. Every offset stays valid: the
+/// later entries and the next-IFD word move down 12 bytes inside the IFD and
+/// the freed bytes become 0.
+pub fn without_tag(file: &[u8], tag: u16) -> Vec<u8> {
+    let mut out = file.to_vec();
+    let ifd = le32(file, 4);
+    let count = le16(file, ifd);
+    let at = entry_at(file, tag);
+    let end = ifd + 2 + count * 12 + 4;
+    out.copy_within(at + 12..end, at);
+    out[end - 12..end].fill(0);
+    out[ifd..ifd + 2].copy_from_slice(&(count as u16 - 1).to_le_bytes());
+    out
+}
+
+/// `file` with `tag`'s value bytes replaced, inline or out of line.
+pub fn with_value(file: &[u8], tag: u16, value: &[u8]) -> Vec<u8> {
+    let mut out = file.to_vec();
+    let at = entry_at(file, tag) + 8;
+    let at = if value.len() > 4 { le32(file, at) } else { at };
+    out[at..at + value.len()].copy_from_slice(value);
+    out
+}

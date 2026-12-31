@@ -1170,6 +1170,32 @@ fn checks_run_in_the_documented_order() {
     o.opcode_list_3 = Some(&[]);
     let first_list = reason(WriteInputError::EmptyOpcodeList { list: 1 });
     assert_refused("lists 1 and 3", &samples, w, h, &o, BUDGET, &first_list);
+
+    // SPEC-102: on a mono write, both level forms before their count, and a
+    // colour tag after the levels and before the orientation (the CFA's own
+    // checks are in tests/dng_write_cfa.rs).
+    let one = [Rational { num: 1, den: 1 }];
+    let mut o = base_options();
+    o.orientation = 0;
+    o.as_shot_neutral = &one;
+    o.black_level = &[1, 2];
+    o.black_level_exact = &one;
+    let both = reason(WriteInputError::BlackLevelBothForms);
+    assert_refused("both forms", &samples, w, h, &o, BUDGET, &both);
+    o.black_level_exact = &[];
+    let count = reason(WriteInputError::BlackLevelCount {
+        expected: 1,
+        actual: 2,
+    });
+    assert_refused("then the count", &samples, w, h, &o, BUDGET, &count);
+    o.black_level = &[];
+    let tag = reason(WriteInputError::ColorTagWithoutCfa {
+        field: "AsShotNeutral",
+    });
+    assert_refused("then the tag", &samples, w, h, &o, BUDGET, &tag);
+    o.as_shot_neutral = &[];
+    let orientation = reason(WriteInputError::OrientationInvalid { value: 0 });
+    assert_refused("orientation", &samples, w, h, &o, BUDGET, &orientation);
 }
 
 #[test]
@@ -1681,6 +1707,39 @@ fn fuzz_seeds_reach_their_named_outcome() {
                 "UnsupportedOpcodeVersion { id: 14, version: 17301504 }",
             ),
             ("refuse-malformed-list-3", "MalformedOpcodeList { list: 3 }"),
+            // SPEC-102's.
+            ("refuse-black-both-forms", "BlackLevelBothForms"),
+            (
+                "refuse-black-exact",
+                "RationalInvalid { field: \"BlackLevel\" }",
+            ),
+            ("refuse-cfa-repeat-dim", "CfaRepeatDimInvalid"),
+            (
+                "refuse-cfa-pattern-count",
+                "CfaPatternCount { expected: 4, actual: 3 }",
+            ),
+            ("refuse-cfa-plane-color", "CfaPlaneColorInvalid"),
+            (
+                "refuse-cfa-pattern-color",
+                "CfaPatternColorInvalid { index: 3 }",
+            ),
+            (
+                "refuse-cfa-unsupported",
+                "UnsupportedCfaForWriting { repeat_dim: [2, 2], colors: 3 }",
+            ),
+            (
+                "refuse-color-tag-mono",
+                "ColorTagWithoutCfa { field: \"ColorMatrix1\" }",
+            ),
+            ("refuse-color-matrix-missing", "MissingColorMatrix"),
+            (
+                "refuse-color-tag-count",
+                "ColorTagCount { field: \"AsShotNeutral\", expected: 3, actual: 2 }",
+            ),
+            (
+                "refuse-cfa-odd-origin-list-1",
+                "UnsupportedOpcodeForFraming { list: 1, opcode_id: 4, framing: StandardCrop }",
+            ),
         ];
         if let Some((_, want)) = reasons.iter().find(|(n, _)| *n == name) {
             let err = format!("{:?}", got.as_ref().unwrap_err());
@@ -1704,6 +1763,11 @@ fn fuzz_seeds_reach_their_named_outcome() {
             )
             .unwrap();
             assert_eq!(versions_of(&file), want, "{name}");
+        }
+        // SPEC-102's written seeds carry a CFA and both colour tags.
+        if name.starts_with("cfa-") {
+            assert!(o.cfa.is_some() && !o.color_matrix_1.is_empty(), "{name}");
+            assert_eq!(o.black_level_exact.is_empty(), name != "cfa-exact-levels");
         }
         if name == "all-metadata" {
             assert!(o.exif_block.is_some() && o.xmp.is_some() && o.make.is_some());
@@ -1735,8 +1799,8 @@ fn fuzz_seeds_reach_their_named_outcome() {
         }
         seen += 1;
     }
-    // 33 before SPEC-118, which added four.
-    assert_eq!(seen, 37);
+    // 33 before SPEC-118, which added four; SPEC-102 added sixteen.
+    assert_eq!(seen, 53);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

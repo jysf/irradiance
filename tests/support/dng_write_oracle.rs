@@ -1,5 +1,7 @@
 //! Oracle helpers shared by `tests/dng_write.rs` (tier A) and
-//! `tests/dng_write_corpus.rs` (tier B) — `SPEC-061` §7.
+//! `tests/dng_write_corpus.rs` (tier B) — `SPEC-061` §7 — and by their CFA
+//! siblings `tests/dng_write_cfa.rs` and `tests/dng_write_cfa_corpus.rs`
+//! (`SPEC-102`).
 //!
 //! Oracle 1 (the round trip) is [`check_round_trip`]: parse the written file
 //! with irradiance's own reader, unpack its plane, and compare samples and
@@ -9,8 +11,10 @@
 //! (oracle 3) can show it turning red.
 #![allow(dead_code)]
 
-use irradiance::dng::write::{Framing, WriteOptions};
-use irradiance::ifd::{ActiveArea, Container, DefaultCropOrigin, DefaultCropSize, Sensor};
+use irradiance::dng::write::{CfaPattern, Framing, WriteOptions};
+use irradiance::ifd::{
+    ActiveArea, Container, DefaultCropOrigin, DefaultCropSize, Rational, Sensor,
+};
 use irradiance::plane::unpack_into;
 use irradiance::Error;
 
@@ -49,6 +53,27 @@ pub struct Expected {
     pub crop_size: DefaultCropSize,
     pub orientation: u32,
     pub opcode_lists: [Option<Vec<u8>>; 3],
+    /// `SPEC-102`: the CFA description and colour tags, `None`/empty when mono.
+    pub color_filter: Option<ExpectedCfa>,
+    pub black_levels_exact: Vec<Rational>,
+    pub color_matrix_1: Option<Vec<Rational>>,
+    pub as_shot_neutral: Option<Vec<Rational>>,
+}
+
+/// The CFA tags a written file must read back as.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ExpectedCfa {
+    pub repeat_dim: [u32; 2],
+    pub pattern: Vec<u8>,
+    pub plane_color: Vec<u8>,
+    pub layout: u32,
+}
+
+/// A non-negative rational rounded to the nearest integer, a half up: how the
+/// reader fills `black_levels` from a `RATIONAL` tag (`DEC-068` §1).
+fn rounded(r: Rational) -> u32 {
+    let (n, d) = (i64::from(r.num), i64::from(r.den));
+    ((2 * n + d) / (2 * d)) as u32
 }
 
 /// [`Expected`] from the writer's inputs, by `SPEC-061` §3's table.
@@ -86,7 +111,11 @@ pub fn expected(samples: &[u16], width: u32, height: u32, o: &WriteOptions<'_>) 
         width: w,
         height: h,
         samples: plane,
-        black_levels: o.black_level.to_vec(),
+        black_levels: if o.black_level_exact.is_empty() {
+            o.black_level.to_vec()
+        } else {
+            o.black_level_exact.iter().map(|&r| rounded(r)).collect()
+        },
         black_level_repeat_dim: o
             .black_level_repeat_dim
             .map(|[r, c]| [u32::from(r), u32::from(c)]),
@@ -101,6 +130,16 @@ pub fn expected(samples: &[u16], width: u32, height: u32, o: &WriteOptions<'_>) 
             o.opcode_list_2.map(<[u8]>::to_vec),
             o.opcode_list_3.map(<[u8]>::to_vec),
         ],
+        // DEC-090 item 4: the pattern is the caller's at every framing.
+        color_filter: o.cfa.map(|p| ExpectedCfa {
+            repeat_dim: p.repeat_dim.map(u32::from),
+            pattern: p.pattern.to_vec(),
+            plane_color: p.plane_color.to_vec(),
+            layout: 1,
+        }),
+        black_levels_exact: o.black_level_exact.to_vec(),
+        color_matrix_1: (!o.color_matrix_1.is_empty()).then(|| o.color_matrix_1.to_vec()),
+        as_shot_neutral: (!o.as_shot_neutral.is_empty()).then(|| o.as_shot_neutral.to_vec()),
     }
 }
 
@@ -217,6 +256,51 @@ pub fn check_round_trip(file: &[u8], want: &Expected) -> Result<(), Vec<String>>
             ),
         );
     }
+    let photometric = if want.color_filter.is_some() {
+        32803
+    } else {
+        34892
+    };
+    check(
+        "photometric",
+        sensor.photometric == photometric,
+        format!("got {}, want {photometric}", sensor.photometric),
+    );
+    let color_filter = sensor.color_filter.as_ref().map(|c| ExpectedCfa {
+        repeat_dim: c.repeat_dim,
+        pattern: c.pattern.clone(),
+        plane_color: c.plane_color.clone(),
+        layout: c.layout,
+    });
+    check(
+        "color_filter",
+        color_filter == want.color_filter,
+        format!("got {color_filter:?}, want {:?}", want.color_filter),
+    );
+    check(
+        "black_levels_exact",
+        sensor.black_levels_exact == want.black_levels_exact,
+        format!(
+            "got {:?}, want {:?}",
+            sensor.black_levels_exact, want.black_levels_exact
+        ),
+    );
+    check(
+        "color_matrix_1",
+        sensor.color_matrix_1 == want.color_matrix_1,
+        format!(
+            "got {:?}, want {:?}",
+            sensor.color_matrix_1, want.color_matrix_1
+        ),
+    );
+    check(
+        "as_shot_neutral",
+        sensor.as_shot_neutral == want.as_shot_neutral,
+        format!(
+            "got {:?}, want {:?}",
+            sensor.as_shot_neutral, want.as_shot_neutral
+        ),
+    );
     check(
         "malformed_tags",
         sensor.malformed_tags.is_empty(),
@@ -257,5 +341,29 @@ pub fn options_from_sensor<'a>(
     o.opcode_list_2 = sensor.opcode_list_2.as_deref();
     o.opcode_list_3 = sensor.opcode_list_3.as_deref();
     o.unique_camera_model = Some(model);
+    o
+}
+
+/// [`options_from_sensor`] for a colour (CFA) source (`SPEC-102` AC8): also its
+/// CFA, `ColorMatrix1`, `AsShotNeutral`, and its exact `BlackLevel` in place of
+/// the rounded one when the tag is `RATIONAL`. A test helper, not a public
+/// builder (that is SPEC-105's).
+pub fn cfa_options_from_sensor<'a>(
+    sensor: &'a Sensor,
+    framing: Framing,
+    model: &'a str,
+) -> WriteOptions<'a> {
+    let mut o = options_from_sensor(sensor, framing, model);
+    o.cfa = sensor.color_filter.as_ref().map(|c| {
+        let mut p = CfaPattern::new(c.repeat_dim.map(|d| d as u16), &c.pattern);
+        p.plane_color = &c.plane_color;
+        p
+    });
+    o.color_matrix_1 = sensor.color_matrix_1.as_deref().unwrap_or(&[]);
+    o.as_shot_neutral = sensor.as_shot_neutral.as_deref().unwrap_or(&[]);
+    if !sensor.black_levels_exact.is_empty() {
+        o.black_level = &[];
+        o.black_level_exact = &sensor.black_levels_exact;
+    }
     o
 }
