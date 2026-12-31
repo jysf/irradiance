@@ -1329,3 +1329,84 @@ fn held_mono_rewrites_declare_their_opcode_versions() {
         }
     }
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SPEC-102 AC1
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// The MD5 of each held mono file's re-write, in [`FRAMINGS`] order, recorded
+/// at fc9d135 before any `src/` change for SPEC-102 (whose CFA support must
+/// not move a mono byte).
+const HELD_MONO_MD5S: [(&str, [&str; 3]); 6] = [
+    (
+        "LEICA-Q2-MONO/L1021223.DNG",
+        [
+            "5a7f192316cd2e98505885dd7b3e7643",
+            "979a28003e5ff82cc2acf7d81c7e3fc8",
+            "aa156cc30e21015542f7a5e9a3ab3d65",
+        ],
+    ),
+    (
+        "LEICA-Q2-MONO/L1026016.DNG",
+        [
+            "41633414263ef075f344e76997bb8f41",
+            "5b2c4323fe5dd171e574f38b7dc2c338",
+            "723df78f3f6e2cc71810c640184ffc10",
+        ],
+    ),
+    (
+        "LEICA-Q2-MONO/L1026192.DNG",
+        [
+            "670707dca4062bf2bce1ff98868b9794",
+            "41fd262c25bd5f68dd7136cef42e5bfd",
+            "4f916e9d4e2a216fd642716e61ae4689",
+        ],
+    ),
+    (
+        "LEICA-M-MONOCHROM/L1000622.DNG",
+        [
+            "9f500520eac87427310d676ce57c47cd",
+            "9f500520eac87427310d676ce57c47cd",
+            "8bb91d0de0474c2ce2cd8b2fd874a87f",
+        ],
+    ),
+    (
+        "LEICA-M-MONOCHROM-TYP246/M2462362.DNG",
+        [
+            "f54aa8dd6c1a3b173c61b40865eb39a5",
+            "f54aa8dd6c1a3b173c61b40865eb39a5",
+            "df8dee980c87c51d529985b9d2bc3e01",
+        ],
+    ),
+    (
+        "PENTAX-K3III-MONO/K3III.DNG",
+        [
+            "c7b94a7dbe8e3970b5151ae02d2c91a9",
+            "4a61573bb310a26a64c28ed4e4d110e1",
+            "8a2ca7e8ddd007fafe3c73eace45d695",
+        ],
+    ),
+];
+
+#[test]
+fn ac1_held_mono_rewraps_are_byte_identical() {
+    // The same six files as SPEC-118's version table.
+    let listed: Vec<&str> = HELD_MONO_MD5S.iter().map(|f| f.0).collect();
+    let versions: Vec<&str> = HELD_MONO_VERSIONS.iter().map(|f| f.0).collect();
+    assert_eq!(listed, versions);
+    let mut moved = Vec::new();
+    for (path, want) in HELD_MONO_MD5S {
+        let Some((_, sensor, plane)) = source(path) else {
+            continue; // SKIP announced by name by CorpusFile::require
+        };
+        for (framing, want) in FRAMINGS.into_iter().zip(want) {
+            let file = written(path, &sensor, &plane, framing);
+            let got = md5::to_hex(&md5::hash(&file));
+            println!("AC1PIN {got} {path} {framing:?}");
+            if got != want {
+                moved.push(format!("{path} {framing:?}: got {got}, want {want}"));
+            }
+        }
+    }
+    assert!(moved.is_empty(), "{moved:#?}");
+}

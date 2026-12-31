@@ -2463,6 +2463,79 @@ fn round_trip_holds_with_a_preview() {
     assert_eq!(cases, 12);
 }
 
+/// `SPEC-102` AC1: the inputs of [`round_trip_holds_with_a_preview`], written:
+/// every framing, with and without every SPEC-081 field, with each preview
+/// colour. Restated here so that test stays as it was. `(name, file)`.
+fn preview_outputs() -> Vec<(String, Vec<u8>)> {
+    let (w, h) = (20, 14);
+    let samples = plane(w, h);
+    let block = exif_block::build_odd(EXIF_BLOCK_BASE, exif_block::Shape::Both);
+    let masked = masked();
+    let mut out = Vec::new();
+    for framing in FRAMINGS {
+        for with_meta in [false, true] {
+            for color in [JpegPreviewColor::YCbCr, JpegPreviewColor::Gray] {
+                let mut o = base_options();
+                o.framing = framing;
+                o.active_area = Some(margin_area());
+                o.black_level = &[64];
+                o.white_level = 60000;
+                o.default_crop = Some((
+                    DefaultCropOrigin { x: 1, y: 2 },
+                    DefaultCropSize {
+                        width: 9,
+                        height: 5,
+                    },
+                ));
+                if framing == Framing::FullSensor {
+                    o.masked_areas = &masked;
+                }
+                if with_meta {
+                    set_all_metadata(&mut o, &block, XMP_ODD);
+                }
+                o.preview = Some(preview(JPEG_ODD, color));
+                out.push((
+                    format!("{framing:?} meta {with_meta} {color:?}"),
+                    write(&samples, w, h, &o),
+                ));
+            }
+        }
+    }
+    out
+}
+
+/// `SPEC-102` AC1: a write with no CFA is byte-identical to `main`'s at the
+/// build's base. The MD5s were recorded at fc9d135, before any `src/` change
+/// for SPEC-102; the three oracle-2 pins above hold the no-preview outputs.
+#[test]
+fn ac1_mono_outputs_are_byte_identical_to_the_base() {
+    const PINNED: [&str; 12] = [
+        "d652d4c92b256e68c1a294516fa98fd0",
+        "def697251b3fad786cddbbbb72b2ae7d",
+        "90da513ca565509b9526bf4b61c8a257",
+        "29a05798279736e8d46d4ad81dd9e431",
+        "6613ee8dc58d6d5c2b0c91f613545781",
+        "64932550dd94837d13947e48c310c498",
+        "3d4fe6fa98b40d054c22acd058dfb821",
+        "2eec530a6554d60fdddcfef150e6cd4e",
+        "4617c7cd0902eab11c164ad390ba9a24",
+        "c46bfe840daacada3db9a1b961c03de0",
+        "d991febb9cbfe25d5dfd66282c0d8be1",
+        "a565aa746d1427ab072a66f652dc603a",
+    ];
+    let got: Vec<(String, String)> = preview_outputs()
+        .into_iter()
+        .map(|(name, file)| (name, md5::to_hex(&md5::hash(&file))))
+        .collect();
+    for (name, hex) in &got {
+        println!("AC1PIN {hex} {name}");
+    }
+    assert_eq!(got.len(), PINNED.len());
+    for ((name, hex), want) in got.iter().zip(PINNED) {
+        assert_eq!(hex, want, "{name}");
+    }
+}
+
 /// Oracle 4's comparison: `Ok` when the file's previews are exactly one
 /// `Ok` preview matching the caller's, otherwise what differs.
 fn check_preview(file: &[u8], jpeg: &[u8], color: JpegPreviewColor) -> Result<(), String> {
