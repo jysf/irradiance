@@ -220,7 +220,7 @@ handed over by the STAGE-039 orchestrator.
 | Rule vs the independent A–F form (the oracle below) | at most 1 ulp at every option set; 0 inputs more than 1 ulp |
 | Every `a·b + c` in `h` contracted to `mul_add` | 0 outputs differ, at every option set |
 | `h(l) · (1/h(w))` instead of the divide | at most 1 ulp, on 303 to 297,861 inputs per option set |
-| The post's literal form | more than 1 ulp off on 787,882,244 inputs at (1, 11.2), every input below about 6.0e-10 included; largest absolute error 6.0e-8 over the nine sets |
+| The post's literal form | more than 1 ulp off on 787,882,244 inputs at (1, 11.2), the largest of them about 6.08e-10; largest absolute error 6.0e-8 over the nine sets |
 | The same form in `f32` (a GPU port) | up to 5 ulps at (1, 11.2), 6 at (1, 4) and (1.3, 4); 16,777,216 ulps at w = 2⁻²⁴ |
 | Reinhard's `l / (w * w)` reordered to `l / w / w` (FU-2) | 0 outputs differ, at (1, 11.2), (1.3, 11.2), (1, 3), (1, 0.7), (1.7, 5.3), (0.37, 2.9), (1, 1e-3) and (1, 100) |
 
