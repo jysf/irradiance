@@ -70,11 +70,13 @@ mod blocks {
     // continues it.
     fn options_and_scratch(sensor: Sensor, raw: Vec<u16>) -> R {
         use irradiance::develop::{self, BlackLevels, DevelopOptions, Framing};
+        use irradiance::warp::WarpKernel;
 
         let mut options = DevelopOptions::default();
         options.framing = Framing::FullActiveArea;   // every recorded photosite, not DefaultCrop
         options.apply_orientation = false;           // stored pixel order
         options.warp_alpha = 0.5;                    // half the WarpRectilinear correction (0.0..=1.0)
+        options.warp_kernel = WarpKernel::CatmullRom; // sharper than the default Bilinear, and slower
         options.black_levels = BlackLevels::PerPosition;
 
         let (w, h) = develop::output_dimensions_with(&sensor, &options)?;
