@@ -129,7 +129,10 @@
 //! (its radial scale stays in `[0, 1]` and its optical centre is inside the
 //! image), and otherwise refused, typed, before any write
 //! ([`Error::UnsupportedWarpedFullActiveArea`], `DEC-059` §3, amending
-//! `DEC-058` §4). The colour develop ([`crate::color::develop_color_into`])
+//! `DEC-058` §4). [`DevelopOptions::warp_kernel`] (`SPEC-129`, `DEC-106`)
+//! chooses how that warp resamples: [`WarpKernel::Bilinear`], the default, or
+//! the sharper [`WarpKernel::CatmullRom`]; without a warp to apply it has no
+//! effect. The colour develop ([`crate::color::develop_color_into`])
 //! takes no options. No option changes any existing (input, options) output,
 //! so `DEVELOP_VERSION` is unchanged (`DEC-058` §5, `DEC-059` Consequences).
 //!
@@ -2334,6 +2337,8 @@ struct Plan<'a> {
     fix_bad_pixels: Option<u32>,
     /// `OpcodeList3`'s first `WarpRectilinear`, lerped, non-identity.
     warp: Option<crate::opcode::WarpRect>,
+    /// [`DevelopOptions::warp_kernel`], read only with a warp (`SPEC-129`).
+    warp_kernel: WarpKernel,
 }
 
 /// The one develop both public entries run (`DEC-060` §4). Validation order,
@@ -2506,6 +2511,7 @@ fn develop_core(
         out_width,
         fix_bad_pixels,
         warp,
+        warp_kernel: options.warp_kernel,
     };
 
     // Step 9 (`DEC-060` §2): after both lists are parsed, before any write.
@@ -2541,7 +2547,8 @@ fn develop_core(
 /// [`Error::UnsupportedWarpTangentialTerms`]) used to surface from
 /// `warp_framed_into`, after the normalization or strip workers had written
 /// the scratch; planned here they come before the first pass, and the passes
-/// reuse the plan.
+/// reuse the plan. The plan carries the develop's kernel down to
+/// [`warp_framed_planned`] (`SPEC-129`).
 fn prepare_radial(plan: &Plan<'_>) -> Result<Option<crate::warp::RadialPlan>, Error> {
     plan.warp
         .as_ref()
@@ -2551,6 +2558,7 @@ fn prepare_radial(plan: &Plan<'_>) -> Result<Option<crate::warp::RadialPlan>, Er
                 plan.geometry.active_width,
                 plan.geometry.active_height,
             )
+            .map(|radial| radial.with_kernel(plan.warp_kernel))
         })
         .transpose()
 }
@@ -2914,6 +2922,10 @@ fn warp_framed_into(
 /// [`prepare_radial`], before the first pass, and hands it down (`PATCH-010`).
 /// `None` is "no warp": nothing to evaluate, `dst` untouched; the passes only
 /// reach this with the plan of the warp they hold.
+///
+/// The plan's kernel (`SPEC-129`, `DEC-106` item 4) is chosen here, once per
+/// call: each kernel has its own [`framed_bands`] loop, so neither pays for a
+/// branch per pixel.
 fn warp_framed_planned(
     plan: Option<crate::warp::RadialPlan>,
     geometry: &Geometry,
@@ -2933,14 +2945,24 @@ fn warp_framed_planned(
     match plan {
         crate::warp::RadialPlan::Map(map) => {
             let map = map.with_stride(stride);
-            framed_bands(
-                geometry,
-                out_width,
-                dst,
-                threads,
-                |active_y| map.row(active_y),
-                |row, active_x| map.sample(active, row, active_x),
-            )
+            match map.kernel() {
+                WarpKernel::Bilinear => framed_bands(
+                    geometry,
+                    out_width,
+                    dst,
+                    threads,
+                    |active_y| map.row(active_y),
+                    |row, active_x| map.sample(active, row, active_x),
+                ),
+                WarpKernel::CatmullRom => framed_bands(
+                    geometry,
+                    out_width,
+                    dst,
+                    threads,
+                    |active_y| map.row(active_y),
+                    |row, active_x| map.sample_catmull_rom(active, row, active_x),
+                ),
+            }
         }
         crate::warp::RadialPlan::Identity => framed_bands(
             geometry,

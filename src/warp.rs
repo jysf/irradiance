@@ -68,12 +68,26 @@
 //! every coefficient finite, the optical centre inside the image and
 //! `0 <= f <= 1` on `r^2 in [0, 1]`, each source `c + f*(x - c)` is a convex
 //! combination of two points inside the image, so the clamp above never
-//! decides a pixel. A
+//! decides a pixel. That is a statement about the source position. Under
+//! [`WarpKernel::CatmullRom`] a position within a pixel of the edge still has
+//! outer taps outside the image, and those are clamped (`DEC-106`). A
 //! warp that fails the check is refused before any write. Under the standard
 //! crop the clamp behaves as described above, unchanged (`DEC-059` §4).
 //!
-//! # Kernel — bilinear (pre-registered rule, `## The design decision this
-//! spec rests on`)
+//! # Kernel — bilinear by default, Catmull-Rom on request
+//!
+//! [`WarpKernel`] names the two (`SPEC-129`, `DEC-106`).
+//! [`WarpKernel::Bilinear`] is the default and is what every entry point
+//! without a kernel argument uses. [`WarpKernel::CatmullRom`] is the cubic
+//! Hermite interpolant whose tangents are central differences, applied down
+//! the four columns and then across, over 4x4 samples in `f64`. Each tap is
+//! clamped into the image. It keeps more fine detail and more noise, can
+//! overshoot at a hard edge, and is rounded half up and clamped to
+//! `[0, 65535]`. The colour develop and the lateral chromatic-aberration step
+//! stay bilinear.
+//!
+//! ## Why bilinear came first (pre-registered rule, `SPEC-018`'s `## The
+//! design decision this spec rests on`)
 //!
 //! Bilinear is `SPEC-018`'s pre-registered FIRST choice, and it shipped
 //! because nothing measured argued for escalating past it — **not** because
@@ -95,8 +109,9 @@
 //! through this kernel, and `AC10` gives that check teeth — zeroing `kr1`
 //! moves the detected peak 339.5 px on `L1021223.DNG`'s coefficients,
 //! against a 20 px bar (measured by running the test, not carried forward
-//! from a document). Bicubic and Lanczos-3 remain the recorded, unimplemented
-//! alternatives; `DEC-024` records why chasing them would have been waste.
+//! from a document). `DEC-024` records why chasing a sharper kernel would have
+//! been waste then; `DEC-106` records what changed, and why the sharper kernel
+//! is an option and not the default. Lanczos-3 remains unimplemented.
 //!
 //! # Determinism (`DEC-002`)
 //!
@@ -109,7 +124,9 @@
 //! The transform: DNG 1.7.0.0 §6.4.1, provenance class 1 (published
 //! specification). The bilinear kernel: a standard, publicly-documented
 //! image-resampling technique (not read from any RAW-decoder
-//! implementation), provenance class 1. See `docs/provenance-ledger.md`.
+//! implementation), provenance class 1. The Catmull-Rom weights: derived from
+//! the cubic Hermite interpolant with central-difference tangents, class 1, no
+//! implementation read. See `docs/provenance-ledger.md`.
 
 use crate::opcode::WarpRect;
 use crate::Error;
@@ -358,22 +375,92 @@ fn bilinear_round(v: f64) -> u16 {
     rounded as u16
 }
 
-/// STUB (SPEC-129): bilinear's weights.
-#[cfg(test)]
+/// The Catmull-Rom weights of the taps at `-1, 0, 1, 2` for the fraction `t`
+/// (`DEC-106` item 3, in exactly this form): the cubic Hermite interpolant
+/// whose tangents are the central differences `(p[i+1] - p[i-1]) / 2`.
+#[inline(always)]
 fn catmull_rom_weights(t: f64) -> [f64; 4] {
-    [0.0, 1.0 - t, t, 0.0]
+    let t2 = t * t;
+    let t3 = t2 * t;
+    [
+        0.5 * (-t3 + 2.0 * t2 - t),
+        0.5 * (3.0 * t3 - 5.0 * t2 + 2.0),
+        0.5 * (-3.0 * t3 + 4.0 * t2 + t),
+        0.5 * (t3 - t2),
+    ]
 }
 
-/// STUB (SPEC-129): the bilinear sample.
-#[cfg(test)]
+/// `w · v`, summed first to last with no fused multiply-add (`DEC-106` item 3).
+#[inline(always)]
+fn weighted_sum([w0, w1, w2, w3]: [f64; 4], [v0, v1, v2, v3]: [f64; 4]) -> f64 {
+    w0 * v0 + w1 * v1 + w2 * v2 + w3 * v3
+}
+
+/// Catmull-Rom-sample `src` (a `width × height` plane at row stride `stride`)
+/// at `(x, y)` (`SPEC-129`, `DEC-106` item 3): the position clamped into the
+/// plane, the four columns of the 4x4 taps summed top to bottom, the four sums
+/// left to right, then [`bilinear_round`]. Each tap is clamped into
+/// `width × height`, never into the wider plane `stride` walks, so with `src`
+/// of at least `(height − 1)·stride + width` samples the `0` fallback never
+/// fires.
+#[inline(always)]
 fn catmull_rom_sample(
     src: &[u16],
     (width, height): (u32, u32),
-    _stride: usize,
+    stride: usize,
     x: f64,
     y: f64,
 ) -> u16 {
-    bilinear_sample(src, width, height, x, y)
+    let last_x = width.saturating_sub(1);
+    let last_y = height.saturating_sub(1);
+    let x = x.clamp(0.0, f64::from(last_x));
+    let y = y.clamp(0.0, f64::from(last_y));
+    let x0 = x.floor();
+    let y0 = y.floor();
+    let across = catmull_rom_weights(x - x0);
+    let down = catmull_rom_weights(y - y0);
+    // Inside `[0, last]` by the clamp, so the casts are exact (a NaN is 0).
+    let (x0, y0) = (x0 as u32, y0 as u32);
+
+    let to_usize = |v: u32| usize::try_from(v).unwrap_or(usize::MAX);
+    // The interior: no tap is clamped, so each row is four samples in a line.
+    // The same operations on the same operands as the clamped path below.
+    if x0 >= 1 && y0 >= 1 && last_x.saturating_sub(x0) >= 2 && last_y.saturating_sub(y0) >= 2 {
+        let r0 = to_usize(y0.saturating_sub(1))
+            .wrapping_mul(stride)
+            .wrapping_add(to_usize(x0.saturating_sub(1)));
+        let r1 = r0.wrapping_add(stride);
+        let r2 = r1.wrapping_add(stride);
+        let r3 = r2.wrapping_add(stride);
+        let line = |r: usize| {
+            src.get(r..r.wrapping_add(4))
+                .and_then(|s| <&[u16; 4]>::try_from(s).ok())
+        };
+        if let (Some(v0), Some(v1), Some(v2), Some(v3)) = (line(r0), line(r1), line(r2), line(r3)) {
+            let mut columns = [0.0f64; 4];
+            for ((((column, &a), &b), &c), &d) in columns.iter_mut().zip(v0).zip(v1).zip(v2).zip(v3)
+            {
+                *column = weighted_sum(down, [a, b, c, d].map(f64::from));
+            }
+            return bilinear_round(weighted_sum(across, columns));
+        }
+    }
+
+    let taps = |i: u32, last: u32| {
+        [
+            i.saturating_sub(1),
+            i,
+            i.saturating_add(1).min(last),
+            i.saturating_add(2).min(last),
+        ]
+        .map(to_usize)
+    };
+    let rows = taps(y0, last_y).map(|r| r.wrapping_mul(stride));
+    let columns = taps(x0, last_x).map(|c| {
+        let at = |r: usize| f64::from(src.get(r.wrapping_add(c)).copied().unwrap_or(0));
+        weighted_sum(down, rows.map(at))
+    });
+    bilinear_round(weighted_sum(across, columns))
 }
 
 /// Inverse-map destination pixel `(x, y)` to its source coordinate, per DNG
@@ -526,9 +613,13 @@ pub fn apply_warp_with_into(
     let row_len = usize::try_from(width).unwrap_or(usize::MAX);
     // The kernel is chosen here, outside the pixel loop (`DEC-106`).
     match kernel {
-        // STUB (SPEC-129): Catmull-Rom runs bilinear until the sampler lands.
-        WarpKernel::Bilinear | WarpKernel::CatmullRom => {
+        WarpKernel::Bilinear => {
             warp_rows(&map, dst, row_len, |row, x| map.sample(src, row, x));
+        }
+        WarpKernel::CatmullRom => {
+            warp_rows(&map, dst, row_len, |row, x| {
+                map.sample_catmull_rom(src, row, x)
+            });
         }
     }
 
@@ -722,6 +813,15 @@ impl RadialMap {
         let v01 = at(r1, x0);
         let v11 = at(r1, x1);
         bilinear_blend(v00, v10, v01, v11, taps.tx, taps.ty)
+    }
+
+    /// [`RadialMap::sample`] with the Catmull-Rom kernel (`SPEC-129`,
+    /// `DEC-106`): [`catmull_rom_sample`] over the same plane, stride and
+    /// extent, at the same [`RadialMap::source`].
+    #[inline(always)]
+    pub(crate) fn sample_catmull_rom(&self, src: &[u16], row: RadialRow, x: u32) -> u16 {
+        let (sx, sy) = self.source(row, x);
+        catmull_rom_sample(src, (self.width, self.height), self.stride, sx, sy)
     }
 
     /// The warped colour develop's three-plane sample (`SPEC-114`, `DEC-095`

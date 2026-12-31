@@ -49,10 +49,14 @@ struct Counting;
 thread_local! {
     static COUNTING: Cell<bool> = const { Cell::new(false) };
     static ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
+    /// The smallest size, in bytes, that counts.
+    static AT_LEAST: Cell<usize> = const { Cell::new(0) };
 }
 
-fn record() {
-    if COUNTING.try_with(Cell::get).unwrap_or(false) {
+fn record(size: usize) {
+    if COUNTING.try_with(Cell::get).unwrap_or(false)
+        && size >= AT_LEAST.try_with(Cell::get).unwrap_or(0)
+    {
         let _ = ALLOCATIONS.try_with(|c| c.set(c.get() + 1));
     }
 }
@@ -61,15 +65,15 @@ fn record() {
 // crate; every method forwards to `System` unchanged.
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        record();
+        record(layout.size());
         unsafe { System.alloc(layout) }
     }
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
-        record();
+        record(layout.size());
         unsafe { System.alloc_zeroed(layout) }
     }
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        record();
+        record(new_size);
         unsafe { System.realloc(ptr, layout, new_size) }
     }
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
@@ -80,8 +84,10 @@ unsafe impl GlobalAlloc for Counting {
 #[global_allocator]
 static GLOBAL: Counting = Counting;
 
-/// `f`'s result and the allocations this thread made while it ran.
-fn counted<T>(f: impl FnOnce() -> T) -> (T, usize) {
+/// `f`'s result and the allocations of at least `at_least` bytes this thread
+/// made while it ran.
+fn counted<T>(at_least: usize, f: impl FnOnce() -> T) -> (T, usize) {
+    AT_LEAST.with(|c| c.set(at_least));
     ALLOCATIONS.with(|c| c.set(0));
     COUNTING.with(|c| c.set(true));
     let out = f();
@@ -746,14 +752,16 @@ fn threads_and_scratch_agree() {
             let mut counts = Vec::new();
 
             let mut dst = vec![0u16; want.len()];
-            let (r, n) = counted(|| develop_with_into(s, src, &mut dst, &o));
+            let (r, n) = counted(0, || develop_with_into(s, src, &mut dst, &o));
             r.expect("develops");
             let len = scratch_len(s, &o).expect("a scratch length");
             counts.push((len, n));
 
             let mut scratch = vec![0xA5A5u16; len];
             dst.fill(0);
-            let (r, n) = counted(|| develop_with_scratch_into(s, src, &mut dst, &mut scratch, &o));
+            let (r, n) = counted(0, || {
+                develop_with_scratch_into(s, src, &mut dst, &mut scratch, &o)
+            });
             r.expect("develops");
             assert_eq!(dst, want, "{label}: scratch");
             assert_eq!(n, 0, "{label}: the scratch form allocates nothing");
@@ -763,9 +771,15 @@ fn threads_and_scratch_agree() {
                 dst.fill(0);
                 develop_with_into_threaded(s, src, &mut dst, &o, threads).expect("develops");
                 assert_eq!(dst, want, "{label}: {threads} threads");
-                // A second call, so nothing lazily initialised is counted.
-                let (r, n) = counted(|| develop_with_into_threaded(s, src, &mut dst, &o, threads));
+                // One buffer, the scratch, as for `Bilinear`. Spawning threads also
+                // makes small allocations whose number varies from run to
+                // run, so with threads only buffers of that size are counted.
+                let at_least = if threads == 1 { 0 } else { len * 2 };
+                let (r, n) = counted(at_least, || {
+                    develop_with_into_threaded(s, src, &mut dst, &o, threads)
+                });
                 r.expect("develops");
+                assert_eq!(n, 1, "{label}: {threads} threads allocate the scratch");
                 counts.push((len, n));
 
                 let mut scratch = vec![0xA5A5u16; len];
