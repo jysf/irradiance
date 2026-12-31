@@ -18,7 +18,7 @@ handoff:
   from_role: architect
   to_role: verifier             # implementer | verifier
   created_at: 2026-12-30
-  status: pending                  # pending | accepted | completed | rejected
+  status: completed                  # pending | accepted | completed | rejected
 
 task:
   spec_id: SPEC-129
@@ -46,19 +46,19 @@ repo:
 # write why in `notes` — then set `cost.metering_source: none` in
 # .repo-context.yaml so the gate stops asking. Do not invent a number.
 handback:
-  status: null                     # completed | blocked | rejected
-  agent: null                      # the model that ACTUALLY ran (message.model) —
+  status: completed                     # completed | blocked | rejected
+  agent: claude-opus-5-6                      # the model that ACTUALLY ran (message.model) —
                                    #   to_agent above is a prediction from tier_map
-  verdict: null                    # verify handoffs: approved | punch-list | rejected
-  basis: null                      # transcript | agent-result | slash-cost | api-usage | estimate
-  tokens_total: null               # REAL combined count — what cost-audit reads
-  estimated_usd: null              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
-  duration_minutes: null
-  branch: null
-  pr: null
-  completed_at: null               # YYYY-MM-DD
-  notes: null                      # if unusual; double-quote it — an unquoted " #" starts a YAML comment
-  synced_at: null                  # stamped by `just handback-sync` — do not edit
+  verdict: approved                    # verify handoffs: approved | punch-list | rejected
+  basis: transcript                      # transcript | agent-result | slash-cost | api-usage | estimate
+  tokens_total: 5407359               # REAL combined count — what cost-audit reads
+  estimated_usd: 3.80              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
+  duration_minutes: 29
+  branch: verify/spec-129-warp-kernel
+  pr: https://github.com/jysf/irradiance/pull/537
+  completed_at: 2026-12-30               # YYYY-MM-DD
+  notes: "A floor, taken before the handback commit. 25 messages, no subagents: input 52, cache writes 236,893 (236,893 of them 1-hour), cache reads 5,126,479, output 43,935. List rates per million, read from the pricing page: 4 in, 8 for 1-hour and 5 for 5-minute cache writes, 0.20 cache reads, 20 out. Verdict approved at 8327ded with FU-1 to FU-3."                      # if unusual; double-quote it — an unquoted " #" starts a YAML comment
+  synced_at: 2026-12-30
 ---
 
 # HANDOFF-269: Verify SPEC-129, a Catmull-Rom option for the lens-correction warp
@@ -142,7 +142,7 @@ this — it transcribes it. The reflection questions are part of completion.*
 
 ### Execution notes
 
-- **Branch / PR:** `verify/spec-129-warp-kernel`, PRURL
+- **Branch / PR:** `verify/spec-129-warp-kernel`, https://github.com/jysf/irradiance/pull/537
 - **Completed at:** 2026-12-30
 - **All acceptance criteria met?** yes, AC1 to AC10. Three follow-ups below, none ship-blocking.
 - **For `verify`:** ✅ **APPROVED at `8327ded`** (the PR 533 merge on `main`), with follow-ups.
@@ -241,11 +241,11 @@ Peak memory is about 372 MB for both kernels. At each thread count the threaded 
 
 ### Cost self-report
 
-- **Tokens (total):** TOKC (a floor)
-- **Estimated USD:** USD
-- **Duration (minutes):** about MIN
+- **Tokens (total):** 5,407,359 (a floor)
+- **Estimated USD:** 3.80
+- **Duration (minutes):** about 29
 - **Source of the number:** this session's transcript, one count per message id at its largest output, taken before the handback commit.
-  RATES
+  25 messages, no subagents: input 52, cache writes 236,893 (236,893 of them 1-hour), cache reads 5,126,479, output 43,935. List rates per million, read from the pricing page: 4 in, 8 for 1-hour and 5 for 5-minute cache writes, 0.20 cache reads, 20 out.
 
 ### Drift and new artifacts
 
