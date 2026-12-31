@@ -87,10 +87,20 @@ cost:
       duration_minutes: 36
       recorded_at: 2026-12-30
       notes: "Floor: transcript summed while the session was live. Priced at list rates; cache reads at 0.20 per million, 1-hour cache writes at 8."
+    - cycle: verify
+      handoff: HANDOFF-269
+      agent: claude-opus-5-6
+      interface: other
+      basis: transcript
+      tokens_total: 5407359
+      estimated_usd: 3.80
+      duration_minutes: 29
+      recorded_at: 2026-12-30
+      notes: "A floor, taken before the handback commit. 25 messages, no subagents: input 52, cache writes 236,893 (236,893 of them 1-hour), cache reads 5,126,479, output 43,935. List rates per million, read from the pricing page: 4 in, 8 for 1-hour and 5 for 5-minute cache writes, 0.20 cache reads, 20 out. Verdict approved at 8327ded with FU-1 to FU-3."
   totals:
-    tokens_total: 7543140
-    estimated_usd: 6.31
-    session_count: 2
+    tokens_total: 12950499
+    estimated_usd: 10.11
+    session_count: 3
 ---
 
 # SPEC-129: A Catmull-Rom option for the lens-correction warp
