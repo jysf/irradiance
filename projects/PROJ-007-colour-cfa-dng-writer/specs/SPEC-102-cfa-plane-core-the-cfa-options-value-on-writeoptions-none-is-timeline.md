@@ -9,5 +9,5 @@ Cycle prompts live in `prompts/SPEC-102-<cycle>.md`.
 
 - [x] **design**: completed 2026-11-28 in the PROJ-007 orchestrator session; not split (M), DEC-090 proposed, HANDOFF-214
 - [x] **build**: prompt `prompts/SPEC-102-build.md` (HANDOFF-214), 2026-12-31, PR 543. Every pin matched; dng_validate at the bar for all ten files.
-- [ ] **verify**: prompt pending (waiting on build)
+- [x] **verify**: prompt `prompts/SPEC-102-verify.md` (HANDOFF-271), 2026-12-31, approved at `5a9dde3` with FU-1 to FU-3; a cold session
 - [ ] **ship**: prompt pending (waiting on verify)

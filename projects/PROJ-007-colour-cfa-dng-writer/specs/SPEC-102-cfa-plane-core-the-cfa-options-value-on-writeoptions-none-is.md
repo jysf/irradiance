@@ -6,7 +6,7 @@
 task:
   id: SPEC-102
   type: story                      # epic | story | task | bug | chore
-  cycle: design                    # frame | design | build | verify | ship
+  cycle: verify  # frame | design | build | verify | ship
   blocked: false
   priority: medium                 # critical | high | medium | low
   complexity: M                    # XS | S | M | L | XL | XXL — the EXPECTED size, set at design
@@ -85,10 +85,30 @@ cost:
       duration_minutes: null
       recorded_at: 2026-12-31
       notes: "Design refresh against main 95fbf89, in a session that also did the head-to-head comparison (PR 535). It cannot be split from that work, so it is not metered here; STAGE-035's orchestration_cost names it at the stage close."
+    - cycle: build
+      handoff: HANDOFF-214
+      agent: claude-opus-5-6
+      interface: other
+      basis: transcript
+      tokens_total: 8872395
+      estimated_usd: 7.15
+      duration_minutes: 34
+      recorded_at: 2026-12-31
+      notes: "Floor: transcript summed while the session was live, plus one compaction call. Priced at list rates; cache reads at 0.20 per million, 1-hour cache writes at 8."
+    - cycle: verify
+      handoff: HANDOFF-271
+      agent: claude-opus-5-6
+      interface: other
+      basis: transcript
+      tokens_total: 7144185
+      estimated_usd: 4.54
+      duration_minutes: 20
+      recorded_at: 2026-12-31
+      notes: "Floor: transcript summed while the session was live. Priced per component at the claude-opus-5-6 rates HANDOFF-214 records (4 in, 8 for 1-hour cache writes, 0.20 for cache reads, 20 out, per million)."
   totals:
-    tokens_total: 0
-    estimated_usd: 0
-    session_count: 2
+    tokens_total: 16016580
+    estimated_usd: 11.69
+    session_count: 4
 ---
 
 
