@@ -31,7 +31,8 @@
 //!   unclamped plane [`crate::color::srgb_linear_plane_f32_into`] emits
 //!   (`DEC-079`) rolls off through [`ToneMapCurve::ExtendedReinhard`] or
 //!   [`ToneMapCurve::Hable`] (`SPEC-127`, `DEC-107`) instead of clipping at
-//!   white.
+//!   white. Hable's constants A to F are tunable through
+//!   [`ToneMapOptions::hable`] (`SPEC-130`, `DEC-108`).
 //! - [`encode_srgb16_from_f32_into`] / [`encode_srgb8_from_f32_into`] —
 //!   **display-referred** 16-bit / 8-bit sRGB from **display-linear** `f32`,
 //!   such as [`tone_map_f32_into`]'s output (`SPEC-128`, `DEC-105`): each
@@ -49,7 +50,7 @@
 //! determinism follows from the committed integer table, not from matching a
 //! runtime float; the tone map's follows from basic `f64` operations
 //! (`+ − × ÷`, no fused multiply-add, one cast to `f32`), for both curves, as
-//! the colour path's does (`DEC-033`, `DEC-089`, `DEC-107`). The `f32` encoders' quantiser is one exact
+//! the colour path's does (`DEC-033`, `DEC-089`, `DEC-107`, `DEC-108`). The `f32` encoders' quantiser is one exact
 //! `f64` product and one rounding before the integer lookup (`DEC-105`).
 //! [`TONE_MAP_VERSION`] names the tone map's arithmetic and the `f32`
 //! encoders' quantiser.
@@ -219,7 +220,10 @@ pub enum ToneMapCurve {
     /// `D = 0.20` (toe strength), `E = 0.02` (toe numerator),
     /// `F = 0.30` (toe denominator) and linear white `W = 11.2`, normalised by
     /// its value at the white point, so the white point maps to 1.0. `W` is
-    /// the shared [`ToneMapOptions::white_point`], default 11.2.
+    /// the shared [`ToneMapOptions::white_point`], default 11.2. These
+    /// constants are the default [`ToneMapOptions::hable`]; any other
+    /// accepted set is evaluated in the general form [`tone_map_f32_into`]
+    /// documents (`SPEC-130`, `DEC-108`).
     ///
     /// The literal form subtracts `E/F` from a quotient that tends to `E/F`
     /// as `x` goes to 0, so it cancels near zero: at `1e-30` it gives 0,
@@ -265,11 +269,90 @@ impl ToneMapCurve {
     }
 }
 
+/// The six constants of [`ToneMapCurve::Hable`] (`SPEC-130`, `DEC-108`),
+/// with the names Hable's 2010 post gives them.
+///
+/// `#[non_exhaustive]` (`DEC-058`): build one from [`Default`] and set the
+/// fields. The default is the post's set, and [`ToneMapOptions::default`]
+/// carries it.
+///
+/// | Field | Post's name | Default | Accepted |
+/// |---|---|---|---|
+/// | `a` | A, shoulder strength | `0.15` | finite, `2^-24..=2^24` |
+/// | `b` | B, linear strength | `0.50` | finite, `2^-24..=2^24` |
+/// | `c` | C, linear angle | `0.10` | finite, `2^-24..=1` |
+/// | `d` | D, toe strength | `0.20` | finite, `2^-24..=2^24` |
+/// | `e` | E, toe numerator | `0.02` | finite, `0..=2^24` (`-0.0` acts as `0.0`) |
+/// | `f` | F, toe denominator | `0.30` | finite, `2^-24..=2^24` |
+///
+/// and jointly `E < F·C`, with `F·C` the `f64` product. The white point `W`
+/// is not here: it is the shared [`ToneMapOptions::white_point`].
+///
+/// # Why these ranges
+///
+/// Over a common denominator the operator is `N(t) / (F·G(t))` with
+/// `N(t) = t(p·t + q)`, `G(t) = t(A·t + B) + D·F`, `p = (F − E)·A` and
+/// `q = (F·C − E)·B`. With A, B, D and F positive, `G > 0` for `t ≥ 0`, and
+/// the derivative has the sign of `(pB − qA)·t² + 2pDF·t + qDF`. `E < F·C`
+/// makes the constant term positive, and `C ≤ 1` makes the leading
+/// coefficient `ABF(1 − C)` non-negative (and `p` positive), so every
+/// coefficient is non-negative and the curve is strictly increasing from 0 on
+/// all of `t ≥ 0`, at every exposure and white point. The magnitude bounds
+/// keep every intermediate a normal finite `f64`. A set outside these ranges
+/// is refused with [`Error::InvalidHableConstant`], checked in the order A, B,
+/// C, D, E, F and then `E < F·C` (which names `'E'`), and only when the curve
+/// is [`ToneMapCurve::Hable`].
+///
+/// # Which arithmetic
+///
+/// At exactly the defaults (all six fields equal) the curve is `DEC-107`'s
+/// integer form, unchanged, so Hable's default output is the one `SPEC-127`
+/// ships. Every other set takes the general form [`tone_map_f32_into`]
+/// documents, with `F·C` computed exactly. The two forms are each within 1
+/// `f32` ulp of the exact operator but are not bit-identical: a set one `f64`
+/// ulp away from the defaults takes the general form and may differ from the
+/// default output by 1 ulp on a few inputs.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct HableConstants {
+    /// A, shoulder strength. Default `0.15`; finite, in
+    /// [`TONE_MAP_PARAM_MIN`]`..=`[`TONE_MAP_PARAM_MAX`].
+    pub a: f64,
+    /// B, linear strength. Default `0.50`; finite, in
+    /// [`TONE_MAP_PARAM_MIN`]`..=`[`TONE_MAP_PARAM_MAX`].
+    pub b: f64,
+    /// C, linear angle. Default `0.10`; finite, in
+    /// [`TONE_MAP_PARAM_MIN`]`..=1.0`.
+    pub c: f64,
+    /// D, toe strength. Default `0.20`; finite, in
+    /// [`TONE_MAP_PARAM_MIN`]`..=`[`TONE_MAP_PARAM_MAX`].
+    pub d: f64,
+    /// E, toe numerator. Default `0.02`; finite, in
+    /// `0.0..=`[`TONE_MAP_PARAM_MAX`], and below `F·C`.
+    pub e: f64,
+    /// F, toe denominator. Default `0.30`; finite, in
+    /// [`TONE_MAP_PARAM_MIN`]`..=`[`TONE_MAP_PARAM_MAX`].
+    pub f: f64,
+}
+
+impl Default for HableConstants {
+    fn default() -> Self {
+        HableConstants {
+            a: 0.15,
+            b: 0.50,
+            c: 0.10,
+            d: 0.20,
+            e: 0.02,
+            f: 0.30,
+        }
+    }
+}
+
 /// The options of [`tone_map_f32_into`] (`DEC-089` §1, §4).
 ///
 /// `#[non_exhaustive]` (`DEC-058`): build one from [`Default`] and set the
-/// fields. The default is extended Reinhard, exposure 1.0 and the curve's own
-/// white point.
+/// fields. The default is extended Reinhard, exposure 1.0, the curve's own
+/// white point and Hable's published constants.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct ToneMapOptions {
@@ -286,6 +369,10 @@ pub struct ToneMapOptions {
     /// curve's own [`ToneMapCurve::default_white_point`], so switching the
     /// curve switches the default.
     pub white_point: Option<f64>,
+    /// Hable's constants A to F (`SPEC-130`, `DEC-108`). Read, and checked,
+    /// only by [`ToneMapCurve::Hable`]; extended Reinhard ignores them.
+    /// Default [`HableConstants::default`], the 2010 post's set.
+    pub hable: HableConstants,
 }
 
 impl Default for ToneMapOptions {
@@ -294,6 +381,7 @@ impl Default for ToneMapOptions {
             curve: ToneMapCurve::ExtendedReinhard,
             exposure: 1.0,
             white_point: None,
+            hable: HableConstants::default(),
         }
     }
 }
@@ -325,6 +413,104 @@ fn extended_reinhard(x: f32, e: f64, w: f64) -> f32 {
 /// near zero.
 fn hable_h(t: f64) -> f64 {
     (t * (42.0 * t + 5.0)) / (t * (45.0 * t + 150.0) + 18.0)
+}
+
+/// Veltkamp's split of `a` into a high half of at most 26 significant bits
+/// and the exact remainder, by `2^27 + 1` (`DEC-108` §4).
+fn split(a: f64) -> (f64, f64) {
+    let c = 134_217_729.0 * a;
+    let hi = c - (c - a);
+    (hi, a - hi)
+}
+
+/// Dekker's exact product (1971), in basic operations only (`DEC-108` §4):
+/// `(a * b, lo)` with `a * b + lo` equal to the real product exactly, for
+/// every accepted `F` and `C`. Do not replace it with `mul_add`, and do not
+/// rearrange it: the tuned determinism hashes pin this operation order.
+fn two_product(a: f64, b: f64) -> (f64, f64) {
+    let (ah, al) = split(a);
+    let (bh, bl) = split(b);
+    let p = a * b;
+    (p, ((ah * bh - p) + ah * bl + al * bh) + al * bl)
+}
+
+/// Whether `value` is finite and in the closed range `[lo, hi]`.
+fn in_closed_range(value: f64, lo: f64, hi: f64) -> bool {
+    value.is_finite() && (lo..=hi).contains(&value)
+}
+
+/// `DEC-108` §2's checks, in its order: A, B, C, D, E, F against their own
+/// ranges, then the joint `E < F·C` with the `f64` product. The first failure
+/// is returned.
+fn check_hable_constants(k: &HableConstants) -> Result<(), Error> {
+    for (constant, value, lo, hi) in [
+        ('A', k.a, TONE_MAP_PARAM_MIN, TONE_MAP_PARAM_MAX),
+        ('B', k.b, TONE_MAP_PARAM_MIN, TONE_MAP_PARAM_MAX),
+        ('C', k.c, TONE_MAP_PARAM_MIN, 1.0),
+        ('D', k.d, TONE_MAP_PARAM_MIN, TONE_MAP_PARAM_MAX),
+        ('E', k.e, 0.0, TONE_MAP_PARAM_MAX),
+        ('F', k.f, TONE_MAP_PARAM_MIN, TONE_MAP_PARAM_MAX),
+    ] {
+        if !in_closed_range(value, lo, hi) {
+            return Err(Error::InvalidHableConstant { constant, value });
+        }
+    }
+    // Every field is finite here, so `>=` is the exact negation of `<`.
+    if k.e >= k.f * k.c {
+        return Err(Error::InvalidHableConstant {
+            constant: 'E',
+            value: k.e,
+        });
+    }
+    Ok(())
+}
+
+/// The general form's once-per-call coefficients (`DEC-108` §4), for a
+/// constant set other than the defaults.
+struct HableGeneral {
+    p: f64,
+    q: f64,
+    a: f64,
+    b: f64,
+    df: f64,
+}
+
+impl HableGeneral {
+    /// `p = (F - E) * A`, `q = ((fch - E) + fcl) * B` with
+    /// `(fch, fcl) = two_product(F, C)`, and `df = D * F`, in that order.
+    fn new(k: &HableConstants) -> Self {
+        let p = (k.f - k.e) * k.a;
+        let (fch, fcl) = two_product(k.f, k.c);
+        let q = ((fch - k.e) + fcl) * k.b;
+        let df = k.d * k.f;
+        HableGeneral {
+            p,
+            q,
+            a: k.a,
+            b: k.b,
+            df,
+        }
+    }
+
+    /// `g(t) = (t * (p * t + q)) / (t * (A * t + B) + df)`: `F` times the
+    /// operator. The committed tuned hashes pin this operation order: do not
+    /// rearrange it, and do not contract it to `mul_add`, which moves outputs.
+    fn g(&self, t: f64) -> f64 {
+        (t * (self.p * t + self.q)) / (t * (self.a * t + self.b) + self.df)
+    }
+}
+
+/// Hable at a tuned constant set for one sample, in `DEC-107` §3's order with
+/// the general form's `g`. `gw` is `general.g(w)`, computed once per call.
+fn hable_tuned(x: f32, e: f64, w: f64, general: &HableGeneral, gw: f64) -> f32 {
+    if x <= 0.0 {
+        return 0.0;
+    }
+    let l = f64::from(x) * e;
+    if l >= w {
+        return 1.0;
+    }
+    (general.g(l) / gw) as f32
 }
 
 /// Hable for one sample, in `DEC-107` §3's exact order. `hw` is `hable_h(w)`,
@@ -384,8 +570,29 @@ fn hable(x: f32, e: f64, w: f64, hw: f64) -> f32 {
 /// ```
 ///
 /// `h` is the post's operator over a common denominator, free of the literal
-/// form's cancellation near zero; `h(w)` is computed once per call. There is
-/// no built-in exposure bias. Below `w` the `f64` ratio stays below 1.0,
+/// form's cancellation near zero; `h(w)` is computed once per call. That is
+/// the rule at the default [`ToneMapOptions::hable`]. At any other
+/// [`HableConstants`] (`SPEC-130`, `DEC-108`), with `A` to `F` its fields,
+/// once per call, in `f64` basic operations in this order:
+///
+/// ```text
+/// split(a)          = (hi, a - hi)   with c = 134217729.0 * a and hi = c - (c - a)
+/// two_product(a, b) = (a * b, ((ah * bh - a * b) + ah * bl + al * bh) + al * bl)
+///                     with (ah, al) = split(a), (bh, bl) = split(b)
+///
+/// p          = (F - E) * A
+/// (fch, fcl) = two_product(F, C)
+/// q          = ((fch - E) + fcl) * B
+/// df         = D * F
+/// g(t)       = (t * (p * t + q)) / (t * (A * t + B) + df)
+/// ```
+///
+/// and per sample the same steps with `g` for `h`:
+/// `out = (g(l) / g(w)) as f32`. `g` is `F` times the operator, which cancels
+/// in the ratio; `two_product(F, C)` is Dekker's exact product, so
+/// `F·C − E` does not cancel when `E` is close to `F·C`. Unlike the integer
+/// form, this form is not blind to fused multiply-add: contracting it moves
+/// outputs, so none is used. There is no built-in exposure bias. Below `w` the `f64` ratio stays below 1.0,
 /// since `h` is strictly increasing, but the cast can round it to exactly 1.0
 /// just below `w`: at the defaults `11.2f32`, which is below the `f64` 11.2,
 /// gives 1.0. So the output never exceeds 1.0 and reaches it at or just below
@@ -420,8 +627,12 @@ fn hable(x: f32, e: f64, w: f64, hw: f64) -> f32 {
 ///    infinite or outside [`TONE_MAP_PARAM_MIN`]`..=`[`TONE_MAP_PARAM_MAX`].
 /// 2. [`Error::InvalidToneMapWhitePoint`] if `options.white_point` is
 ///    `Some(w)` with `w` out of that range. `None` is never refused.
-/// 3. [`Error::OutputBufferWrongLength`] if `dst.len() != src.len()`.
-/// 4. [`Error::NonFiniteToneMapInput`] naming the lowest index of `src`
+/// 3. [`Error::InvalidHableConstant`], only when `options.curve` is
+///    [`ToneMapCurve::Hable`], naming the first of `options.hable`'s
+///    constants outside its range ([`HableConstants`]), in the order A to F,
+///    or `'E'` if `E < F·C` fails.
+/// 4. [`Error::OutputBufferWrongLength`] if `dst.len() != src.len()`.
+/// 5. [`Error::NonFiniteToneMapInput`] naming the lowest index of `src`
 ///    holding NaN or ±inf. The input is scanned in full before the first
 ///    write.
 pub fn tone_map_f32_into(
@@ -440,6 +651,9 @@ pub fn tone_map_f32_into(
         Some(w) => w,
         None => options.curve.default_white_point(),
     };
+    if options.curve == ToneMapCurve::Hable {
+        check_hable_constants(&options.hable)?;
+    }
     require_matching_length(src.len(), dst.len())?;
     if let Some(index) = src.iter().position(|v| !v.is_finite()) {
         return Err(Error::NonFiniteToneMapInput { index });
@@ -450,10 +664,20 @@ pub fn tone_map_f32_into(
                 *out = extended_reinhard(x, e, w);
             }
         }
-        ToneMapCurve::Hable => {
+        // DEC-108 §5: exactly the defaults keep DEC-107's integer form, so
+        // Hable's default output does not move; every other set takes the
+        // general form.
+        ToneMapCurve::Hable if options.hable == HableConstants::default() => {
             let hw = hable_h(w);
             for (out, &x) in dst.iter_mut().zip(src.iter()) {
                 *out = hable(x, e, w, hw);
+            }
+        }
+        ToneMapCurve::Hable => {
+            let general = HableGeneral::new(&options.hable);
+            let gw = general.g(w);
+            for (out, &x) in dst.iter_mut().zip(src.iter()) {
+                *out = hable_tuned(x, e, w, &general, gw);
             }
         }
     }
@@ -613,7 +837,8 @@ pub fn encode_srgb8_from_f32_into(src: &[f32], dst: &mut [u8]) -> Result<(), Err
 mod tests {
     use super::{
         encode_srgb16_into, encode_srgb8_into, hable_h, quantise_unit_f32, to_linear_f32_into,
-        ToneMapCurve, ToneMapOptions, TONE_MAP_PARAM_MAX, TONE_MAP_PARAM_MIN, TONE_MAP_VERSION,
+        two_product, HableConstants, ToneMapCurve, ToneMapOptions, TONE_MAP_PARAM_MAX,
+        TONE_MAP_PARAM_MIN, TONE_MAP_VERSION,
     };
     use crate::tone_table::{SRGB_ENCODE_16, SRGB_ENCODE_8};
     use crate::Error;
@@ -885,6 +1110,8 @@ mod tests {
         assert_eq!(d.curve, ToneMapCurve::ExtendedReinhard);
         assert_eq!(d.exposure.to_bits(), 1.0f64.to_bits());
         assert_eq!(d.white_point, None);
+        // SPEC-130 AC1: the Hable constants default to the post's.
+        assert_eq!(d.hable, HableConstants::default());
         assert_eq!(ToneMapCurve::default(), ToneMapCurve::ExtendedReinhard);
         assert_eq!(
             ToneMapCurve::ExtendedReinhard
@@ -893,6 +1120,96 @@ mod tests {
             4.0f64.to_bits()
         );
         assert_eq!(TONE_MAP_VERSION, "1");
+    }
+
+    #[test]
+    fn hable_constants_default_is_the_posts() {
+        // SPEC-130 AC1, DEC-108 §1: the 2010 post's values, by bits.
+        let k = HableConstants::default();
+        for (got, want) in [
+            (k.a, 0.15f64),
+            (k.b, 0.50),
+            (k.c, 0.10),
+            (k.d, 0.20),
+            (k.e, 0.02),
+            (k.f, 0.30),
+        ] {
+            assert_eq!(got.to_bits(), want.to_bits(), "{got} is not {want}");
+        }
+        assert_eq!(ToneMapOptions::default().hable, k);
+    }
+
+    /// `2^k` built from its bits, for `k` in the normal exponent range.
+    fn pow2(k: i64) -> f64 {
+        let biased = u64::try_from(1023 + k).unwrap();
+        assert!((1..2047).contains(&biased), "2^{k} is not a normal f64");
+        f64::from_bits(biased << 52)
+    }
+
+    /// A normal, positive `f64` as `(m, e)` with `v = m * 2^e` and `m` its
+    /// 53-bit integer mantissa, read from the bits.
+    fn mantissa_exponent(v: f64) -> (i128, i64) {
+        assert!(v.is_normal() && v > 0.0, "{v:e} is not a positive normal");
+        let bits = v.to_bits();
+        let field = i64::try_from(bits >> 52).unwrap();
+        let m = i128::from(bits & ((1u64 << 52) - 1)) | (1i128 << 52);
+        (m, field - 1075)
+    }
+
+    #[test]
+    fn two_product_is_exact() {
+        // SPEC-130 AC7, DEC-108 §4: Dekker's product returns a * b and its
+        // exact rounding error.
+        let (hi, lo) = two_product(0.3, 0.1);
+        assert_eq!(hi.to_bits(), 0.03f64.to_bits());
+        assert_eq!(lo.to_bits(), 0x3c3e_b851_eb85_1eb8);
+        assert_eq!(lo, 1.665_334_536_937_734_7e-18);
+        let one_up = 1.0 + pow2(-52);
+        let (hi, lo) = two_product(one_up, one_up);
+        assert_eq!(hi.to_bits(), (1.0 + pow2(-51)).to_bits());
+        assert_eq!(lo.to_bits(), pow2(-104).to_bits());
+        let (hi, lo) = two_product(pow2(27) + 1.0, pow2(27) - 1.0);
+        assert_eq!(hi.to_bits(), pow2(54).to_bits());
+        assert_eq!(lo.to_bits(), (-1.0f64).to_bits());
+        let (hi, lo) = two_product(pow2(24), 1.0);
+        assert_eq!(hi.to_bits(), pow2(24).to_bits());
+        assert_eq!(lo.to_bits(), 0.0f64.to_bits());
+
+        // The grid: 64 values from 2^-24 by a factor 1.69, every pair. The
+        // residual R = m_a * m_b - m_h * 2^(eh - ea - eb) is exact in i128,
+        // and lo must be R * 2^(ea + eb).
+        let mut grid = Vec::with_capacity(64);
+        let mut v = TONE_MAP_PARAM_MIN;
+        for _ in 0..64 {
+            grid.push(v);
+            v *= 1.69;
+        }
+        assert!(grid.iter().all(|&v| v <= TONE_MAP_PARAM_MAX));
+        let mut pairs = 0usize;
+        let mut inexact = 0usize;
+        for &a in &grid {
+            for &b in &grid {
+                pairs += 1;
+                let (hi, lo) = two_product(a, b);
+                assert_eq!(hi.to_bits(), (a * b).to_bits(), "{a:e} * {b:e}");
+                let (ma, ea) = mantissa_exponent(a);
+                let (mb, eb) = mantissa_exponent(b);
+                let (mh, eh) = mantissa_exponent(hi);
+                let shift = u32::try_from(eh - ea - eb).unwrap();
+                let r = ma * mb - (mh << shift);
+                let want = (r as f64) * pow2(ea + eb);
+                assert!(
+                    lo == want,
+                    "two_product({a:e}, {b:e}) = ({hi:e}, {lo:e}); the residual is {want:e}"
+                );
+                if r != 0 {
+                    inexact += 1;
+                }
+            }
+        }
+        assert_eq!(pairs, 4096);
+        // The grid has teeth: most products are inexact, so lo is not 0.
+        assert!(inexact > 2048, "only {inexact} inexact products");
     }
 
     #[test]

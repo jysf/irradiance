@@ -43,7 +43,8 @@ use irradiance::ifd::{Container, Rational, Sensor};
 use irradiance::plane::unpack_into;
 use irradiance::tone::{
     encode_srgb16_from_f32_into, encode_srgb16_into, encode_srgb8_from_f32_into, encode_srgb8_into,
-    to_linear_f32_into, tone_map_f32_into, ToneMapCurve, ToneMapOptions, TONE_MAP_VERSION,
+    to_linear_f32_into, tone_map_f32_into, HableConstants, ToneMapCurve, ToneMapOptions,
+    TONE_MAP_VERSION,
 };
 use tiff::Order;
 
@@ -1387,6 +1388,241 @@ fn non_dyadic_tone_map_determinism_red_proof() {
         TONE_MAP_NON_DYADIC_COMMITTED,
         "Reinhard with l / w / w no longer reproduces the non-dyadic hash: SPEC-127's probe was wrong"
     );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Tunable Hable constants (`SPEC-130` AC10, `DEC-108`)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// A constant set: the post's, with the given fields.
+fn hable_kset(a: f64, b: f64, c: f64, d: f64, e: f64, f: f64) -> HableConstants {
+    let mut k = HableConstants::default();
+    k.a = a;
+    k.b = b;
+    k.c = c;
+    k.d = d;
+    k.e = e;
+    k.f = f;
+    k
+}
+
+/// The two tuned hash option sets: K1 (the GDC set) at exposure 1 and white
+/// point `None` (11.2), and K6 (E `2^-40` below `F·C`) at exposure 1.3 and
+/// white point 4.
+fn hable_tuned_option_sets() -> [ToneMapOptions; 2] {
+    let mut k1 = ToneMapOptions::default();
+    k1.curve = ToneMapCurve::Hable;
+    k1.hable = hable_kset(0.22, 0.30, 0.10, 0.20, 0.01, 0.30);
+    let mut k6 = k1;
+    k6.hable = hable_kset(
+        0.15,
+        0.50,
+        0.10,
+        0.20,
+        0.03 * (1.0 - 1.0 / 1_099_511_627_776.0),
+        0.30,
+    );
+    k6.exposure = 1.3;
+    k6.white_point = Some(4.0);
+    [k1, k6]
+}
+
+fn hable_tuned_hashes(input: &[f32]) -> [u64; 2] {
+    let [a, b] = hable_tuned_option_sets();
+    [
+        hash_f32(&tone_map_output(input, &a)),
+        hash_f32(&tone_map_output(input, &b)),
+    ]
+}
+
+/// Recorded on macOS arm64 at `SPEC-130`'s build; the CI matrix asserts them
+/// on ubuntu-latest x86_64 too. Never edit one to make a run pass; a new value
+/// needs a `TONE_MAP_VERSION` bump in the same change.
+const HABLE_TUNED_COMMITTED: [u64; 2] = [0x0ec1_de1a_ad9a_bfe9, 0x0aa6_4e5f_4aa5_eabf];
+
+#[test]
+fn hable_tuned_hash_matches_committed() {
+    assert_eq!(TONE_MAP_VERSION, "1", "recorded at TONE_MAP_VERSION 1");
+    let input = tone_map_input();
+    assert!(input.iter().any(|&v| v < 0.0), "the input holds a negative");
+    assert!(
+        input.iter().any(|&v| v > 4.0 && v < 11.2),
+        "the input holds a value in (4, 11.2)"
+    );
+    assert!(
+        input.iter().any(|&v| v >= 11.2),
+        "the input holds a value >= 11.2"
+    );
+    let actual = hable_tuned_hashes(&input);
+    eprintln!(
+        "hable tuned K1 {:#018x} K6-exposure-1.3-white-4 {:#018x}",
+        actual[0], actual[1]
+    );
+    assert_eq!(
+        actual, HABLE_TUNED_COMMITTED,
+        "tuned Hable hashes diverged from the committed constants"
+    );
+}
+
+/// Dekker's exact product, as `DEC-108` §4 writes it, for the mutants.
+fn tuned_two_product(a: f64, b: f64) -> (f64, f64) {
+    let split = |v: f64| {
+        let c = 134_217_729.0 * v;
+        let hi = c - (c - v);
+        (hi, v - hi)
+    };
+    let (ah, al) = split(a);
+    let (bh, bl) = split(b);
+    let p = a * b;
+    (p, ((ah * bh - p) + ah * bl + al * bh) + al * bl)
+}
+
+/// Which variant of `DEC-108` §4's general form a tuned mutant evaluates.
+#[derive(Clone, Copy)]
+enum TunedForm {
+    /// The rule as written: the mutants' base.
+    Rule,
+    /// T2: `q = (F * C - E) * B`, the rounded product.
+    RoundedFc,
+    /// Every `a·b + c` in `g` contracted to a fused multiply-add.
+    Fused,
+}
+
+/// The general form for one input, at `options`' constants.
+fn tuned_mutant(x: f32, options: &ToneMapOptions, form: TunedForm) -> f32 {
+    let k = options.hable;
+    let e = options.exposure;
+    let w = options.white_point.unwrap_or(11.2);
+    let p = (k.f - k.e) * k.a;
+    let (fch, fcl) = tuned_two_product(k.f, k.c);
+    let q = match form {
+        TunedForm::RoundedFc => (k.f * k.c - k.e) * k.b,
+        TunedForm::Rule | TunedForm::Fused => ((fch - k.e) + fcl) * k.b,
+    };
+    let df = k.d * k.f;
+    let g = |t: f64| match form {
+        TunedForm::Fused => (t * p.mul_add(t, q)) / t.mul_add(k.a.mul_add(t, k.b), df),
+        TunedForm::Rule | TunedForm::RoundedFc => (t * (p * t + q)) / (t * (k.a * t + k.b) + df),
+    };
+    if x <= 0.0 {
+        return 0.0;
+    }
+    let l = f64::from(x) * e;
+    if l >= w {
+        return 1.0;
+    }
+    (g(l) / g(w)) as f32
+}
+
+/// T5: the coefficients in `f64`, then the rule in `f32`.
+fn tuned_f32_mutant(x: f32, options: &ToneMapOptions) -> f32 {
+    let k = options.hable;
+    let w = options.white_point.unwrap_or(11.2);
+    let (fch, fcl) = tuned_two_product(k.f, k.c);
+    let p = ((k.f - k.e) * k.a) as f32;
+    let q = (((fch - k.e) + fcl) * k.b) as f32;
+    let (a, b, df) = (k.a as f32, k.b as f32, (k.d * k.f) as f32);
+    let g = |t: f32| (t * (p * t + q)) / (t * (a * t + b) + df);
+    if x <= 0.0 {
+        return 0.0;
+    }
+    let l = x * (options.exposure as f32);
+    if f64::from(l) >= w {
+        return 1.0;
+    }
+    g(l) / g(w as f32)
+}
+
+#[test]
+fn hable_tuned_determinism_red_proof() {
+    let input = tone_map_input();
+    assert_eq!(
+        hable_tuned_hashes(&input),
+        HABLE_TUNED_COMMITTED,
+        "control run must reproduce the committed tuned Hable hashes before the red-proof means anything"
+    );
+    let sets = hable_tuned_option_sets();
+    for (i, o) in sets.iter().enumerate() {
+        let truth = tone_map_output(&input, o);
+        // The mutants' base is the rule: with no fault it reproduces the hash.
+        let base: Vec<f32> = input
+            .iter()
+            .map(|&x| tuned_mutant(x, o, TunedForm::Rule))
+            .collect();
+        assert_eq!(hash_f32(&base), HABLE_TUNED_COMMITTED[i], "the base at {i}");
+        // T5: the rule in f32.
+        let mutant: Vec<f32> = input.iter().map(|&x| tuned_f32_mutant(x, o)).collect();
+        eprintln!(
+            "tuned Hable option set {i}: the f32 mutant differs on {} samples",
+            differing(&mutant, &truth)
+        );
+        assert_ne!(
+            hash_f32(&mutant),
+            HABLE_TUNED_COMMITTED[i],
+            "tuned Hable hash {i} blind to f32 arithmetic"
+        );
+        assert_ne!(
+            hash_f32(&one_lsb_flipped(truth)),
+            HABLE_TUNED_COMMITTED[i],
+            "tuned Hable hash {i} blind to a one-bit output change"
+        );
+    }
+    // HABLE_TUNED_COMMITTED[0] moves under T1, the constants ignored.
+    let [k1, _] = sets;
+    let ignored: Vec<f32> = input
+        .iter()
+        .map(|&x| hable_mutant(x, &k1, hable_h_rule, 1.0, None))
+        .collect();
+    assert_ne!(
+        hash_f32(&ignored),
+        HABLE_TUNED_COMMITTED[0],
+        "tuned Hable hash 0 blind to the constants being ignored"
+    );
+
+    // HABLE_TUNED_COMMITTED[1] moves under T2, the rounded F·C (measured at
+    // build: it changes 603 of the 5,742 samples).
+    let [_, k6] = sets;
+    let rounded: Vec<f32> = input
+        .iter()
+        .map(|&x| tuned_mutant(x, &k6, TunedForm::RoundedFc))
+        .collect();
+    assert_ne!(
+        hash_f32(&rounded),
+        HABLE_TUNED_COMMITTED[1],
+        "tuned Hable hash 1 blind to the rounded F·C"
+    );
+
+    // AC10's two rows that the build dropped, pinned as the findings they
+    // are (as SPEC-127 pinned SPEC-101/FU-2's closure). Contracting every
+    // a·b + c in g to a fused multiply-add changes no sample of the hash
+    // input at either tuned set, so no hash can see it: the source scan's
+    // mul_add ban is the pin. The general form at the default constants
+    // changes no sample at either of HABLE_COMMITTED's option sets, so that
+    // hash cannot see the switch dropped: AC1's two pinned inputs are the pin.
+    // If either equality ever fails, the build's measurement was wrong.
+    for (i, o) in sets.iter().enumerate() {
+        let fused: Vec<f32> = input
+            .iter()
+            .map(|&x| tuned_mutant(x, o, TunedForm::Fused))
+            .collect();
+        assert_eq!(
+            hash_f32(&fused),
+            HABLE_TUNED_COMMITTED[i],
+            "the fused form now changes a sample of tuned hash {i}: add it as a red-proof row"
+        );
+    }
+    for (i, mut o) in hable_option_sets().into_iter().enumerate() {
+        o.hable = HableConstants::default();
+        let general: Vec<f32> = input
+            .iter()
+            .map(|&x| tuned_mutant(x, &o, TunedForm::Rule))
+            .collect();
+        assert_eq!(
+            hash_f32(&general),
+            HABLE_COMMITTED[i],
+            "the general form at the defaults now changes a sample of HABLE_COMMITTED[{i}]: add it as a red-proof row"
+        );
+    }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

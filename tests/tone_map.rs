@@ -8,6 +8,10 @@
 //! its anchors, range and order, the tiny inputs the literal form cancels on,
 //! exposure, the shared clamp and refusals, its 11.2 default and its rustdoc.
 //!
+//! `SPEC-130` adds Hable's tunable constants (`DEC-108`): the defaults keep
+//! the integer form, the anchors at tuned sets, range and order, the constant
+//! checks and their order, and the constants' rustdoc.
+//!
 //! Tier A only: every input is built in-test. The independent-form oracle and
 //! its red-proof are in `tests/tone_map_oracle.rs`; the cross-arch hashes are
 //! in `tests/determinism.rs`.
@@ -16,7 +20,8 @@
 mod tone_map_sweep;
 
 use irradiance::tone::{
-    tone_map_f32_into, ToneMapCurve, ToneMapOptions, TONE_MAP_PARAM_MAX, TONE_MAP_PARAM_MIN,
+    tone_map_f32_into, HableConstants, ToneMapCurve, ToneMapOptions, TONE_MAP_PARAM_MAX,
+    TONE_MAP_PARAM_MIN,
 };
 use irradiance::Error;
 use tone_map_sweep::{sweep_finite_values, sweep_values, SWEEP_CASES_PER_OPTION_SET};
@@ -321,9 +326,12 @@ fn nothing_is_written_on_any_refusal() {
     let mut bad_last = good;
     bad_last[7] = f32::NAN;
 
-    let cases: [(&str, &[f32], usize, ToneMapOptions); 4] = [
+    let mut bad_a = hable(1.0, None);
+    bad_a.hable.a = f64::NAN;
+    let cases: [(&str, &[f32], usize, ToneMapOptions); 5] = [
         ("exposure", &good, 8, opts(f64::NAN, None)),
         ("white point", &good, 8, opts(1.0, Some(-1.0))),
+        ("Hable constant", &good, 8, bad_a),
         ("length", &good, 9, ToneMapOptions::default()),
         ("non-finite input", &bad_last, 8, ToneMapOptions::default()),
     ];
@@ -386,6 +394,7 @@ fn slices_give_bit_identical_output() {
         ToneMapOptions::default(),
         opts(2.0, Some(1.0)),
         hable(1.0, None),
+        hable_k(k1_gdc(), 1.0, None),
     ] {
         let whole = bits(&map(&src, &o));
         for &at in &splits {
@@ -439,6 +448,9 @@ fn rustdoc_states_the_contract() {
         "(t * (42.0 * t + 5.0)) / (t * (45.0 * t + 150.0) + 18.0)",
         "h(l) / h(w)",
         "11.2",
+        "two_product(F, C)",
+        "(t * (p * t + q)) / (t * (A * t + B) + df)",
+        "InvalidHableConstant",
     ] {
         assert!(
             doc.contains(phrase),
@@ -450,20 +462,26 @@ fn rustdoc_states_the_contract() {
 #[test]
 fn every_sign_and_exponent_never_panics() {
     // AC7, the fuzz substitute (DEC-089 §7): both signs x all 256 exponents x
-    // nine mantissas x five option sets x both curves (SPEC-127 AC8), one
-    // sample per call.
+    // nine mantissas x five option sets x both curves (SPEC-127 AC8), and
+    // Hable at K6, K7 and K8 (SPEC-130 AC8), one sample per call.
+    let corners = [
+        (1.0, None),
+        (TONE_MAP_PARAM_MIN, Some(TONE_MAP_PARAM_MIN)),
+        (TONE_MAP_PARAM_MAX, Some(TONE_MAP_PARAM_MAX)),
+        (TONE_MAP_PARAM_MAX, Some(TONE_MAP_PARAM_MIN)),
+        (TONE_MAP_PARAM_MIN, Some(TONE_MAP_PARAM_MAX)),
+    ];
     let mut option_sets = Vec::new();
     for curve in [ToneMapCurve::ExtendedReinhard, ToneMapCurve::Hable] {
-        for (e, w) in [
-            (1.0, None),
-            (TONE_MAP_PARAM_MIN, Some(TONE_MAP_PARAM_MIN)),
-            (TONE_MAP_PARAM_MAX, Some(TONE_MAP_PARAM_MAX)),
-            (TONE_MAP_PARAM_MAX, Some(TONE_MAP_PARAM_MIN)),
-            (TONE_MAP_PARAM_MIN, Some(TONE_MAP_PARAM_MAX)),
-        ] {
+        for (e, w) in corners {
             let mut o = opts(e, w);
             o.curve = curve;
             option_sets.push(o);
+        }
+    }
+    for k in [k6_degen(), k7_big(), k8_small()] {
+        for (e, w) in corners {
+            option_sets.push(hable_k(k, e, w));
         }
     }
     let values = sweep_values();
@@ -494,7 +512,7 @@ fn every_sign_and_exponent_never_panics() {
         let finite: Vec<f32> = values.iter().copied().filter(|v| v.is_finite()).collect();
         assert_eq!(bits(&map(&finite, o)), bits(&per_sample), "{o:?}");
     }
-    assert_eq!(cases, 46_080);
+    assert_eq!(cases, 115_200);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -709,6 +727,398 @@ fn hable_rustdoc_states_the_source() {
         assert!(
             doc.contains(phrase),
             "the Hable variant's rustdoc does not state {phrase:?}"
+        );
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Tunable Hable constants (`SPEC-130`, `DEC-108`)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// A constant set: the post's, with the given fields.
+fn kset(a: f64, b: f64, c: f64, d: f64, e: f64, f: f64) -> HableConstants {
+    let mut k = HableConstants::default();
+    k.a = a;
+    k.b = b;
+    k.c = c;
+    k.d = d;
+    k.e = e;
+    k.f = f;
+    k
+}
+
+/// `2^24` and `2^-24`, the accepted range's ends.
+const BIG: f64 = TONE_MAP_PARAM_MAX;
+const SMALL: f64 = TONE_MAP_PARAM_MIN;
+
+/// K1, the set commonly quoted from the GDC 2010 slides.
+fn k1_gdc() -> HableConstants {
+    kset(0.22, 0.30, 0.10, 0.20, 0.01, 0.30)
+}
+
+/// K2, the post's with E 0.
+fn k2_e0() -> HableConstants {
+    kset(0.15, 0.50, 0.10, 0.20, 0.0, 0.30)
+}
+
+/// K3, the post's with C 1.
+fn k3_c1() -> HableConstants {
+    kset(0.15, 0.50, 1.0, 0.20, 0.02, 0.30)
+}
+
+/// K6, the post's with E `2^-40` below `F·C` (built as the spec writes it).
+fn k6_degen() -> HableConstants {
+    kset(
+        0.15,
+        0.50,
+        0.10,
+        0.20,
+        0.03 * (1.0 - 1.0 / 1_099_511_627_776.0),
+        0.30,
+    )
+}
+
+/// K7: A, B, D, F `2^24`, C 1, E 0.
+fn k7_big() -> HableConstants {
+    kset(BIG, BIG, 1.0, BIG, 0.0, BIG)
+}
+
+/// K8: A to D and F `2^-24`, E 0.
+fn k8_small() -> HableConstants {
+    kset(SMALL, SMALL, SMALL, SMALL, 0.0, SMALL)
+}
+
+/// Hable at constants `k`, exposure `e` and white point `w`.
+fn hable_k(k: HableConstants, e: f64, w: Option<f64>) -> ToneMapOptions {
+    let mut o = hable(e, w);
+    o.hable = k;
+    o
+}
+
+/// `next_down` and `next_up` of a positive finite `f64`, by bits.
+fn next_down(v: f64) -> f64 {
+    f64::from_bits(v.to_bits() - 1)
+}
+fn next_up(v: f64) -> f64 {
+    f64::from_bits(v.to_bits() + 1)
+}
+
+/// Set the constant named `letter` to `value`.
+fn with_constant(mut k: HableConstants, letter: char, value: f64) -> HableConstants {
+    match letter {
+        'A' => k.a = value,
+        'B' => k.b = value,
+        'C' => k.c = value,
+        'D' => k.d = value,
+        'E' => k.e = value,
+        'F' => k.f = value,
+        _ => panic!("no constant {letter}"),
+    }
+    k
+}
+
+/// Run Hable at `k` on a pre-filled `dst`; on a refusal, assert `dst` is
+/// untouched.
+fn hable_call(k: HableConstants) -> Result<(), Error> {
+    let sentinel = f32::from_bits(0x3f12_3456);
+    let src = [0.5f32, 1.0, 2.0, 4.0];
+    let mut dst = [sentinel; 4];
+    let r = tone_map_f32_into(&src, &mut dst, &hable_k(k, 1.0, None));
+    if r.is_err() {
+        assert!(
+            dst.iter().all(|v| v.to_bits() == sentinel.to_bits()),
+            "{k:?}: dst was written on a refusal"
+        );
+    }
+    r
+}
+
+/// Assert `r` is `InvalidHableConstant` naming `letter` with `value` as given.
+#[track_caller]
+fn assert_hable_refusal(r: Result<(), Error>, letter: char, value: f64, context: &str) {
+    match r {
+        Err(Error::InvalidHableConstant {
+            constant,
+            value: got,
+        }) => {
+            assert_eq!(constant, letter, "{context}: wrong constant");
+            assert!(same_value(got, value), "{context}: carried {got:e}");
+        }
+        other => panic!("{context}: expected InvalidHableConstant {letter}, got {other:?}"),
+    }
+}
+
+#[test]
+fn hable_default_constants_take_the_integer_form() {
+    // SPEC-130 AC1: at the defaults the integer form is used; the general form
+    // gives the last bit one higher at both inputs.
+    let x = f32::from_bits(0x008f_31cc);
+    assert_eq!(map(&[x], &hable(1.0, None))[0].to_bits(), 0x0036_daa0);
+    let x = f32::from_bits(0x0080_060a);
+    assert_eq!(map(&[x], &hable(1.0, Some(4.0)))[0].to_bits(), 0x0044_c2a0);
+    // The same, with the defaults set explicitly.
+    let o = hable_k(HableConstants::default(), 1.0, None);
+    assert_eq!(
+        map(&[f32::from_bits(0x008f_31cc)], &o)[0].to_bits(),
+        0x0036_daa0
+    );
+}
+
+#[test]
+fn hable_tuned_anchors_are_exact() {
+    // SPEC-130 AC2: exact output bits, from the design probe.
+    let src = [1e-30f32, 0.5, 1.0, 2.0, 4.0, 8.0, 11.2, 12.0];
+    let want = [
+        0x0cf9_7271u32,
+        0x3e8c_b72f,
+        0x3eec_d039,
+        0x3f2a_b652,
+        0x3f57_0ea7,
+        0x3f75_bf6b,
+        0x3f80_0000,
+        0x3f80_0000,
+    ];
+    assert_eq!(bits(&map(&src, &hable_k(k1_gdc(), 1.0, None))), want);
+
+    let src = [0.5f32, 1.0, 2.0, 4.0];
+    let want = [0x3ea7_814eu32, 0x3f0c_f2f4, 0x3f4b_3667, 0x3f80_0000];
+    assert_eq!(bits(&map(&src, &hable_k(k1_gdc(), 1.0, Some(4.0)))), want);
+
+    let src = [1e-30f32, 0.5, 1.0];
+    let want = [0x0000_030eu32, 0x3e0f_be73, 0x3e8c_b504];
+    assert_eq!(bits(&map(&src, &hable_k(k6_degen(), 1.0, None))), want);
+
+    // The six single-field sets at x = 1, and the default for contrast.
+    let d = HableConstants::default();
+    for (letter, value, want) in [
+        ('A', 0.22, 0x3eba_ccd6u32),
+        ('B', 0.30, 0x3ebd_7656),
+        ('C', 0.20, 0x3ec7_3d4a),
+        ('D', 0.30, 0x3e95_ab38),
+        ('E', 0.01, 0x3ea9_92b0),
+        ('F', 0.40, 0x3e9e_8281),
+    ] {
+        let o = hable_k(with_constant(d, letter, value), 1.0, None);
+        assert_eq!(map(&[1.0], &o)[0].to_bits(), want, "{letter} {value}");
+    }
+    assert_eq!(map(&[1.0], &hable(1.0, None))[0].to_bits(), 0x3e9b_cd48);
+}
+
+#[test]
+fn hable_tuned_output_is_in_range_and_monotonic() {
+    // SPEC-130 AC3: K1, K2, K3, K6, K7 and K8 at the nine option sets.
+    let src = strided_sweep();
+    for k in [k1_gdc(), k2_e0(), k3_c1(), k6_degen(), k7_big(), k8_small()] {
+        for base in nine_hable_configs() {
+            let mut o = base;
+            o.hable = k;
+            let out = map(&src, &o);
+            for (x, y) in src.iter().zip(&out) {
+                assert!(
+                    (0.0..=1.0).contains(y) && y.to_bits() != 0x8000_0000,
+                    "{o:?}: {x:e} -> {y:e} is outside [0, 1]"
+                );
+            }
+            for (pair, xs) in out.windows(2).zip(src.windows(2)) {
+                assert!(
+                    pair[0] <= pair[1],
+                    "{o:?}: decreasing step {:e} -> {:e} at inputs {:e}, {:e}",
+                    pair[0],
+                    pair[1],
+                    xs[0],
+                    xs[1]
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn hable_constants_are_range_checked() {
+    // SPEC-130 AC5, DEC-108 §2: each constant's own range, inclusive, and
+    // the joint condition E < F·C.
+    let d = HableConstants::default();
+    let bad_common = [
+        ("NaN", f64::NAN),
+        ("+inf", f64::INFINITY),
+        ("-inf", f64::NEG_INFINITY),
+        ("0.0", 0.0),
+        ("-1.0", -1.0),
+    ];
+    for letter in ['A', 'B', 'D', 'F'] {
+        let mut bad: Vec<(&str, f64)> = bad_common.to_vec();
+        bad.push(("next_down(2^-24)", next_down(SMALL)));
+        bad.push(("next_up(2^24)", next_up(BIG)));
+        for (label, value) in bad {
+            assert_hable_refusal(
+                hable_call(with_constant(d, letter, value)),
+                letter,
+                value,
+                &format!("{letter} {label}"),
+            );
+        }
+        for value in [SMALL, BIG] {
+            let mut k = with_constant(d, letter, value);
+            if letter == 'F' && value == SMALL {
+                // At the default E, 2^-24 * 0.1 is below 0.02: the joint test
+                // refuses it, so it is accepted with E 0.
+                assert_hable_refusal(hable_call(k), 'E', d.e, "F 2^-24, default E");
+                k.e = 0.0;
+            }
+            let r = hable_call(k);
+            assert!(r.is_ok(), "{letter} {value:e} is in range, got {r:?}");
+        }
+    }
+
+    let mut bad_c: Vec<(&str, f64)> = bad_common
+        .iter()
+        .copied()
+        .filter(|(l, _)| *l != "-1.0")
+        .collect();
+    bad_c.push(("next_down(2^-24)", next_down(SMALL)));
+    bad_c.push(("next_up(1.0)", next_up(1.0)));
+    for (label, value) in bad_c {
+        assert_hable_refusal(
+            hable_call(with_constant(d, 'C', value)),
+            'C',
+            value,
+            &format!("C {label}"),
+        );
+    }
+    let r = hable_call(with_constant(d, 'C', 1.0));
+    assert!(r.is_ok(), "C 1.0 is in range, got {r:?}");
+    let small_c = with_constant(d, 'C', SMALL);
+    assert_hable_refusal(hable_call(small_c), 'E', d.e, "C 2^-24, default E");
+    let r = hable_call(with_constant(small_c, 'E', 0.0));
+    assert!(r.is_ok(), "C 2^-24 with E 0 is accepted, got {r:?}");
+
+    for (label, value) in [
+        ("-subnormal", -f64::from_bits(1)),
+        ("-1.0", -1.0),
+        ("NaN", f64::NAN),
+        ("+inf", f64::INFINITY),
+        ("-inf", f64::NEG_INFINITY),
+        ("next_up(2^24)", next_up(BIG)),
+    ] {
+        assert_hable_refusal(
+            hable_call(with_constant(d, 'E', value)),
+            'E',
+            value,
+            &format!("E {label}"),
+        );
+    }
+    for value in [0.0, -0.0] {
+        let r = hable_call(with_constant(d, 'E', value));
+        assert!(r.is_ok(), "E {value:e} is accepted, got {r:?}");
+    }
+    let src = strided_sweep();
+    assert_eq!(
+        bits(&map(&src, &hable_k(with_constant(d, 'E', -0.0), 1.0, None))),
+        bits(&map(&src, &hable_k(with_constant(d, 'E', 0.0), 1.0, None))),
+        "E -0.0 acts as 0.0"
+    );
+
+    // The joint condition, with F·C the f64 product (0.03 at the defaults).
+    assert_eq!((d.f * d.c).to_bits(), 0.03f64.to_bits());
+    assert_hable_refusal(
+        hable_call(with_constant(d, 'E', 0.03)),
+        'E',
+        0.03,
+        "E = F·C",
+    );
+    let below = 0.029_999_999_999_999_995;
+    assert_eq!(below, next_down(0.03));
+    let r = hable_call(with_constant(d, 'E', below));
+    assert!(r.is_ok(), "E one f64 below F·C is accepted, got {r:?}");
+}
+
+#[test]
+fn hable_constant_refusals_come_in_rule_order() {
+    // SPEC-130 AC5's order bullet, DEC-108 §2, §3: A to F, then the joint
+    // test; the constants third, after exposure and white point and before
+    // the length and the input scan.
+    let d = HableConstants::default();
+    let mut both = with_constant(d, 'A', f64::NAN);
+    both.f = f64::NAN;
+    assert_hable_refusal(hable_call(both), 'A', f64::NAN, "A and F both bad");
+    let mut joint_and_f = with_constant(d, 'E', 1.0);
+    joint_and_f.f = f64::NAN;
+    assert_hable_refusal(hable_call(joint_and_f), 'F', f64::NAN, "E 1.0 with F NaN");
+
+    let bad_a = with_constant(d, 'A', -1.0);
+    let src = [1.0f32, 2.0, f32::NAN, 0.5];
+    let mut exact = [0.0f32; 4];
+    let mut short = [0.0f32; 3];
+
+    let r = tone_map_f32_into(&src, &mut short, &hable_k(bad_a, 1.0, Some(0.0)));
+    assert!(
+        matches!(r, Err(Error::InvalidToneMapWhitePoint { .. })),
+        "{r:?}"
+    );
+    let r = tone_map_f32_into(&src, &mut short, &hable_k(bad_a, 0.0, Some(0.0)));
+    assert!(
+        matches!(r, Err(Error::InvalidToneMapExposure { .. })),
+        "{r:?}"
+    );
+    let r = tone_map_f32_into(&src, &mut short, &hable_k(bad_a, 1.0, None));
+    assert_hable_refusal(r, 'A', -1.0, "bad A with a wrong-length dst");
+    let r = tone_map_f32_into(&src, &mut exact, &hable_k(bad_a, 1.0, None));
+    assert_hable_refusal(r, 'A', -1.0, "bad A with a NaN input");
+}
+
+#[test]
+fn reinhard_ignores_the_hable_constants() {
+    // SPEC-130 AC5's last bullet, DEC-108 §3: extended Reinhard never reads
+    // the constants, so an all-NaN set is not checked.
+    let nan = f64::NAN;
+    let k = kset(nan, nan, nan, nan, nan, nan);
+    let src = strided_sweep();
+    for (e, w) in [(1.0, None), (1.3, Some(11.2)), (2.0, Some(1.0))] {
+        let plain = opts(e, w);
+        let mut with_nan = plain;
+        with_nan.hable = k;
+        assert_eq!(with_nan.curve, ToneMapCurve::ExtendedReinhard);
+        assert_eq!(bits(&map(&src, &with_nan)), bits(&map(&src, &plain)));
+    }
+}
+
+#[test]
+fn hable_constants_rustdoc_states_the_contract() {
+    // SPEC-130 AC12: the doc comment directly above `pub struct
+    // HableConstants` (its attributes between are skipped).
+    let source = include_str!("../src/tone.rs");
+    let lines: Vec<&str> = source.lines().collect();
+    let at = lines
+        .iter()
+        .position(|l| l.starts_with("pub struct HableConstants"))
+        .expect("src/tone.rs declares pub struct HableConstants");
+    let doc: Vec<&str> = lines[..at]
+        .iter()
+        .rev()
+        .skip_while(|l| l.trim_start().starts_with("#["))
+        .take_while(|l| l.trim_start().starts_with("///"))
+        .map(|l| l.trim_start().trim_start_matches("///"))
+        .collect();
+    let doc: String = doc.into_iter().rev().collect::<Vec<_>>().join("\n");
+    for phrase in [
+        "shoulder strength",
+        "linear strength",
+        "linear angle",
+        "toe strength",
+        "toe numerator",
+        "toe denominator",
+        "0.15",
+        "0.50",
+        "0.10",
+        "0.20",
+        "0.02",
+        "0.30",
+        "E < F·C",
+        "DEC-107",
+    ] {
+        assert!(
+            doc.contains(phrase),
+            "HableConstants's rustdoc does not state {phrase:?}"
         );
     }
 }

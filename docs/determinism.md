@@ -54,6 +54,7 @@ local kernel mutants (each reverted) also went red: the `to_linear_f32_into` div
 | `tone::encode_srgb16_into` / `encode_srgb8_into` | integer lookup into the committed `tone_table` (the `powf` ran once, in the generator) | not hashed here; integer by construction |
 | `tone::tone_map_f32_into` (`SPEC-101`, `DEC-089`) | `f64` basic operations only, in a fixed order: `l = f64::from(x)·e`, then `(l·(1 + l/(w·w))) / (1 + l)`, one IEEE round-to-nearest-even cast to `f32`; `x ≤ 0 → +0.0`, `l ≥ w → 1.0`. No `a·b + c` pair, so nothing an FMA could fuse (the source scan bans `.mul_add(`), no transcendental. | **measured** (`SPEC-101`): two hashes on the colour fixture's `f32` plane plus the AC7 sweep, below. |
 | `tone::tone_map_f32_into` with `ToneMapCurve::Hable` (`SPEC-127`, `DEC-107`) | `f64` basic operations only, in a fixed order: `h(t) = (t·(42t + 5)) / (t·(45t + 150) + 18)`, `l = f64::from(x)·e`, then `h(l) / h(w)` with `h(w)` computed once per call, one IEEE round-to-nearest-even cast to `f32`; `x ≤ 0 → +0.0`, `l ≥ w → 1.0`. Every coefficient is an integer, exact in `f64`. No fused multiply-add (the source scan bans `mul_add` in the method and path forms; the design probe found contracting every `a·b + c` in `h` changes 0 outputs anyway), no transcendental. | **measured** (`SPEC-127`): two hashes, below. |
+| `tone::tone_map_f32_into` with `ToneMapCurve::Hable` at tuned constants (`SPEC-130`, `DEC-108`) | at exactly the default `HableConstants` the integer form above, unchanged. At any other set, `f64` basic operations only, in a fixed order, once per call: `p = (F − E)·A`, `(fch, fcl) = two_product(F, C)` (Dekker's exact product with the split by `2²⁷ + 1`), `q = ((fch − E) + fcl)·B`, `df = D·F`; then `g(t) = (t·(p·t + q)) / (t·(A·t + B) + df)` and per sample `g(l) / g(w)` with `g(w)` once per call, one IEEE round-to-nearest-even cast to `f32`; `x ≤ 0 → +0.0`, `l ≥ w → 1.0`. No transcendental and no fused multiply-add (the source scan bans `mul_add`). Unlike the integer form this one is not FMA-blind: the design probe found contracting every `a·b + c` in `g` moves 1,823 outputs by 1 ulp at the GDC set at white point 11.2, over every non-negative finite `f32`. | **measured** (`SPEC-130`): two hashes, below. |
 | `tone::encode_srgb16_from_f32_into` / `encode_srgb8_from_f32_into` (`SPEC-128`, `DEC-105`) | one exact `f64` product and one rounding per sample, `(f64::from(x) * 65535.0 + 0.5) as u16` with `x <= 0 -> 0` and `x >= 1 -> 65535`, then the integer lookup into the committed `tone_table`. The product needs at most 40 significant bits, so it is exact and an FMA could not change it either; no transcendental. | **measured** (`SPEC-128`): four hashes, below. |
 | `color.rs` — the sensor-geometry plane `srgb_linear_plane_into` / `srgb_linear_plane_f32_into` (`SPEC-091`), whose `u16` pixels are `develop_color_into`'s pixels before the crop | `f64`, committed-constant matrices, basic ops only (`+ − × ÷`, polynomials as `n·n·n`), no FMA, no transcendental — `DEC-033`; the unclamped `f32` form adds one `f64 ÷ 65535` and one IEEE round-to-nearest-even cast to `f32` | **measured** (`SPEC-091`): the colour fixture below, dual-illuminant so the convergent interpolation (`DEC-076`) runs. |
 | `color.rs` — the crop/orient sink of `develop_color_into` / `develop_color_f32_into`, and `to_srgb_linear_into` | the same `f64` arithmetic; the crop is a rearrangement, `develop_color_f32_into` one more `f32 ÷` | **not hashed separately.** Same arithmetic as the measured plane (`develop_color_into`'s pixels are the plane's, cut to the crop: `tests/linear_plane.rs` AC1), but no fixture hashes these outputs themselves. |
@@ -189,6 +190,34 @@ Reinhard with `l / w / w` instead of `l / (w·w)` reproduces the hash exactly. `
 design probe found that reorder changes 0 outputs over every non-negative finite `f32` at
 eight option sets, (1.3, 11.2) among them, because the `f64` difference never crosses an
 `f32` rounding boundary, so no hash can see it.
+
+## Tunable Hable constants (`SPEC-130`)
+
+`hable_tuned_hash_matches_committed` maps the same input under `ToneMapCurve::Hable` at
+two non-default constant sets: the set commonly quoted from the GDC 2010 slides (A 0.22,
+B 0.30, C 0.10, D 0.20, E 0.01, F 0.30) at exposure 1 and white point `None` (11.2), and
+the post's set with E `2⁻⁴⁰` below `F·C` at exposure 1.3 and white point 4. Two committed
+hashes, asserted beside `TONE_MAP_VERSION == "1"`, which stays `"1"` because no existing
+output changes: `HABLE_COMMITTED`, `TONE_MAP_COMMITTED` and the non-dyadic hash are
+unchanged. The constants were recorded on macOS arm64; the x86_64 leg passing is the
+cross-arch evidence.
+
+`hable_tuned_determinism_red_proof` checks the control, and that the mutants' base (the
+rule written in the test) reproduces both hashes. Each hash must then move under the rule
+computed in `f32` (measured at build: it differs from the true output on 1,501 of the
+5,742 samples at the first set and on 1,278 at the second) and under one bit of one
+output in `(0, 1)` flipped. The first moves under the constants being ignored (the
+integer form for every set). The second moves under a rounded `F·C`,
+`q = (F·C − E)·B` (measured at build: 603 samples differ); that set exists because the
+rounded product is only visible when E is close to `F·C`.
+
+Two further faults were measured at build and change no sample of the hash input, so no
+hash can see them; the test pins each as an equality, and something else is the gate.
+Contracting every `a·b + c` in `g` to a fused multiply-add changes 0 samples at both tuned
+sets: the source scan's `mul_add` ban is the gate. The general form evaluated at the
+default constants (dropping the switch to the integer form) changes 0 samples at both of
+`HABLE_COMMITTED`'s option sets: `tests/tone_map.rs`'s two pinned inputs, where the general
+form gives the last bit one higher, are the gate.
 
 ## The display-linear `f32` sRGB encoders (`SPEC-128`)
 
