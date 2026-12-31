@@ -2742,10 +2742,10 @@ signals:
     summary: "PROJ-007's SPEC-102 (CFA plane core, design merged in PR 384, build not started) still says a mono write is byte-identical to 0.2.7's and that the versions stay as DEC-075 §3, but DEC-099 (SPEC-118) amended DEC-075 item 3, so a mono write carrying a mandatory opcode above 1.3.0.0 (every held Q2 Monochrom re-write, and SPEC-081's oracle-2 three-lists output) no longer matches 0.2.7."
     evidence: "N=1, SPEC-118 (2026-12-03), its design's Q5, answered at build: SPEC-118 edits no PROJ-007 file, and the staleness is recorded here at its ship. Stale lines in projects/PROJ-007-colour-cfa-dng-writer/specs/SPEC-102-cfa-plane-core-the-cfa-options-value-on-writeoptions-none-is.md: line 114 (byte-identical to 0.2.7's), line 243 (a CFA write with no list keeps backward 1.1.0.0, still true) and line 386 (backward 1.3.0.0 when a list is present, now the highest of 1.3.0.0 and every mandatory opcode's version), and AC1 at line 441 (the three oracle-2 MD5s stay as they are; the third moved from e5081b7d to c8346b20 in SPEC-118). SPEC-102's C1 to C3 CFA pins carry no opcode list, so they do not move."
     bar: null
-    status: watch
+    status: done
     disposition_at: project-close
     first_flagged: 2026-12-03
-    last_touched: 2026-12-10
+    last_touched: 2026-12-31
     raised_by: claude
     notes: |
       Recorded at the SPEC-118 ship; no PROJ-007 file was edited. Before SPEC-102's build
@@ -2762,6 +2762,9 @@ signals:
       ══ PROJ-006 CLOSE, 2026-12-10: DEFERRED, stays watch. ══ It concerns only PROJ-007's
       SPEC-102 files. Trigger: SPEC-102's build starts, or its spec is reworded; either closes
       it. Owner: the PROJ-007 orchestrator.
+      ══ DONE, 2026-12-31: SPEC-102's design refresh. ══ AC1 now reads byte-identical to main
+      at the build's base, the versions line cites DEC-099 with its own acceptance criterion,
+      and DEC-090 items 2, 4 and 5 agree. C1 to C3 were re-measured and did not move.
   - id: dng-validate-does-not-check-backward-version-against-opcodes
     type: risk
     summary: "Adobe's dng_validate 1.7.1 does not compare DNGBackwardVersion with the versions of the mandatory opcodes below its 1.7.1.0 ceiling, so a clean dng_validate run on a written file shows the file is valid, not that DEC-099's version rule is right."
