@@ -5,7 +5,7 @@
 
 stage:
   id: STAGE-046                     # stable, zero-padded, continuous across the repo
-  status: active                    # proposed | active | shipped | cancelled | on_hold
+  status: shipped                   # proposed | active | shipped | cancelled | on_hold
   priority: medium                  # critical | high | medium | low
   target_complete: null             # optional: YYYY-MM-DD
 
@@ -15,7 +15,7 @@ repo:
   id: irradiance
 
 created_at: 2026-12-30
-shipped_at: null
+shipped_at: 2026-12-31
 
 # What part of the project's value thesis this stage advances.
 # If you can't articulate value_contribution, the stage may be
@@ -44,7 +44,12 @@ value_contribution:
 # orchestration genuinely has no observable split, add it to
 # STAGE_ORCH_COST_GRANDFATHERED by name rather than inventing a figure.
 orchestration_cost:
-  sessions: []                      # - tokens_total: N
+  sessions:
+    - tokens_total: 14351511
+      estimated_usd: 9.52
+      recorded_at: 2026-12-31
+      notes: "STAGE-046 framing, SPEC-129's design and probes, DEC-106, HANDOFF-267, the build and verify briefs, cycle checks and the PR 538 fixes for FU-1 to FU-3. Measured over the orchestrating session's transcript e4a7fd28-490d-4bfb-a043-2e00ec990f8a.jsonl between the request to frame the stage (2026-12-30) and the go-ahead to ship: 76 unique message.ids, largest output each, claude-opus-5-6, no subagents. The engine review and first kernel plan before that (19,254,571 tokens) are left out, because most of that work was not for this stage. The ship itself is SPEC-129's ship session."
+                                    # - tokens_total: N
                                     #   estimated_usd: N
                                     #   recorded_at: YYYY-MM-DD
                                     #   notes: "framing + spec breakdown"
@@ -92,9 +97,9 @@ the stages added after framing (STAGE-014, 027 to 030 and 033), so this one sits
 
 Format: `- [status] SPEC-ID (cycle) — one-line summary`
 
-- [ ] SPEC-129 (build) [M] — `WarpKernel` and `DevelopOptions::warp_kernel`, `apply_warp_with_into`, on the mono develop and the developed mix; `DEC-106` (proposed)
+- [x] SPEC-129 (shipped on 2026-12-31) [M] — `WarpKernel` and `DevelopOptions::warp_kernel`, `apply_warp_with_into`, on the mono develop and the developed mix; `DEC-106`
 
-**Count:** 0 shipped / 1 active / 0 pending
+**Count:** 1 shipped / 0 active / 0 pending
 
 ## Design Notes
 
@@ -113,21 +118,20 @@ Format: `- [status] SPEC-ID (cycle) — one-line summary`
 
 ## Stage-Level Reflection
 
-*Filled in when status moves to shipped. Run Prompt 1c (Stage Ship) in
-FIRST_SESSION_PROMPTS.md to draft this.*
-
-- **Did we deliver the outcome in "What This Stage Is"?** <yes/no + notes>
-- **How many specs did it actually take?** <number vs. plan>
-- **How many outlines survived unchanged?** <n of m — only if this stage was
-  framed with `just frame-stage`. Counts outlines whose scope held from frame to
-  ship. A low number means framing ran ahead of what was knowable; a high one
-  means it's paying for itself.>
-- **What changed between starting and shipping?** <one sentence>
+- **Did we deliver the outcome in "What This Stage Is"?** Yes, against all three success criteria. The default output equals
+  `v0.3.2` byte for byte in 34,232 synthetic cases, and `DEVELOP_VERSION` stays `"9"`. `CatmullRom` reaches the mono develop and the developed
+  mix, is identical at every thread count tested, and its pins pass on arm64 and x86_64. It takes 1.81 times the default's time on one thread
+  and 1.60 times on eight, against a limit of 2.0.
+- **How many specs did it actually take?** One, SPEC-129, as planned. Expected M, actual M: 16.7M tokens against an estimate of 28M.
+- **How many outlines survived unchanged?** Not framed with `just frame-stage`.
+- **What changed between starting and shipping?** The overshoot figures: the design measured an edge and a corner, and the verify showed that
+  thin lines and small dots exceed both.
 - **Lessons that should update AGENTS.md, templates, or constraints?**
-  - <one-line updates>
-- **Signals dispositioned at this close?** (Prompt 1d step 7) Every
-  `type: lesson` signal in `/guidance/signals.yaml` owned by this stage close
-  was walked — codified (at its bar), left `watch`, or dropped. No silent carry.
-  - <note what codified / what's still watch + its N>
+  - None codified. "Not observable on these fixtures" is not "not observable": rounding ties exposed the order of the sums. This is one instance.
+- **Signals dispositioned at this close?** All 20 `watch` signals with `disposition_at: stage-close` were walked and all stay `watch`.
+  `parallel-tests-share-a-global-counter` gains a caveat from FU-1, still at N=1. `fuzz-ac-does-not-reach-the-new-entries` was applied: the fuzz
+  target gained a bit for the kernel, and two seeds.
 - **Should any spec-level reflections be promoted to stage-level lessons?**
-  - <one-line items — record below-bar ones as `watch` signals; don't codify yet>
+  - No.
+- **Cost.** SPEC-129 16.71M / $11.79 (its ship is a floor). Orchestration 14.35M / $9.52. Stage about 31.1M / $21.31.
+- **Next.** The option goes out in the next release. Nothing else carries forward.
