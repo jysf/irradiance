@@ -211,6 +211,14 @@ fn ac9_dng_validate_accepts_cfa_outputs_at_the_bar() {
     let uncropped = validate(&bin, &uncropped, "C2-whole-crop");
     assert_eq!(meets_the_bar(&uncropped, true), Ok(()));
     assert!(meets_the_bar(&uncropped, false).is_err());
+    // The whole-area bar is exact: one warning more than the four, or fewer,
+    // fails it. C1 without AsShotNeutral draws a fifth.
+    let c1 = cfa::write_pin(&cfa::pins()[0]);
+    let fifth = validate(&bin, &cfa::without_tag(&c1, 50728), "C1-no-neutral");
+    assert_eq!(fifth.len(), 5, "{fifth:#?}");
+    assert!(fifth.iter().all(|l| l.contains("Warning")));
+    assert!(fifth.iter().any(|l| l.contains("AsShotNeutral")));
+    assert!(meets_the_bar(&fifth, true).is_err() && meets_the_bar(&[], true).is_err());
 
     for path in FILES {
         let Some((_, sensor, plane)) = source(path) else {

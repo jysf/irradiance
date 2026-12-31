@@ -31,7 +31,8 @@ use cfa::{
 use dng_write_oracle::{check_round_trip, expected, read_back};
 use irradiance::demosaic::demosaic_into;
 use irradiance::dng::write::{
-    write_into, write_to_vec, written_len, CfaPattern, Framing, WriteInputError, WriteOptions,
+    write_into, write_to_vec, written_len, CfaPattern, ExifBlock, Framing, JpegPreview,
+    WriteInputError, WriteOptions,
 };
 use irradiance::ifd::{Cfa, Container, Rational, Sensor};
 use irradiance::{Error, ErrorKind};
@@ -187,6 +188,60 @@ fn ac2_cfa_tags_match_the_table() {
         }
     }
     assert_eq!(CfaPattern::new([2, 2], &RGGB).plane_color, [0, 1, 2]);
+}
+
+/// Every tag the writer can emit at once, so each CFA tag sits between its
+/// real neighbours (`XMLPacket`, `Copyright`, `LocalizedCameraModel`,
+/// `BaselineExposure`): TIFF 6.0 §2 wants the entries in ascending order. The
+/// pinned files carry none of those neighbours, so they cannot show it.
+#[test]
+fn ac2_every_tag_at_once_stays_in_ascending_order() {
+    let (l1, l2) = (list_1(), opcode_list(&[]));
+    let block = [0u8; 12];
+    let mut exif = ExifBlock::default();
+    exif.bytes = &block;
+    exif.exif_ifd = Some(0);
+    exif.gps_ifd = Some(6);
+    let mut preview = JpegPreview::default();
+    preview.jpeg = &[0xFF, 0xD8, 0xFF, 0xD9];
+    (preview.width, preview.height) = (8, 8);
+    let masked = [area(0, 0, 2, 20)];
+
+    let mut o = cfa_options(&RGGB);
+    o.framing = Framing::FullSensor;
+    o.active_area = Some(margin_area());
+    o.masked_areas = &masked;
+    o.black_level_repeat_dim = Some([2, 2]);
+    o.black_level_exact = &BLACK_EXACT;
+    o.opcode_list_1 = Some(&l1);
+    o.opcode_list_2 = Some(&l2);
+    o.opcode_list_3 = Some(&l2);
+    o.exif_block = Some(exif);
+    o.xmp = Some(b"<x/>");
+    o.make = Some("a");
+    o.model = Some("b");
+    o.software = Some("c");
+    o.date_time = Some("2026:12:31 10:00:00");
+    o.artist = Some("d");
+    o.copyright = Some("e");
+    o.localized_camera_model = Some("f");
+    o.camera_serial_number = Some("g");
+    o.baseline_exposure = Some(r(-1, 2));
+    o.baseline_noise = Some(r(1, 1));
+    o.baseline_sharpness = Some(r(1, 1));
+    o.linear_response_limit = Some(r(1, 1));
+    o.preview = Some(preview);
+    let tags: Vec<u16> = ifd0_entries(&write(&o)).iter().map(|e| e.0).collect();
+    assert_eq!(
+        tags,
+        [
+            254, 256, 257, 258, 259, 262, 271, 272, 273, 274, 277, 278, 279, 284, 305, 306, 315,
+            330, 700, 33421, 33422, 33432, 34665, 34853, 50706, 50707, 50708, 50709, 50710, 50711,
+            50713, 50714, 50717, 50719, 50720, 50721, 50728, 50730, 50731, 50732, 50734, 50735,
+            50829, 50830, 51008, 51009, 51022
+        ]
+    );
+    assert!(tags.is_sorted());
 }
 
 /// `DEC-099`'s rule with a CFA: literals from DNG 1.7.1.0 Appendix A issue 7.
