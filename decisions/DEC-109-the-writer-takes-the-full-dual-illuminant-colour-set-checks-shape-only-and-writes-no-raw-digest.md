@@ -1,0 +1,145 @@
+---
+# Maps to ContextCore insight.* semantic conventions.
+
+insight:
+  id: DEC-109
+  type: decision
+  confidence: 0.85
+  audience:
+    - developer
+    - agent
+
+agent:
+  id: claude-opus-5-6
+  session_id: null
+
+project:
+  id: PROJ-007
+repo:
+  id: irradiance
+
+created_at: 2026-12-31
+supersedes: null                   # extends DEC-090 items 1, 2 and 5; DEC-090 stays active
+superseded_by: null
+status: proposed                   # proposed at SPEC-103's design; accepted at its ship
+deciders: [claude, jysf]
+
+affected_scope:
+  - src/dng/write.rs
+  - src/write_types.rs
+  - tests/support/dng_write_oracle.rs
+  - tests/support/dng_write_fuzz.rs
+  - fuzz/fuzz_targets/dng_write.rs
+  - decisions/DEC-090-the-writer-takes-a-borrowed-cfa-pattern-and-colormatrix1-and-keeps-the-cfa-phase-across-a-cut.md
+
+tags:
+  - writer
+  - colour
+  - stage-035
+---
+
+# DEC-109: The writer takes the full dual-illuminant colour set, checks shape only, and writes no raw digest
+
+## Decision
+
+1. **Ten more colour options.** `WriteOptions` gains these fields, named as the `Sensor`
+   fields are. Each defaults to "not given", which writes no tag.
+
+   | Field | Tag | Type | Count with a CFA |
+   |---|---|---|---|
+   | `color_matrix_2: &[Rational]` | `ColorMatrix2` (50722) | SRATIONAL | 3 × colours |
+   | `camera_calibration_1: &[Rational]` | `CameraCalibration1` (50723) | SRATIONAL | colours × colours |
+   | `camera_calibration_2: &[Rational]` | `CameraCalibration2` (50724) | SRATIONAL | colours × colours |
+   | `analog_balance: &[Rational]` | `AnalogBalance` (50727) | RATIONAL | colours |
+   | `calibration_illuminant_1: Option<u16>` | `CalibrationIlluminant1` (50778) | SHORT | 1 |
+   | `calibration_illuminant_2: Option<u16>` | `CalibrationIlluminant2` (50779) | SHORT | 1 |
+   | `camera_calibration_signature: Option<&str>` | `CameraCalibrationSignature` (50931) | ASCII | length + NUL |
+   | `profile_calibration_signature: Option<&str>` | `ProfileCalibrationSignature` (50932) | ASCII | length + NUL |
+   | `forward_matrix_1: &[Rational]` | `ForwardMatrix1` (50964) | SRATIONAL | 3 × colours |
+   | `forward_matrix_2: &[Rational]` | `ForwardMatrix2` (50965) | SRATIONAL | 3 × colours |
+
+   Values are written exactly as given. `ColorMatrix1` stays the only required colour tag
+   (DEC-090 item 6).
+2. **Checks.** They join DEC-090's step 4b, still in tag order, and need no new error reason:
+   - without a CFA, the first given tag is `ColorTagWithoutCfa { field }`. This covers the
+     illuminants and the signatures too;
+   - each rational list: its count (`ColorTagCount`), then its values (`RationalInvalid`).
+     `AnalogBalance` needs both parts of every value positive, as `AsShotNeutral` does. The
+     five matrices refuse only a zero denominator;
+   - each signature: printable ASCII of at most 1024 bytes (`InvalidAscii`). An empty
+     string writes an empty tag, as DEC-081 §2 has it for the other strings;
+   - an illuminant: nothing. Any `u16` is a well-formed `SHORT`.
+3. **Shape only, never colour meaning.** The writer does not check how tags fit together
+   or what a matrix does. Four inputs are therefore written although Adobe's dng_validate
+   complains, all measured:
+   - `ColorMatrix2` without two different, known illuminants: a Warning ("Invalid
+     CalibrationIlluminant pair"). The develop then uses the first illuminant alone;
+   - both illuminants given and one of them 0 (unknown): the same Warning. The DNG text
+     rules this out;
+   - a singular colour matrix or calibration: an Error;
+   - a `ForwardMatrix` that does not map equal camera values to D50 white: an Error.
+
+   The docs list all four.
+4. **`AsShotWhiteXY` is not written.** None of the held colour files carries it, and
+   irradiance's reader does not read it. A file with it in place of `AsShotNeutral` would be refused by
+   irradiance's own colour develop. It can be added later without breaking anything.
+5. **No raw digest is written.** There is no option for `NewRawImageDigest` or
+   `RawImageDigest`, and a caller cannot pass one in. Re-writing a file drops its digest.
+   A copied one would be wrong as soon as the samples change, and dng_validate reports a
+   wrong digest of either kind as an Error (measured).
+6. **Develop equality, and where it stops.** A re-wrap with this set develops through
+   `develop_color_into` to the same bytes as its source, with one exception. At
+   `FullActiveArea` the default crop reaches the active area's edge. When the source has
+   stored pixels outside the active area, its develop reads them for the outermost pixels,
+   and the cut has removed them. There the two may differ **in the outermost 3 rows and
+   columns**. Nothing else may differ. **Amends STAGE-035's develop criterion.**
+
+## Context
+
+SPEC-102 wrote `ColorMatrix1` and `AsShotNeutral`, enough for dng_validate but not for an
+equal develop: without the other tags every held re-wrap changes almost every pixel
+(measured). The stage outline asked this decision to settle the required set, the refusal
+order, `AsShotWhiteXY` and the digest.
+
+## Provenance
+
+Class 1, Adobe DNG Specification 1.7.1.0: the types, counts and placement of the ten tags,
+the illuminant-pair rule, and the two digest definitions. Class 4, black box: dng_validate
+1.7.1's output. No SDK source was read for this decision.
+
+## Alternatives Considered
+
+- **Compute `NewRawImageDigest`.** The DNG text does not define its algorithm. It says the
+  details are in the SDK's source, so this needs a source read and an MD5 in the library,
+  plus one more pass over every sample. The tag is optional and dng_validate gives no
+  warning without it. Rejected for now; an opt-in later would be additive.
+- **Compute the older `RawImageDigest`.** This one is feasible. The DNG text defines it (MD5
+  of the samples in row order), and dng_validate accepts a right one and reports a wrong one
+  (measured), so it could be tested. It still costs an MD5 in the library and one more pass
+  over every sample, for an optional tag that nobody has asked for. Rejected for now; an
+  opt-in later would be additive.
+- **Refuse a bad illuminant pair.** A source that carries one could then not be re-wrapped
+  verbatim, and the reader already accepts it. A missing `AsShotNeutral` sets the
+  precedent: legal input, with a Warning from Adobe. Rejected.
+- **Refuse singular matrices.** DEC-078 §4 says a singular matrix is not malformed, and the
+  develop may never use it. Rejected.
+- **Signatures as bytes (`&[u8]`).** DNG also allows UTF-8 in a `BYTE` tag. Every other
+  string option is printable ASCII, and every held signature is ASCII. Rejected.
+
+## Consequences
+
+- Ten public fields, all additive. `Error` and `WriteInputError` do not change.
+- A write that gives none of the ten is byte-identical to before.
+- SPEC-105's builder must decide what to do with a source signature that is not printable
+  ASCII. Dropping one signature can change the develop.
+- SPEC-104 decides who owns `RawDataUniqueID`. It identifies the capture, so item 5 does
+  not cover it.
+
+## Validation
+
+SPEC-103's acceptance criteria.
+
+## References
+
+- SPEC-103 (Implementation Context has the measurements).
+- DEC-090, DEC-078 (§4, §7), DEC-076, DEC-081 (§2), DEC-073, DEC-075 (§9).
