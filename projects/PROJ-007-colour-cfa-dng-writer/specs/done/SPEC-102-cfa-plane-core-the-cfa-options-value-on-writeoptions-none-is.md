@@ -6,19 +6,19 @@
 task:
   id: SPEC-102
   type: story                      # epic | story | task | bug | chore
-  cycle: verify  # frame | design | build | verify | ship
+  cycle: ship  # frame | design | build | verify | ship
   blocked: false
   priority: medium                 # critical | high | medium | low
   complexity: M                    # XS | S | M | L | XL | XXL — the EXPECTED size, set at design
                                    #   (XL/XXL almost certainly means it's a stage, not a spec)
-  complexity_actual: null          # stamped at ship: what it ACTUALLY took, same scale.
+  complexity_actual: M             # stamped at ship: what it ACTUALLY took, same scale.
                                    #   Expected-vs-actual drift is what `just calibration` reads.
-  verify_verdict: null             # approved | punch-list | rejected — the OUTCOME of the verify
+  verify_verdict: approved  # approved | punch-list | rejected — the OUTCOME of the verify
                                    #   cycle, stamped by `just advance-cycle` when the spec leaves
                                    #   verify (same three verdicts Prompt 4 already returns).
                                    #   Recorded in front-matter, not just prose, so "verify never
                                    #   rejects anything" stops being a hunch and becomes a number.
-  verify_rounds: []                # every verify outcome, oldest first, appended by
+  verify_rounds: [approved]  # every verify outcome, oldest first, appended by
                                    #   `just advance-cycle` each time the spec leaves verify.
                                    #   verify_verdict keeps only the LAST one, so a spec sent
                                    #   back and then approved read as "approved": irradiance's
@@ -90,25 +90,34 @@ cost:
       agent: claude-opus-5-6
       interface: other
       basis: transcript
-      tokens_total: 8872395
-      estimated_usd: 7.15
+      tokens_total: 9487522
+      estimated_usd: 8.24
       duration_minutes: 34
       recorded_at: 2026-12-31
-      notes: "Floor: transcript summed while the session was live, plus one compaction call. Priced at list rates; cache reads at 0.20 per million, 1-hour cache writes at 8."
+      notes: "Re-summed after the session ended, 2026-12-31, over transcript 6b80e78d-6015-40ea-9081-ec0ba04c2c3b.jsonl: 45 unique message.ids, largest output each, all claude-opus-5-6, no subagents. Input 94, cache-creation 565,519 (all 1-hour), cache-read 8,824,277, output 97,632, priced at the handback's rates. The one compaction call the handback counted is not in that file, so this is still a small undercount. The handback's 8,872,395 tokens and 7.15 USD were a live floor; duration is the handback's. PR 543, squash-merged as 5a9dde3. Original note: Floor: transcript summed while the session was live, plus one compaction call. Priced at list rates; cache reads at 0.20 per million, 1-hour cache writes at 8."
     - cycle: verify
       handoff: HANDOFF-271
       agent: claude-opus-5-6
       interface: other
       basis: transcript
-      tokens_total: 7144185
-      estimated_usd: 4.54
+      tokens_total: 9209084
+      estimated_usd: 5.12
       duration_minutes: 20
       recorded_at: 2026-12-31
-      notes: "Floor: transcript summed while the session was live. Priced per component at the claude-opus-5-6 rates HANDOFF-214 records (4 in, 8 for 1-hour cache writes, 0.20 for cache reads, 20 out, per million)."
+      notes: "Re-summed after the session ended, 2026-12-31, over transcript b25b62bc-7a5b-4de7-af54-b91697a83c19.jsonl: 35 unique message.ids, largest output each, all claude-opus-5-6, no subagents. Input 74, cache-creation 295,401 (all 1-hour), cache-read 8,864,423, output 49,186, priced at the handback's rates. The handback's 7,144,185 tokens and 4.54 USD were a live floor; duration is the handback's. Approved at 5a9dde3, one round, FU-1 to FU-3; PR 545, squash-merged as dc18732. Original note: Floor: transcript summed while the session was live. Priced per component at the claude-opus-5-6 rates HANDOFF-214 records (4 in, 8 for 1-hour cache writes, 0.20 for cache reads, 20 out, per million)."
+    - cycle: ship
+      agent: claude-opus-5-6
+      interface: claude-code
+      tokens_total: null
+      estimated_usd: null
+      duration_minutes: null
+      recorded_at: 2026-12-31
+      notes: "Main-loop ship in the PROJ-007 orchestrating session, which also refreshed this design and started the build and verify. It cannot be split from that work, so it is not metered here; STAGE-035's orchestration_cost names it at the stage close."
   totals:
-    tokens_total: 16016580
-    estimated_usd: 11.69
-    session_count: 4
+    tokens_total: 18696606
+    estimated_usd: 13.36
+    session_count: 5
+shipped_at: 2026-12-31
 ---
 
 
@@ -388,12 +397,15 @@ DNGs. The probe consists of:*
 
 **Refresh (2026-12-31, `main` at 95fbf89, dng_validate 1.7.1).** The probe was rebuilt from
 the design session's scripts, on today's crate, with DEC-099's version rule added to the
-builder. Everything below was measured again and holds:
+builder. These were measured again and hold:
 - the mono "no metadata" pin and C1, C2 and C3: the same MD5s and lengths;
 - the minimal tag set table, the crop padding, the odd `ActiveArea` and the pattern results;
 - the phase oracle and its two mutants;
 - all ten held files at all three framings: `StandardCrop` clean, the two whole-area
   framings exactly the four padding warnings.
+
+*Corrected at the ship:* this note first said that everything below was measured again. The
+held-file table's `BlackLevel` types were not, and seven of the ten were wrong (FU-3).
 
 New facts:
 - **Versions.** Every held colour file's mandatory opcodes declare 1.3.0.0. So the Pixels,
@@ -434,16 +446,20 @@ inset crop is clean.
 
 | File | Plane | `ActiveArea` (t, l, b, r) | `DefaultCrop` origin, size | Pattern | `BlackLevel` |
 |---|---|---|---|---|---|
-| Canon 5D3 | 5920×3950 | 80, 122, 3950, 5918 | (18, 16) 5760×3840 | RGGB | 2×2 LONG |
-| Nikon D300S | 4352×2868 | 0, 0, 2868, 4320 | (15, 10) 4288×2848 | RGGB | 1 LONG |
-| Pixel 3a | 4032×3024 | 0, 0, 3024, 4032 | (8, 8) 4016×3008 | BGGR | 2×2 LONG |
-| Pixel 4a | 4032×3024 | 0, 0, 3024, 4032 | (8, 8) 4016×3008 | RGGB | 2×2 LONG |
-| Pixel 7 Pro | 3882×2924 | 0, 0, 2924, 3882 | (8, 8) 3866×2908 | BGGR | 2×2 **RATIONAL** |
+| Canon 5D3 | 5920×3950 | 80, 122, 3950, 5918 | (18, 16) 5760×3840 | RGGB | 2×2 RATIONAL (denominator 256) |
+| Nikon D300S | 4352×2868 | 0, 0, 2868, 4320 | (15, 10) 4288×2848 | RGGB | 1 SHORT |
+| Pixel 3a | 4032×3024 | 0, 0, 3024, 4032 | (8, 8) 4016×3008 | BGGR | 2×2 RATIONAL (denominator 256) |
+| Pixel 4a | 4032×3024 | 0, 0, 3024, 4032 | (8, 8) 4016×3008 | RGGB | 2×2 RATIONAL (denominator 256) |
+| Pixel 7 Pro | 3882×2924 | 0, 0, 2924, 3882 | (8, 8) 3866×2908 | BGGR | 2×2 RATIONAL (denominator 256), the only fractional one of the seven non-PB files |
 | Leica M10 | 5984×3992 | none | (4, 4) 5976×3984 | RGGB | 1 LONG |
-| Leica Q2 | 8424×5632 | 0, 0, 5632, 8392 | (12, 24) 8368×5584 | GBRG | 2×2 LONG |
+| Leica Q2 | 8424×5632 | 0, 0, 5632, 8392 | (12, 24) 8368×5584 | GBRG | 2×2 SHORT |
 | Leica M11 (PB) | 9536×6336 | none | (4, 4) 9528×6328 | RGGB | 1 LONG |
-| Leica Q3 (PB) | 9536×6344 | 0, 0, 6344, 9536 | (4, 4) 9520×6336 | RGGB | 2×2 LONG |
-| Leica SL3 (PB) | 9536×6344 | 0, 0, 6344, 9536 | (4, 4) 9520×6336 | RGGB | 2×2 LONG |
+| Leica Q3 (PB) | 9536×6344 | 0, 0, 6344, 9536 | (4, 4) 9520×6336 | RGGB | type not recorded here (PATCH-008) |
+| Leica SL3 (PB) | 9536×6344 | 0, 0, 6344, 9536 | (4, 4) 9520×6336 | RGGB | type not recorded here (PATCH-008) |
+
+*The `BlackLevel` column was corrected at the ship (FU-3), from each file's tag type.* The
+types do not affect the design: the reader widens `SHORT` and `LONG` alike, and AC8's helper
+picks the exact form from the file.
 
 Every file carries `ColorMatrix1` and `AsShotNeutral`, and every one has an even `ActiveArea`
 origin. None has a list-1 opcode other than `FixBadPixelsConstant`, so the probe dropped
@@ -452,7 +468,7 @@ none under a cut. Re-wrapped with the minimal set:
 - **at `FullSensor` and `FullActiveArea`, all ten give exactly the four padding warnings**.
 
 The re-wraps carry each source's opcode lists verbatim, its exact rational `BlackLevel`
-(Pixel 7 Pro) and the version tags DEC-099 gives (see "Refresh").
+(the 5D3 and the Pixels) and the version tags DEC-099 gives (see "Refresh").
 
 **Pre-registered MD5s** (AC3), from the builder, each read back by irradiance with no
 malformed tag. They use the 20×14 `plane(20, 14)` of `tests/dng_write.rs:67`,
@@ -674,7 +690,7 @@ against `main`.
 | 1 `CfaPattern::new` default plane colour | ac2 | `plane_color` `[]` or `[0, 1, 1]` |
 | 2 tag types | ac2, ac3 | `CFAPattern` as SHORT; `ColorMatrix1` as RATIONAL; `AsShotNeutral` as SRATIONAL; `BlackLevel` exact as SRATIONAL |
 | 2 `CFAPlaneColor` and `CFALayout` always written | ac2, ac3 | omitted when default |
-| 2 tag order | ac3 | 33421/33422 placed after 33432 |
+| 2 tag order | `ac2_every_tag_at_once_stays_in_ascending_order` (added at the build: ac3 cannot catch this, because no registered file carries `Copyright`) | 33421/33422 placed after 33432 |
 | 2 versions follow DEC-099 | ac2 versions | the CFA path fixing backward at 1.1.0.0 or 1.3.0.0, or `DNGVersion` at 1.4.0.0 |
 | 3 Bayer only | ac6 pairing | accept greens not diagonal; accept `[0, 0, 1, 2]`; accept `plane_color` `[2, 1, 0]` |
 | 4 pattern verbatim | ac5, ac4 | re-phase by the origin's parity under a cut |
@@ -751,24 +767,37 @@ against `main`.
 *Appended during **ship**. Three questions, short answers.*
 
 1. **What would I do differently next time?**
-   — <answer>
+   — Re-check every column of a table before writing "measured again". The refresh re-ran the
+   probe and said that everything below it held, but the held-file table's `BlackLevel` types
+   were never compared, and seven of ten were wrong (FU-3). Also, search for every text that
+   describes a rule the spec changes: FU-1 is a message the odd-origin rule made untrue.
 
 2. **Does any template, constraint, or decision need updating?**
-   — <answer — if yes but not done this session, record it in
-   `/guidance/signals.yaml`: `type: lesson` (with its N-count) for a recurring
-   coding pattern, `type: process-debt` for tooling/process friction. A close
-   then forces the decision. See `docs/signals.md`.>
+   — `DEC-090` is accepted at this ship, unchanged. One new signal,
+   `new-variants-go-at-the-end-of-a-published-enum`: the build put eight reasons in the middle of
+   `WriteInputError`, which renumbered 13 published variants, and only the semver gate caught it.
 
 3. **Is there a follow-up spec I should write now before I forget?**
-   — <answer>
+   — No. SPEC-103, SPEC-104 and SPEC-105 are already framed, and all three follow-ups are fixed
+   here, so nothing is handed to SPEC-106.
 
-4. **Where was the worst defect caught?** — one word from a fixed vocabulary so
-   the defect-escape distribution is greppable across specs:
-   `design` | `build` | `verify` | `ship` | `escaped` (reached prod/runtime) |
-   `none` (clean first try).
-   — <one word>
+4. **Where was the worst defect caught?**
+   — build
+   *(the enum order, by the semver gate. The verify found wording only: no written byte and no
+   check was wrong.)*
 
-5. **What can a user do now that they couldn't before?** — one sentence,
-   before → after; quote the confirming number if one exists, name the outcome
-   if not. Write `none` if this spec has no user-visible outcome.
-   — <answer | none>
+5. **What can a user do now that they couldn't before?**
+   — Before, the writer took one monochrome plane. After, a caller can write a 2×2 Bayer plane
+   with `ColorMatrix1`, `AsShotNeutral` and exact rational black levels. All ten held colour DNGs
+   round-trip at all three framings and pass dng_validate at the DEC-090 bar.
+
+## Follow-ups
+
+| id | finding | disposition |
+|---|---|---|
+| `FU-1` | The odd-origin refusal said opcode 4 "names stored-plane positions"; it names a Bayer phase. The variant's rustdoc and `write_into`'s "Errors" had the same gap | `fixed` at ship: `src/lib.rs` (`UnsupportedOpcodeForFraming`'s message and rustdoc) and `src/dng/write.rs` (`write_into`, "Errors"). Text only |
+| `FU-2` | `src/dng/mod.rs` and several places in `README.md` still called the writer monochrome | `fixed` at ship: both reworded. The README gains a Bayer example, compiled by `tests/readme_examples.rs`, and says that Bayer writing is not released yet. The 0.2.7 and PROJ-005 lines stay: they describe what that release shipped. `docs/head-to-head.md` stays: it is a dated comparison |
+| `FU-3` | The held-file table's `BlackLevel` type was wrong on seven of ten rows | `fixed` at ship: this spec's table, from each file's tag type (exiftool). The Q3 and SL3 rows now give no type (PATCH-008). The refresh note's "measured again" claim is corrected |
+
+**From the build, not numbered:** the rule-clause map credited AC3 with a tag-order mutant it cannot
+catch. The map now names the test the build added for it.

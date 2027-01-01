@@ -66,7 +66,7 @@ It is deliberately a **library, not an application**
 > malformed tag it reads, instead of developing them wrongly. 0.2.6 also
 > refuses a tag that reads cleanly but is empty or the wrong shape. 0.2.7 adds a
 > monochrome DNG writer behind the opt-in `write` feature
-> ([below](#writing-a-monochrome-dng-feature-write)). 0.3.0 develops a colour
+> ([below](#writing-a-dng-feature-write)). 0.3.0 develops a colour
 > Bayer DNG to monochrome through caller weights or five frozen filter presets
 > ([below](#mixing-a-colour-dng-to-monochrome)), adds a threaded develop, applies
 > the Leica colour opcodes so the Leica Q2, Q3, SL3, M10 and M11 colour files
@@ -96,7 +96,7 @@ real DNG ([source](https://github.com/jysf/irradiance-demo)). CI builds the libr
 | [`opcode`](src/opcode.rs) | `OpcodeList` byte-stream parser (DNG 1.7.0.0 Chapter 7): `FixBadPixelsConstant`, `GainMap`, `WarpRectilinear`; the required-processing check every develop entry runs first. |
 | [`warp`](src/warp.rs) | The `WarpRectilinear` geometric resampler: bilinear, or Catmull-Rom on request. |
 | [`ljpeg`](src/ljpeg.rs) | Clean-room lossless-JPEG (SOF-3) decoder behind DNG `Compression 7`; reached through `plane`. |
-| [`dng::write`](src/dng/write.rs) | Opt-in `write` feature: writes a monochrome `u16` plane as an uncompressed DNG into a caller-sized buffer. |
+| [`dng::write`](src/dng/write.rs) | Opt-in `write` feature: writes a monochrome or 2×2 Bayer `u16` plane as an uncompressed DNG into a caller-sized buffer (Bayer is on `main`, not yet released). |
 | [`demosaic`](src/demosaic.rs) | Bayer (RGGB family) → camera-space linear RGB, Hamilton-Adams directional kernel. |
 | [`color`](src/color.rs) | Camera RGB → linear sRGB via the DNG colour matrices (dual-illuminant interpolation); `develop_color_into` runs levels → demosaic → colour in one call. The white-balanced linear-sRGB plane and the mono mixer at sensor geometry, and the five `FilterPreset` weight sets. |
 | [`tone`](src/tone.rs) | Display-encode layer: the sRGB OETF (IEC 61966-2-1) as table-driven encoders to linear `f32` or 8-/16-bit sRGB. |
@@ -287,12 +287,12 @@ for preview in container.previews() {
 }
 ```
 
-### Writing a monochrome DNG (feature `write`)
+### Writing a DNG (feature `write`)
 
 Behind the opt-in `write` feature (no dependency), `irradiance::dng::write`
-writes one monochrome `u16` plane, unchanged, as an uncompressed little-endian
-DNG into a buffer you size first. Framing and orientation are tags; samples are
-cut only at the `ActiveArea` edge:
+writes one `u16` plane, monochrome or 2×2 Bayer, unchanged, as an uncompressed
+little-endian DNG into a buffer you size first. Framing and orientation are
+tags; samples are cut only at the `ActiveArea` edge. A monochrome plane:
 
 ```rust
 use irradiance::dng::write::{write_into, written_len, Framing, WriteOptions};
@@ -311,6 +311,27 @@ let mut file = vec![0u8; len];
 write_into(&plane, sensor.width, sensor.height, &options, max_pixels, &mut file)?;
 ```
 
+A Bayer plane needs its pattern and a `ColorMatrix1` (**on `main`, not yet
+released**: 0.3.2 writes monochrome only):
+
+```rust
+use irradiance::dng::write::{write_to_vec, CfaPattern, Framing, WriteOptions};
+
+// Red, green / green, blue, counted from the active area's origin.
+let mut options = WriteOptions::default();
+options.framing = Framing::FullSensor;
+options.cfa = Some(CfaPattern::new([2, 2], &[0, 1, 1, 2]));
+options.color_matrix_1 = &color_matrix;      // XYZ to camera, 9 rationals, required
+options.as_shot_neutral = &as_shot_neutral;  // 3 rationals, optional
+options.unique_camera_model = Some("My Bayer Camera");
+
+let file = write_to_vec(&mosaic, width, height, &options, max_pixels)?;
+```
+
+All four Bayer phases are written, at every framing; another valid pattern is
+refused as `Error::UnsupportedCfaForWriting`. Of the colour tags only
+`ColorMatrix1` and `AsShotNeutral` are written so far.
+
 `WriteOptions` also carries, all optional: a caller-built EXIF block (placed
 verbatim at `EXIF_BLOCK_BASE`, never parsed or rebased), an XMP packet, eight
 descriptive ASCII tags (`make`, `model`, `software`, `date_time`, `artist`,
@@ -326,8 +347,9 @@ same order, so `written_len` is also a preflight: a plane over your pixel budget
 (`Error::InvalidWriteInput`, which names the reason: an empty opcode list among
 them), or a framing the source cannot be written at (an `OpcodeList1` a cut
 would shift, `Error::UnsupportedOpcodeForFraming`) is refused before any buffer
-exists. Each written file is checked by irradiance's own reader and develop,
-`dnglab`, `exiftool` and Adobe's `dng_validate` 1.7.1 on the held mono files.
+exists. The writer is checked with irradiance's own reader and develop,
+`dnglab`, `exiftool` and Adobe's `dng_validate` 1.7.1, on rewrites of the held
+mono and colour files.
 
 ## Tested DNG modes
 
@@ -423,9 +445,10 @@ waves:
   white-balanced linear-sRGB plane and the mono mixer at sensor geometry, the
   developed mix, five frozen filter presets, the Leica colour opcodes on the
   colour entries, the threaded develop, and smaller develop scratch.
-- **`PROJ-007` — colour CFA DNG writer** *(active, design)*: extend the opt-in
-  `write` feature to write a colour filter array plane with its colour tags.
-  Not released.
+- **`PROJ-007` — colour CFA DNG writer** *(active)*: extend the opt-in `write`
+  feature to write a colour filter array plane with its colour tags. The 2×2
+  Bayer core (`SPEC-102`) is on `main`; more colour tags, other patterns and
+  compression are to come. Not released.
 - **`PROJ-008` — scene-linear `f32` tone mapping** *(active; first part released
   in 0.3.2)*: a `tone` entry that display-encodes scene-linear `f32` values above
   1.0 instead of clipping them. Extended Reinhard and the `f32` sRGB encoders are

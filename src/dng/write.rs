@@ -535,7 +535,9 @@ pub fn written_len(
 ///   [`WriteInputError`] naming the reason, including a `dst` of the wrong
 ///   length ([`WriteInputError::OutputBufferWrongLength`], checked last).
 /// - [`Error::UnsupportedOpcodeForFraming`] when the framing cuts the margin
-///   and `OpcodeList1` holds an opcode whose coordinates the cut would shift.
+///   and `OpcodeList1` holds an opcode whose coordinates the cut would shift,
+///   or a `FixBadPixelsConstant` whose Bayer phase it would shift (a CFA whose
+///   active area starts at an odd row or column).
 /// - [`Error::UnsupportedOpcodeVersion`] when a mandatory opcode declares a
 ///   version newer than 1.7.1.0.
 /// - [`Error::UnsupportedCfaForWriting`] for a valid CFA that is not one of

@@ -3340,3 +3340,17 @@ signals:
       ══ PROJ-006 CLOSE, 2026-12-10: DEFERRED, stays watch. ══ N=1. Trigger: a second stage
       that closes straight from proposed, or the next time the validate script is touched; then
       add the warning on a proposed stage with a ticked backlog item.
+  - id: new-variants-go-at-the-end-of-a-published-enum
+    type: lesson
+    summary: "A new variant placed in the middle of a published enum with no explicit discriminants renumbers the ones after it, which cargo semver-checks reports as a breaking change even under #[non_exhaustive]; new variants go at the end."
+    evidence: "N=1, SPEC-102 build (2026-12-31, HANDOFF-214). Eight new WriteInputError reasons, grouped by topic in the middle of the enum, renumbered 13 published variants; just semver-check-offline 0.3.2 minor failed, and passed once they moved to the end. The build's and the verify's reflections both named it as the rule that should have been listed."
+    bar: "N=2"
+    status: watch
+    disposition_at: project-close
+    first_flagged: 2026-12-31
+    last_touched: 2026-12-31
+    raised_by: claude
+    notes: |
+      Recorded at the SPEC-102 ship. The enum now carries a comment saying why. The semver gate
+      catches it, so the cost is one late rework. SPEC-103 and SPEC-104 will add reasons to the
+      same enum: name the rule in their specs. Codify in AGENTS.md at a second instance.

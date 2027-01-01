@@ -21,7 +21,7 @@ repo:
 created_at: 2026-11-28
 supersedes: null                   # amends DEC-075 §5 and extends DEC-071's scope; both stay active
 superseded_by: null
-status: proposed                   # at SPEC-102's design, 2026-11-28; accepted at its ship
+status: accepted                   # proposed at SPEC-102's design, 2026-11-28; accepted at its ship, 2026-12-31
 deciders: [claude, jysf]
 
 affected_scope:
@@ -31,7 +31,7 @@ affected_scope:
   - tests/support/dng_write_fuzz.rs
   - fuzz/fuzz_targets/dng_write.rs
   - decisions/DEC-075-the-public-writer-lays-out-one-ifd0-and-one-strip-and-refuses-a-shifting-opcodelist1.md
-  - projects/PROJ-007-colour-cfa-dng-writer/specs/SPEC-102-cfa-plane-core-the-cfa-options-value-on-writeoptions-none-is.md
+  - projects/PROJ-007-colour-cfa-dng-writer/specs/done/SPEC-102-cfa-plane-core-the-cfa-options-value-on-writeoptions-none-is.md
 
 tags:
   - writer
