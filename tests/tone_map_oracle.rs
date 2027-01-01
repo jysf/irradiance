@@ -712,7 +712,40 @@ fn dd_oracle(x: f32, k: &HableConstants, e: f64, w: f64) -> f32 {
     if l >= w {
         return 1.0;
     }
-    div(mul(n(l), g(w)), mul(g(l), n(w))).hi as f32
+    round_to_f32(div(mul(n(l), g(w)), mul(g(l), n(w))))
+}
+
+/// A non-negative double-double rounded correctly to `f32` (SPEC-130 FU-1).
+///
+/// `hi as f32` alone rounds a tie to even. When `hi` is exactly the midpoint
+/// of two `f32`s and `lo` is not zero, the exact value is not a tie: it lies
+/// on `lo`'s side, so the neighbour there is the correct rounding. Anywhere
+/// else `|lo|`, at most half an `f64` ulp of `hi`, cannot carry the value
+/// across a midpoint, and `hi as f32` is already correct. Basic operations
+/// only: the midpoint of two `f32`s is exact in `f64`.
+fn round_to_f32(x: Dd) -> f32 {
+    let r = x.hi as f32;
+    let rf = f64::from(r);
+    if x.lo == 0.0 || rf == x.hi {
+        return r;
+    }
+    // The other neighbour of `hi`, on the far side of `r`; `r` is
+    // non-negative and finite here, so a step of the bits is a step of one ulp.
+    let other = if x.hi > rf {
+        f32::from_bits(r.to_bits() + 1)
+    } else {
+        f32::from_bits(r.to_bits() - 1)
+    };
+    let mid = (rf + f64::from(other)) / 2.0;
+    if x.hi != mid {
+        return r;
+    }
+    let (below, above) = if r < other { (r, other) } else { (other, r) };
+    if x.lo > 0.0 {
+        above
+    } else {
+        below
+    }
 }
 
 /// How many `(input, output)` pairs lie more than 1 ulp from the
@@ -840,6 +873,50 @@ fn hable_tuned_matches_the_double_double_oracle() {
             "{name} {o:?}: only {inside} outputs strictly inside (0, 1)"
         );
     }
+}
+
+#[test]
+fn the_double_double_rounds_a_midpoint_by_the_sign_of_lo() {
+    // SPEC-130 FU-1. At K1 (1, 11.2) the input `0x000b_8b6c` gives a
+    // double-double whose `hi` is exactly the midpoint of the `f32`s
+    // `0x0004_6fde` and `0x0004_6fdf`, with `lo` positive. Tie-to-even takes
+    // the lower one; the exact value is above the midpoint. Checked in exact
+    // rational arithmetic (Python `fractions`, the constants and the inputs as
+    // their exact binary values): the exact curve is `0x46fde + 0.5000000000008`
+    // quanta of `2^-149`, so it rounds to `0x0004_6fdf`. This is one of the
+    // 1,528 inputs at this set where `hi as f32` and the correct rounding differ.
+    let k = k1_gdc();
+    let x = f32::from_bits(0x000b_8b6c);
+    let (a, b, c, d, ek, f) = (k.a, k.b, k.c, k.d, k.e, k.f);
+    let p = mul(two_sum(f, -ek), dd(a));
+    let q = mul(add(two_prod(f, c), dd(-ek)), dd(b));
+    let df = two_prod(d, f);
+    let n = |t: f64| mul(dd(t), add(mul(p, dd(t)), q));
+    let g = |t: f64| add(mul(dd(t), add(two_prod(a, t), dd(b))), df);
+    let (l, w) = (f64::from(x), 11.2);
+    let r = div(mul(n(l), g(w)), mul(g(l), n(w)));
+    let mid =
+        (f64::from(f32::from_bits(0x0004_6fde)) + f64::from(f32::from_bits(0x0004_6fdf))) / 2.0;
+    assert_eq!(r.hi, mid, "hi is exactly the midpoint");
+    assert!(r.lo > 0.0, "lo is above it");
+    assert_eq!(
+        (r.hi as f32).to_bits(),
+        0x0004_6fde,
+        "tie-to-even goes down"
+    );
+    assert_eq!(round_to_f32(r).to_bits(), 0x0004_6fdf);
+    assert_eq!(dd_oracle(x, &k, 1.0, 11.2).to_bits(), 0x0004_6fdf);
+    // The rounding is unchanged off a midpoint and at a zero `lo`.
+    let below = Dd { hi: mid, lo: -r.lo };
+    assert_eq!(round_to_f32(below).to_bits(), 0x0004_6fde);
+    assert_eq!(round_to_f32(dd(mid)).to_bits(), 0x0004_6fde);
+    assert_eq!(
+        round_to_f32(Dd {
+            hi: 0.75,
+            lo: 1e-30
+        }),
+        0.75
+    );
 }
 
 // The designed faults, each the general rule (DEC-108 §4) with one fault.
