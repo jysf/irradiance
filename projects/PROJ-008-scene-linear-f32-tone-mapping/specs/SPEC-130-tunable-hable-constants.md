@@ -87,10 +87,20 @@ cost:
       duration_minutes: 40
       recorded_at: 2026-12-31
       notes: "A FLOOR measured over transcript c4f603f5-0cf5-4b05-b773-f2e01ec44e19.jsonl (the session id in this session's tasks path) before the handback commit: 59 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents. Input 118, cache-creation 203,592 (all 1-hour), cache-read 11,208,964, output 60,003, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The handback commit, sync, push and PR come after. Determinism hashes recorded on macOS arm64; the x86_64 CI leg checks them."
+    - cycle: verify
+      handoff: HANDOFF-273
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 8747275
+      estimated_usd: 7.62
+      duration_minutes: 45
+      recorded_at: 2026-12-31
+      notes: "A FLOOR measured over transcript 84edd793-8f8e-4923-9bcd-eb5b4550ee07.jsonl (the session id in this session's tasks path) before the handback commit: 51 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents. Input 102, cache-creation 180,213 (all 1-hour), cache-read 8,504,464, output 62,496, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The commits, sync, push and PR come after. Verdict APPROVED at 80926d4, four follow-ups (FU-1 to FU-4), no ship-blocker."
   totals:
-    tokens_total: 11472677
-    estimated_usd: 9.14
-    session_count: 2
+    tokens_total: 20219952
+    estimated_usd: 16.76
+    session_count: 3
 ---
 
 # SPEC-130: Tunable Hable constants
