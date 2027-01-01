@@ -1,14 +1,14 @@
 # SPEC-130 — ship cycle prompt
 
 You run SPEC-130's **ship** cycle (PROJ-008, STAGE-047), tunable Hable constants, as your own
-Claude Code session. All of these are merged on `main` (`5e29655`):
+Claude Code session. All of these are merged on `main` (`5e29655`, then SPEC-102's ship in `f56fb15`):
 - the design, PR 547 (`DEC-108`, proposed), merged as `aaa4291`;
 - the build, PR 548, merged as `80926d4`;
 - the cold verify, PR 549: APPROVED at `80926d4`, with no ship-blockers and FU-1 to FU-4 in
   HANDOFF-273.
 
 Fetch, then check out the remote branch `ship/spec-130-tunable-hable`. It holds this prompt and
-was cut from `5e29655`. Use `/usr/bin/git` and `gh`, not `rtk git`. Copy in the main checkout's
+was cut from `f56fb15`. Use `/usr/bin/git` and `gh`, not `rtk git`. Copy in the main checkout's
 gitignored `Cargo.lock`, and prefer `--offline`.
 
 Read:
@@ -118,8 +118,8 @@ Work, in order. The maintainer chose to fix all four follow-ups in this ship.
    - the project's stage count matches.
 
 10. **PR.** Tick the timeline's ship line, then run `just validate` and `just cost-audit`.
-    Before pushing, run `gh pr list`: SPEC-102's ship PR 546 may touch `CHANGELOG.md` and
-    `docs/provenance-ledger.md`. If it has merged, rebase onto a fresh `origin/main`. Commit
+    Before pushing, fetch and run `gh pr list`. If `main` has moved, rebase onto a fresh
+    `origin/main`. SPEC-102's ship (PR 546) already merged, in `f56fb15`. Commit
     with plain-prose message bodies (no code tokens such as attribute syntax, arrows, `::`
     paths or double-dash flags) and explicit paths. Push, and open the ship PR against
     `main`. Do not merge it.
@@ -134,4 +134,4 @@ Work, in order. The maintainer chose to fix all four follow-ups in this ship.
     - Always pass `agent` and `model`; `model` has no fallback.
 
 No release prep: 0.3.3 is held until SPEC-102 ships. Do not touch SPEC-102, `src/dng/`, or the
-open PRs 544 and 546.
+open PR 544.
