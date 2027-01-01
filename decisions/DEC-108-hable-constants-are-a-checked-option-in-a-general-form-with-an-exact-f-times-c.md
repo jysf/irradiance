@@ -21,7 +21,7 @@ repo:
 created_at: 2026-12-31
 supersedes: null                   # additive; DEC-107 stays active and unamended: it is the rule at the default constants
 superseded_by: null
-status: proposed                   # proposed at SPEC-130's design, 2026-12-31; accepted at its ship
+status: accepted                   # proposed at SPEC-130's design, 2026-12-31; accepted at its ship
 deciders: [claude, jysf]
 
 affected_scope:
@@ -71,9 +71,13 @@ tags:
    of the derivative is the sign of `(pB − qA)·t² + 2pDF·t + qDF`. Its constant term is
    positive exactly when `E < FC`, and its leading coefficient `ABF(1 − C)` is non-negative
    exactly when `C ≤ 1`; then `p > 0` too, so every coefficient is non-negative and the curve
-   is strictly increasing from `h(0) = 0` on all of `t ≥ 0`. Both conditions are needed for
-   that: with `C > 1` the curve turns down beyond some `t`, and with `E ≥ FC` it starts flat
-   or negative. The rule does not depend on `w` or `e`, so a constant set that is accepted is
+   is strictly increasing from `h(0) = 0` on all of `t ≥ 0`. What monotonicity itself needs
+   is `C ≤ 1` and `E ≤ FC`, not both with equality: with `C > 1` the curve turns down beyond
+   some `t`, and with `E > FC` it starts negative. At `E = FC` exactly, `q = 0` and the
+   numerator is `pB·t² + 2pDF·t`, still positive for `t > 0` while `p > 0` (that is, unless
+   `C = 1` as well, when `p = q = 0` and the curve is zero). The rule keeps the strict
+   `E < FC` because it also gives a positive slope at 0 and the magnitude bound below, which
+   needs `q > 0`. (Reworded at SPEC-130's ship, verify FU-4; the rule is unchanged.) The rule does not depend on `w` or `e`, so a constant set that is accepted is
    accepted at every white point and exposure. The magnitude bounds keep every intermediate a
    normal finite `f64` for every accepted set, exposure, white point and input (the smallest
    is above `2⁻⁴⁰⁰`, the largest below `2⁹⁷`), so `h(w)` is never zero or infinite.

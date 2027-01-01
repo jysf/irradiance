@@ -6,19 +6,19 @@
 task:
   id: SPEC-130
   type: story                      # epic | story | task | bug | chore
-  cycle: verify  # frame | design | build | verify | ship
+  cycle: ship  # frame | design | build | verify | ship
   blocked: false
   priority: medium                 # critical | high | medium | low
   complexity: S                    # XS | S | M | L | XL | XXL — the EXPECTED size, set at design
                                    #   (XL/XXL almost certainly means it's a stage, not a spec)
-  complexity_actual: null          # stamped at ship: what it ACTUALLY took, same scale.
+  complexity_actual: S             # stamped at ship: what it ACTUALLY took, same scale.
                                    #   Expected-vs-actual drift is what `just calibration` reads.
-  verify_verdict: null             # approved | punch-list | rejected — the OUTCOME of the verify
+  verify_verdict: approved  # approved | punch-list | rejected — the OUTCOME of the verify
                                    #   cycle, stamped by `just advance-cycle` when the spec leaves
                                    #   verify (same three verdicts Prompt 4 already returns).
                                    #   Recorded in front-matter, not just prose, so "verify never
                                    #   rejects anything" stops being a hunch and becomes a number.
-  verify_rounds: []                # every verify outcome, oldest first, appended by
+  verify_rounds: [approved]  # every verify outcome, oldest first, appended by
                                    #   `just advance-cycle` each time the spec leaves verify.
                                    #   verify_verdict keeps only the LAST one, so a spec sent
                                    #   back and then approved read as "approved": irradiance's
@@ -82,25 +82,34 @@ cost:
       agent: claude-opus-5-5
       interface: other
       basis: transcript
-      tokens_total: 11472677
-      estimated_usd: 9.14
+      tokens_total: 14504649
+      estimated_usd: 11.02
       duration_minutes: 40
       recorded_at: 2026-12-31
-      notes: "A FLOOR measured over transcript c4f603f5-0cf5-4b05-b773-f2e01ec44e19.jsonl (the session id in this session's tasks path) before the handback commit: 59 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents. Input 118, cache-creation 203,592 (all 1-hour), cache-read 11,208,964, output 60,003, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The handback commit, sync, push and PR come after. Determinism hashes recorded on macOS arm64; the x86_64 CI leg checks them."
+      notes: "Re-summed after the session ended, 2026-12-31, by the orchestrating session over the whole build transcript c4f603f5-0cf5-4b05-b773-f2e01ec44e19.jsonl: 71 unique message.ids, largest output each, all claude-opus-5-5, no subagents. Input 144, cache-creation 215,569 (all 1-hour), cache-read 14,218,618, output 70,318, priced per docs/cost-tracking.md Pricing with 1-hour cache writes at 2x; the ship session re-measured the same transcript and got the same figures. The handback's 11,472,677 tokens and 9.14 USD were a live floor; duration_minutes is the handback's figure, not re-measured. The build is PR 548 (squash-merged as 80926d4). The handback's original note follows. A FLOOR measured over transcript c4f603f5-0cf5-4b05-b773-f2e01ec44e19.jsonl (the session id in this session's tasks path) before the handback commit: 59 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents. Input 118, cache-creation 203,592 (all 1-hour), cache-read 11,208,964, output 60,003, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The handback commit, sync, push and PR come after. Determinism hashes recorded on macOS arm64; the x86_64 CI leg checks them."
     - cycle: verify
       handoff: HANDOFF-273
       agent: claude-opus-5-5
       interface: other
       basis: transcript
-      tokens_total: 8747275
-      estimated_usd: 7.62
+      tokens_total: 13482435
+      estimated_usd: 10.69
       duration_minutes: 45
       recorded_at: 2026-12-31
-      notes: "A FLOOR measured over transcript 84edd793-8f8e-4923-9bcd-eb5b4550ee07.jsonl (the session id in this session's tasks path) before the handback commit: 51 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents. Input 102, cache-creation 180,213 (all 1-hour), cache-read 8,504,464, output 62,496, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The commits, sync, push and PR come after. Verdict APPROVED at 80926d4, four follow-ups (FU-1 to FU-4), no ship-blocker."
+      notes: "Re-summed after the session ended, 2026-12-31, by the orchestrating session over the whole verify transcript 84edd793-8f8e-4923-9bcd-eb5b4550ee07.jsonl: 70 unique message.ids, largest output each, all claude-opus-5-5, no subagents. Input 142, cache-creation 206,778 (all 1-hour), cache-read 13,194,392, output 81,123, priced as the build; the ship session re-measured the same transcript and got the same figures. The handback's 8,747,275 tokens and 7.62 USD were a live floor; duration_minutes is the handback's figure, not re-measured. Verdict approved at 80926d4, one round, FU-1 to FU-4; the verify is PR 549 (squash-merged as 5e29655). The handback's original note follows. A FLOOR measured over transcript 84edd793-8f8e-4923-9bcd-eb5b4550ee07.jsonl (the session id in this session's tasks path) before the handback commit: 51 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents. Input 102, cache-creation 180,213 (all 1-hour), cache-read 8,504,464, output 62,496, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The commits, sync, push and PR come after. Verdict APPROVED at 80926d4, four follow-ups (FU-1 to FU-4), no ship-blocker."
+    - cycle: ship
+      agent: claude-opus-5-5
+      interface: claude-code
+      basis: transcript
+      tokens_total: 9958840
+      estimated_usd: 7.26
+      recorded_at: 2026-12-31
+      notes: "A FLOOR measured live over this ship session's own transcript da2b26cd-3510-48a8-8c00-7f99603034e0.jsonl (anchored on the session id in this session's tasks path; the only transcript in this worktree's project directory), before the commit, push, PR and brag entry: 66 unique message.ids, largest output each. Input 132, cache-creation 145,782 (all 1-hour), cache-read 9,776,197, output 36,729, all claude-opus-5-5, no subagents, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. It fixed FU-1 (test code: the double-double rounds a midpoint by the sign of lo; no AC4 count moved), FU-2 and FU-3 (rustdoc) and FU-4 (DEC-108 section 2), accepted DEC-108 and shipped STAGE-047."
   totals:
-    tokens_total: 20219952
-    estimated_usd: 16.76
-    session_count: 3
+    tokens_total: 37945924
+    estimated_usd: 28.97
+    session_count: 4
+shipped_at: 2026-12-31
 ---
 
 # SPEC-130: Tunable Hable constants
@@ -235,7 +244,9 @@ The oracle is a double-double evaluation of the exact operator with the given `f
 (Dekker's arithmetic, about 106 significant bits, basic operations only; the code is under
 "Failing Tests"), rounded to `f32` correctly (the probe) or by `hi as f32` (the test, which
 differs only at near-ties and gives the same counts on the test's input set at every row
-pre-registered below). It ran over every non-negative finite `f32` (2,139,095,040 bit
+pre-registered below). At ship, after verify FU-1, the test rounds correctly too: at an exact
+`f32` midpoint `hi` with `lo` not zero it takes the neighbour on `lo`'s side. Every AC4 count
+and the green run were re-measured at ship after FU-1's rounding fix and none moved. It ran over every non-negative finite `f32` (2,139,095,040 bit
 patterns), at eleven constant sets, each at seven `(exposure, white point)` pairs: (1, 11.2),
 (1, 4), (1.3, 4), (1, 2⁻²⁴), (1, 2²⁴), (2²⁴, 11.2), (2⁻²⁴, 11.2).
 
@@ -358,8 +369,12 @@ widening the bound or editing the number.
   | T6 normalised by the integer form's `h(w)` | K1, (1, 11.2) | 16,696 |
   | T7 `q` without B | K1, (1, 11.2) | 16,696 |
   | T8 the switch skips field X (six mutants) | the single-field set for X, (1, `None`) | 16,696 each |
-  | one true output moved 1 ulp | K1, (1, 11.2) | 0 |
-  | one true output moved 2 ulps | K1, (1, 11.2) | 16,696 |
+  | every true output strictly inside `(0, 1)` moved 1 ulp | K1, (1, 11.2) | 0 |
+  | every true output strictly inside `(0, 1)` moved 2 ulps | K1, (1, 11.2) | 16,696 |
+
+  (The last two rows said "one true output moved" until the ship: 16,696 is the count for
+  every inside output moved, as the build found. One output moved 1 ulp gives 0 and moved
+  2 ulps gives 1, and the test asserts both readings. Reworded at ship, no count changed.)
 
   The default constants stay under SPEC-127's own oracle (the `hs` form), unchanged.
 - [ ] **AC5, the refusals.** Under Hable, each in its own call, with `dst` pre-filled and
@@ -487,6 +502,7 @@ Written at design; the build makes them pass. "Red" says how each is first seen 
 
     x <= 0 -> 0; l = f64::from(x) * e; l >= w -> 1
     out = div(mul(N(l), G(w)), mul(G(l), N(w))).hi as f32
+    (at ship, FU-1: rounded correctly instead, by lo's sign at an exact f32 midpoint hi)
     ```
 
     (`-mul(..)` negates both halves; a plain `f64` operand is `(v, 0.0)`.) `N/G` is the
@@ -617,3 +633,64 @@ Written at design; the build makes them pass. "Red" says how each is first seen 
   `HABLE_COMMITTED` and `TONE_MAP_COMMITTED` prove it.
 - Record the two new hashes on arm64 (macOS) and let CI's x86_64 leg check them. A
   disagreement on CI is a finding, not a re-record.
+
+## Reflection
+
+*Appended during **ship**. Three questions, short answers.*
+
+1. **What would I do differently next time?**
+   — Round a double-double oracle correctly from the start, not by `hi as f32`. The design
+   probe rounded correctly and the test did not, and the spec called the difference "only at
+   near-ties", which reads as rare. The verify found it structural: near zero the curve is
+   linear, so the same midpoint mantissas repeat in every tiny binade (1,528 inputs at K1
+   (1, 11.2) over every `f32`). A four-line rounding rule removed the question (FU-1). And
+   state a monotonicity condition as what it is: `E < F·C` is kept for the slope at 0 and the
+   magnitude bound, not because the curve needs it to increase (FU-4).
+
+2. **Does any template, constraint, or decision need updating?**
+   — `DEC-108` is accepted at this ship, with only §2's sentence on what monotonicity needs
+   reworded (FU-4); the rule is unchanged. No template or constraint change. FU-2 is the
+   second ship running where a "stays below 1.0" sentence in the tone map's rustdoc was true
+   only at the defaults or only before the cast (SPEC-127 FU-3 was the first), so when a doc
+   generalises a rule, re-read each claim it inherits against the new inputs. Below the bar for
+   a signal: both were caught at verify and are doc-only.
+
+3. **Is there a follow-up spec I should write now before I forget?**
+   — No. STAGE-047's backlog is complete with this spec. Hable and its constants ship in the
+   held 0.3.3 release, after SPEC-102; PROJ-008 stays open until then.
+
+4. **Where was the worst defect caught?**
+   — verify
+   *(FU-1: the test oracle's tie-to-even rounding, at most 1 ulp, no count moved when fixed;
+   FU-2 to FU-4: three sentences the measurements contradicted. No library defect: every AC4
+   count, anchor and hash held at the build, and the verify's independent probe found 0 inputs
+   more than 1 ulp from the correctly rounded exact curve over every `f32`.)*
+
+5. **What can a user do now that they couldn't before?**
+   — Before, Hable's six constants were fixed to the 2010 post's values. After, a caller can
+   set A to F through `ToneMapOptions::hable`, checked so every accepted set is strictly
+   increasing; the verify measured 0 inputs more than 1 ulp from the exact curve over all
+   2,139,095,040 non-negative finite `f32` at more than 200 constant-and-option runs, and the
+   default output is bit-identical to SPEC-127's (`HABLE_COMMITTED` unchanged).
+
+## Follow-ups
+
+| id | finding | disposition |
+|---|---|---|
+| `FU-1` | `tests/tone_map_oracle.rs` rounded the double-double by `hi as f32`, so at an exact `f32` midpoint `hi` with `lo` not zero the tie went to even, the wrong way; 1 ulp wrong on 1,528 inputs at K1 (1, 11.2) over every `f32` | `fixed` at ship — `tests/tone_map_oracle.rs:715` and `:726` (`round_to_f32`: at an exact midpoint `hi` with `lo` not zero, the neighbour on `lo`'s side; basic operations only, no `mul_add`) and `:879` (`the_double_double_rounds_a_midpoint_by_the_sign_of_lo`: input `0x000b_8b6c` at K1 (1, 11.2) gives `0x0004_6fdf`, where tie-to-even gave `0x0004_6fde`; checked in exact rationals with Python `fractions`, where the exact value is `0x46fde + 0.5000000000008` quanta of `2⁻¹⁴⁹`). A scan of every positive `f32` below `0x4100_0000` at K1 (1, 11.2) found the old and new roundings differ on 1,528 inputs, the verify's count. Test code only. The green run stays at 0 disagreements at all 62 combinations, and the red-proof re-run gives every AC4 count unchanged: **no count moved** |
+| `FU-2` | `tone_map_f32_into`'s rustdoc said the `f64` ratio stays below 1.0 below `w` and reaches 1.0 at or just below `w`; true only at the defaults, since at an accepted flat-topped set it is exactly 1.0 below `w` on many inputs | `fixed` at ship — `src/tone.rs:597-605`: the exact curve is below 1.0 below `w` at every accepted set, but the ratio and the cast can round it to 1.0 there; at the defaults only just below `w` (`11.2f32`), at a set whose shoulder flattens well before `w` on many inputs, and those 1.0s are the correctly rounded curve; no output above 1.0 was found at the sets the design and the verify measured. Rustdoc only, no number not measured |
+| `FU-3` | `HableConstants`'s rustdoc said a set one ulp from the defaults differs from the default output "on a few inputs"; the verify measured up to 192,028 | `fixed` at ship — `src/tone.rs:314`: "on some inputs". Rustdoc only |
+| `FU-4` | `DEC-108` §2 said both `C ≤ 1` and `E < F·C` are needed for the curve to increase; at `E = F·C` exactly, `q = 0` and the curve is still strictly increasing while `p > 0` | `fixed` at ship, before accepting `DEC-108` — `decisions/DEC-108-…md:74-80`: monotonicity needs `C ≤ 1` and `E ≤ F·C`, not both with equality (at `C = 1` and `E = F·C = F`, `p = q = 0` and the curve is zero); the strict `E < F·C` is kept for a positive slope at 0 and the `q > 0` magnitude bound. The rule is unchanged |
+
+**The build's deviations from HANDOFF-272 (notes, not findings).**
+- AC4's last two rows said "one true output moved 1 ulp / 2 ulps". 16,696 is the count for
+  every output strictly inside `(0, 1)` moved 2 ulps; one output moved gives 0 and 1. The test
+  asserted both readings and its message already said "every inside output moved"; at ship
+  the spec's AC4 rows are reworded to say so, with the old label noted. No count changed.
+- AC10's fused-multiply-add row and its general-form-at-the-defaults row changed 0 hash
+  samples, so the build dropped both and pinned each zero as an equality
+  (`tests/determinism.rs:1595`), leaving the source scan and AC1's two pinned inputs as their
+  gates. The verify found both sound.
+- The constants' rustdoc test skips the attribute lines between the doc comment and
+  `pub struct HableConstants` (`tests/tone_map.rs:1098`), since the derive and
+  `non_exhaustive` sit between them. Sound: it skips only lines starting `#[`.
