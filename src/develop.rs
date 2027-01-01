@@ -504,8 +504,21 @@ pub enum Framing {
     #[default]
     StandardCrop,
     /// The whole `ActiveArea` (the whole raw plane when the tag is absent):
-    /// every recorded photosite, including the border `DefaultCrop` trims.
-    /// `DefaultCrop` is still validated, only not applied. Refused with
+    /// every sample the file declares active, including the border
+    /// `DefaultCrop` trims. `DefaultCrop` is still validated, only not
+    /// applied.
+    ///
+    /// **Not every one of them is image.** The rectangle is the file's own
+    /// claim, and nothing here checks it. In most Leica Q2 Monochrom files
+    /// examined (311 of 342) the last rows of the `ActiveArea`, up to 18 of
+    /// its 5632 and all outside `DefaultCrop`, hold values that are not image
+    /// data, and they are returned like any other sample. A lens correction
+    /// moves the output away from them: in the one frame measured, with
+    /// [`WarpKernel::Bilinear`], they reached the output at
+    /// [`DevelopOptions::warp_alpha`] 0.30 and below and not at 0.35 and
+    /// above. [`Framing::StandardCrop`] never outputs those rows.
+    ///
+    /// Refused with
     /// [`Error::UnsupportedWarpedFullActiveArea`] when `OpcodeList3` carries
     /// a `WarpRectilinear` that, lerped to [`DevelopOptions::warp_alpha`], is
     /// not the identity and could sample outside the image, where its
