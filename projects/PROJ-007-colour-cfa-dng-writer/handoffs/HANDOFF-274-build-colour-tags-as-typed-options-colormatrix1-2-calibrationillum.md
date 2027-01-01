@@ -202,12 +202,12 @@ The synthetic files: D1 gives 4, D2 gives 0, D3 gives 4. D2 without its second i
 
 **AC9.** exiftool reads all ten tags back.
 
-**Mutants.** 76 run plus an unmutated control, which stayed green. 75 killed, 1 survived: the equivalent one the spec predicted. The twelve "tag dropped" mutants
+**Mutants.** 76 run plus an unmutated control, which stayed green. 75 killed, 1 survived: the equivalent one the spec predicted. The eleven "tag dropped" mutants
 did not compile at first; I corrected them and ran them again. "Most" means at least eight tests, among them the ones named.
 
 | Mutant | Turned red |
 |---|---|
-| Order: eight single moves or swaps among the new checks (forward matrices before signatures, `AnalogBalance` late, `ColorMatrix2` late, calibrations or signatures swapped, signatures early, `ForwardMatrix2` after the orientation), and mono illuminants before `AsShotNeutral` | `ac5_colour_checks_run_in_tag_order` |
+| Order: seven single moves or swaps among the new checks (forward matrices before signatures, `AnalogBalance` late, `ColorMatrix2` late, calibrations or signatures swapped, signatures early, `ForwardMatrix2` after the orientation), and mono illuminants before `AsShotNeutral` | `ac5_colour_checks_run_in_tag_order` |
 | Order: values before the count | the same, `ac6_new_checks_run_in_order` |
 | Order: mono refusal after the orientation | the same two, `checks_run_in_the_documented_order` |
 | Without a CFA: each of the ten tags not refused; `Some(0)` or an empty string treated as not given | `ac5_colour_checks_run_in_tag_order`, `ac5_every_colour_refusal_is_typed`, `ac10_full_colour_write_allocates_nothing` |
