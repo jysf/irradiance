@@ -28,7 +28,7 @@ value_contribution:
     - "Per-channel levels under a 2×2 `BlackLevelRepeatDim`, and a RATIONAL `BlackLevel` (the Pixel 7 Pro) written exactly"
     - "All three framings (DEC-073) with the phase kept by the `ActiveArea` origin rule (DEC-040), proven on a synthetic odd-origin fixture"
     - "The rendering and profile tags the held files carry, as typed options, plus `LinearizationTable`"
-    - "`NewRawImageDigest` computed by the writer over the written samples, or not written; never copied from a caller"
+    - "No raw digest: `NewRawImageDigest` is not written, and never copied from a caller (DEC-109 item 5)"
     - "`WriteOptions` from a `Sensor`, for mono and CFA (promoted from future-plans extension 1)"
   explicitly_does_not:
     - "Any pattern other than 2×2 three-colour (STAGE-036)"
@@ -86,7 +86,9 @@ and every later converter need exactly this. The held colour DNGs give it an exa
   shipped).
 - **Develop equality.** `develop_color_into` on the written file equals the source's develop
   at the same framing. The Pixels' `GainMap` (`OpcodeList2`) and the Q2's `WarpRectilinear`
-  are included.
+  are included. One exception, measured at SPEC-103's design (DEC-109 item 6): at
+  `FullActiveArea`, a source that stores pixels outside its active area may differ in the
+  outermost 3 rows and columns.
 - **Acceptance.** dng_validate 1.7.1 gives no Error on any output. It gives no Warning at
   `StandardCrop`, and at `FullSensor` and `FullActiveArea` only its four "Too little padding"
   warnings: those framings' crop is the whole active area by definition (DEC-090 item 6,
@@ -94,9 +96,8 @@ and every later converter need exactly this. The held colour DNGs give it an exa
 - **Phase.** On a synthetic file with an odd `ActiveArea` origin, both cutting framings keep
   every pixel's colour. A red-proof shows that a writer which re-phased the pattern (or
   ignored the origin) fails that develop.
-- **Digest.** A written `NewRawImageDigest` is the one dng_validate computes for the file, on
-  held re-wraps and on a processed plane. A red-proof shows that a digest copied from the source
-  onto changed samples fails dng_validate.
+- **Digest.** No written file carries `NewRawImageDigest` or `RawImageDigest` (DEC-109
+  item 5). *Amended 2026-12-31:* this asked for a computed digest to match dng_validate's.
 - **Mono unchanged.** Every existing mono output hash is the same as on `main` at SPEC-102's
   base (DEC-099 changed some of 0.2.7's version bytes).
 - **Panic-freedom, determinism, semver.** As for STAGE-017: the fuzz target covers the CFA
@@ -120,7 +121,7 @@ and every later converter need exactly this. The held colour DNGs give it an exa
 Format: `- [status] SPEC-ID (cycle) — one-line summary`
 
 - [x] SPEC-102 (shipped on 2026-12-31) — [M] CFA plane core: `CfaPattern` on `WriteOptions` (`None` is the existing mono write), the four CFA tags for the 2×2 Bayer phases, `ColorMatrix1` (required) and `AsShotNeutral` (moved here from SPEC-103: dng_validate fails a CFA file without `ColorMatrix1`), RATIONAL `BlackLevel`, all three framings with the phase kept, `FixBadPixelsConstant` refused under an odd-origin cut, mono pins, fuzz, held-file round trip and dng_validate. DEC-090. Refreshed 2026-12-31 for DEC-099
-- [ ] SPEC-103 (frame) — [M] Colour tags as typed options (`ColorMatrix1` and `AsShotNeutral` moved to SPEC-102): `ColorMatrix2`, `CalibrationIlluminant1/2`, `ForwardMatrix1/2`, `CameraCalibration1/2` and both signatures, `AnalogBalance`, `AsShotWhiteXY` (never with `AsShotNeutral`), checked to DEC-078's shapes; develop equality through `develop_color_into` on held files at each framing. A DEC for which tags are required and the refusal order
+- [ ] SPEC-103 (build) — [S] Colour tags as typed options (`ColorMatrix1` and `AsShotNeutral` moved to SPEC-102): `ColorMatrix2`, `CalibrationIlluminant1/2`, `ForwardMatrix1/2`, `CameraCalibration1/2` and both signatures, `AnalogBalance`, checked to DEC-078's shapes; develop equality through `develop_color_into` on held files at each framing. DEC-109: no `AsShotWhiteXY`, no raw digest, shape checks only
 - [ ] SPEC-104 (frame) — [S] Rendering and profile tags the held files carry: `DefaultScale`, `BestQualityScale`, `BayerGreenSplit`, `AntiAliasStrength`, `ShadowScale`, `NoiseProfile`, `ProfileName`, `ProfileEmbedPolicy`, and the opaque profile tables (`ProfileHueSatMap*`, `ProfileLookTable*`, `ProfileToneCurve`) as length-checked payloads. **May be M** if the tables need per-tag shape rules; split at design if so
 
 - [ ] SPEC-105 (frame) — [S] `WriteOptions` from a `Sensor` (mono and CFA): geometry, levels, CFA, colour and rendering tags and opcode lists filled from a parsed source at a framing, never the digest or private tags. A DEC for the policy calls (white level when absent, `BlackLevelRepeatDim` narrowing, masked areas only at full sensor, malformed tags left out as DEC-078 reads them). The re-wrap oracle then uses it
@@ -151,6 +152,8 @@ Format: `- [status] SPEC-ID (cycle) — one-line summary`
   - **Digest.** The colour-tags spec's DEC settles `NewRawImageDigest`: computed by the writer
     (MD5, `tests/support/md5.rs` as the oracle's reference) or not written, and never taken from
     the caller. `RawDataUniqueID` is the caller's, since it identifies the capture, not the bytes.
+    *Settled 2026-12-31 (DEC-109): not written. `RawDataUniqueID` has no option yet; SPEC-104's
+    design decides whether to add one.*
   - **Dropped tags.** The core DEC states that tags outside the typed set are dropped, naming
     `DNGPrivateData`, MakerNote and `OriginalRawFileData`. Adobe's converter keeps MakerNotes.
   - **`LinearizationTable`** joins the rendering-tags spec (the reader already parses it).

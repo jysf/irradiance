@@ -7,4 +7,5 @@ Cycle prompts live in `prompts/SPEC-103-<cycle>.md`.
 
 ## Instructions
 
-_(Timeline will be populated as the architect writes each cycle's prompt.)_
+- [x] **design**: 2026-12-31, in the PROJ-007 orchestrator session, from `main` at `f56fb15`; not split (S), DEC-109 proposed, HANDOFF-274
+- [ ] **build**: prompt `prompts/SPEC-103-build.md` (HANDOFF-274)

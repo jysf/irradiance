@@ -50,6 +50,9 @@ A `WriteOptions` with no CFA is the existing mono write, byte for byte.
 *Refreshed 2026-12-31, before the build, for DEC-099 (SPEC-118): item 2's version tags,
 item 4's allow-list and item 5's last bullet. No other rule changed.*
 
+*Extended 2026-12-31 by DEC-109 (SPEC-103, proposed): ten more colour options join items 1
+and 2, and their checks join item 5's step 4b in tag order. No rule here changes.*
+
 1. **API shape.** These additions are all additive:
    - `WriteOptions::cfa: Option<CfaPattern<'a>>`. `None` (the default) writes
      `LinearRaw`, as today.

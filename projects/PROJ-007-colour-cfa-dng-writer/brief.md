@@ -208,7 +208,7 @@ Compression 7 decodes back bit for bit, and mono output and the default build do
   the crate from ITU-T T.81 (clean-room, provenance row).
 - Test-support synthesis of CFA planes (a mosaic from known RGB) for oracles. This is
   `tests/support` only.
-- Raw-data digests: the writer computes `NewRawImageDigest` itself (MD5, patent-clean) or writes none. It never copies a caller's, because a digest copied from a source is wrong once the samples or their encoding change (added 2026-11-28).
+- Raw-data digests: the writer computes `NewRawImageDigest` itself (MD5, patent-clean) or writes none. It never copies a caller's, because a digest copied from a source is wrong once the samples or their encoding change (added 2026-11-28). Settled 2026-12-31: none is written (`DEC-109`).
 - `LinearizationTable` carried as a typed option, since the reader already parses it (added 2026-11-28).
 - `WriteOptions` from a `Sensor`, promoted from the roadmap: for a CFA re-wrap it fills about twenty fields, and the re-wrap oracle builds it anyway (added 2026-11-28).
 - One 0.2.x release.
@@ -238,7 +238,7 @@ in STAGE-035's DECs. The last five wait for the stage they touch.
 1. **Lightroom's profile lookup by `UniqueCameraModel`** (risk above). STAGE-035's module docs
    say what a caller's camera name does.
 2. **Synthetic files** (risk above). The demo's policy; the writer stays neutral.
-3. **Raw-data digests** (scope above). STAGE-035's colour-tags DEC.
+3. **Raw-data digests** (scope above). Settled by STAGE-035's colour-tags DEC, `DEC-109`: none is written.
 4. **`LinearizationTable`** (scope above). STAGE-035's rendering-tags spec.
 5. **Unknown and private tags are dropped** (out of scope above). STAGE-035's core DEC states it.
 6. **Triple-illuminant colour** (out of scope above).
