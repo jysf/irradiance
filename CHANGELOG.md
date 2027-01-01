@@ -25,6 +25,17 @@ the patch lane files fixes here (`[Unreleased] → Fixed`), and a release spec
   `FixBadPixelsConstant` under a framing that cuts, because the cut would shift the Bayer
   phase it names; full-sensor framing writes it. A write with no CFA is byte-identical to
   before.
+- **The DNG writer writes every colour tag the develop reads** (SPEC-103, PROJ-007, DEC-109;
+  feature `write`). Ten more optional `WriteOptions` fields, all for a CFA plane:
+  `color_matrix_2`, `camera_calibration_1`, `camera_calibration_2`, `analog_balance`,
+  `calibration_illuminant_1`, `calibration_illuminant_2`, `camera_calibration_signature`,
+  `profile_calibration_signature`, `forward_matrix_1` and `forward_matrix_2`. Values are
+  written as given. Only their shape is checked, with the existing `WriteInputError`
+  reasons, and each tag is refused without a CFA. A colour DNG re-written with all the
+  tags it carries now develops through `develop_color_into` to the same bytes as its source.
+  There is one exception: at `Framing::FullActiveArea` the outermost 3 rows and columns can
+  differ when the source stores pixels outside its active area. `AsShotWhiteXY` and the raw
+  digests are not written. A write that gives none of the ten is byte-identical to before.
 - **Tunable Hable constants** (SPEC-130, PROJ-008, DEC-108). `tone::HableConstants`
   holds Hable's A to F (shoulder strength, linear strength, linear angle, toe strength, toe
   numerator, toe denominator), `#[non_exhaustive]` and built from `Default`, which is the

@@ -23,6 +23,7 @@
 //! 6. `SPEC-102`, `DEC-090`: on `Ok`, the CFA description, `ColorMatrix1`,
 //!    `AsShotNeutral` and the black levels (integer or exact) read back as the
 //!    options gave them, at every framing, and no tag reads as malformed.
+//! 7. `SPEC-103`, `DEC-109`: on `Ok`, so do the ten remaining colour tags.
 //!
 //! Run with the rustup shim first on PATH (see `fuzz_targets/ifd.rs`):
 //!
@@ -143,6 +144,55 @@ fuzz_target!(|data: &[u8]| {
     assert_eq!(
         sensor.as_shot_neutral.as_deref().unwrap_or(&[]),
         options.as_shot_neutral
+    );
+    for (name, read, given) in [
+        ("ColorMatrix2", &sensor.color_matrix_2, options.color_matrix_2),
+        (
+            "CameraCalibration1",
+            &sensor.camera_calibration_1,
+            options.camera_calibration_1,
+        ),
+        (
+            "CameraCalibration2",
+            &sensor.camera_calibration_2,
+            options.camera_calibration_2,
+        ),
+        ("AnalogBalance", &sensor.analog_balance, options.analog_balance),
+        (
+            "ForwardMatrix1",
+            &sensor.forward_matrix_1,
+            options.forward_matrix_1,
+        ),
+        (
+            "ForwardMatrix2",
+            &sensor.forward_matrix_2,
+            options.forward_matrix_2,
+        ),
+    ] {
+        assert_eq!(read.as_deref().unwrap_or(&[]), given, "{name}");
+    }
+    assert_eq!(
+        (
+            sensor.calibration_illuminant_1,
+            sensor.calibration_illuminant_2
+        ),
+        (
+            options.calibration_illuminant_1.map(u32::from),
+            options.calibration_illuminant_2.map(u32::from)
+        ),
+        "the illuminants"
+    );
+    // An empty signature reads back as present and empty, not as absent.
+    assert_eq!(
+        (
+            sensor.camera_calibration_signature.as_deref(),
+            sensor.profile_calibration_signature.as_deref()
+        ),
+        (
+            options.camera_calibration_signature.map(str::as_bytes),
+            options.profile_calibration_signature.map(str::as_bytes)
+        ),
+        "the signatures"
     );
     assert_eq!(sensor.black_levels_exact, options.black_level_exact);
     if options.black_level_exact.is_empty() {

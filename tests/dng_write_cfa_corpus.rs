@@ -20,49 +20,22 @@ mod cfa;
 mod corpus;
 #[path = "support/dng_write_oracle.rs"]
 mod dng_write_oracle;
+#[path = "support/held_colour.rs"]
+mod held_colour;
 #[path = "support/tools.rs"]
 mod tools;
 #[path = "support/writer_tools.rs"]
 mod writer_tools;
 
-use std::path::{Path, PathBuf};
-
-use corpus::{CorpusRoot, Manifest};
 use dng_write_oracle::{cfa_options_from_sensor, check_round_trip, expected, read_back};
+use held_colour::{complaint_lines, meets_the_bar, source, validate, FILES, PIXEL_7_PRO};
 use irradiance::demosaic::demosaic_into;
 use irradiance::dng::write::{write_to_vec, Framing};
 use irradiance::ifd::{Rational, Sensor};
-use writer_tools::{
-    complaints, dng_validate_for, dnglab_raw_checksum, run_validate, run_validate_any, temp_file,
-};
-
-/// The ten held colour DNGs (`SPEC-102`, Inputs).
-const FILES: [&str; 10] = [
-    "CANON-EOS-5D-MARK-III/5G4A9394.DNG",
-    "NIKON-D300S/_DSC4615.DNG",
-    "GOOGLE-PIXEL-3A/IMG_20190918_164153.dng",
-    "GOOGLE-PIXEL-4A/PXL_20201121_100251397.dng",
-    PIXEL_7_PRO,
-    "LEICA-M10/f5381888.dng",
-    "LEICA-Q2/L1000750.DNG",
-    "LEICA-M11-PB/leica_m11_01.dng",
-    "LEICA-Q3-PB/leica_q3_01.dng",
-    "LEICA-SL3-PB/leica_sl3_01.dng",
-];
-/// The held file whose `RATIONAL` `BlackLevel` holds true fractions.
-const PIXEL_7_PRO: &str = "GOOGLE-PIXEL-7-PRO/PXL_20221204_063131635.dng";
+use writer_tools::{dng_validate_for, dnglab_raw_checksum, run_validate_any, temp_file};
 
 const MODEL: &str = "irradiance SPEC-102 corpus";
 const BUDGET: usize = 1 << 28;
-
-/// The held file's path, sensor and plane, or `None` after a SKIP line.
-fn source(path: &str) -> Option<(PathBuf, Sensor, Vec<u16>)> {
-    let manifest = Manifest::load().expect("the corpus manifest parses");
-    let file_path = manifest.entry(path)?.require(&CorpusRoot::resolve())?;
-    let bytes = std::fs::read(&file_path).unwrap_or_else(|e| panic!("{path}: read: {e}"));
-    let (sensor, plane) = read_back(&bytes).unwrap_or_else(|e| panic!("{path}: {e}"));
-    Some((file_path, sensor, plane))
-}
 
 fn rewrap(path: &str, sensor: &Sensor, plane: &[u16], framing: Framing) -> Vec<u8> {
     let o = cfa_options_from_sensor(sensor, framing, MODEL);
@@ -130,54 +103,6 @@ fn ac8_held_colour_files_round_trip_at_every_framing() {
 // ─────────────────────────────────────────────────────────────────────────────
 // AC9 — dng_validate at DEC-090 item 6's bar
 // ─────────────────────────────────────────────────────────────────────────────
-
-/// What a whole-area framing must give, and nothing else: its default crop is
-/// the whole active area, and Adobe's demosaic wants two photosites around it.
-fn padding_warnings() -> Vec<String> {
-    ["left", "top", "right", "bottom"]
-        .iter()
-        .map(|edge| {
-            format!(
-                "*** Warning: Too little padding on {edge} edge of CFA image \
-                 (possible interpolation artifacts) ***"
-            )
-        })
-        .collect()
-}
-
-/// The complaint lines of `file`, sorted, so their order is not asserted.
-fn validate(bin: &Path, file: &[u8], label: &str) -> Vec<String> {
-    let tmp = temp_file(file, label);
-    let text = run_validate(bin, &[], &tmp);
-    let _ = std::fs::remove_file(&tmp);
-    complaint_lines(&text, label)
-}
-
-fn complaint_lines(text: &str, label: &str) -> Vec<String> {
-    // Without this, a run that validated nothing would look clean.
-    assert!(text.contains("Validating"), "{label}: {text}");
-    let mut lines: Vec<String> = complaints(text)
-        .into_iter()
-        .map(|l| l.trim().to_owned())
-        .collect();
-    lines.sort();
-    lines
-}
-
-/// `Ok` when `complaints` are exactly the bar's for the framing.
-fn meets_the_bar(complaints: &[String], whole_area: bool) -> Result<(), String> {
-    let mut want = if whole_area {
-        padding_warnings()
-    } else {
-        Vec::new()
-    };
-    want.sort();
-    if complaints == want {
-        Ok(())
-    } else {
-        Err(format!("got {complaints:#?}, want {want:#?}"))
-    }
-}
 
 #[test]
 fn ac9_dng_validate_accepts_cfa_outputs_at_the_bar() {

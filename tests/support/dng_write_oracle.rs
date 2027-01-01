@@ -1,7 +1,8 @@
 //! Oracle helpers shared by `tests/dng_write.rs` (tier A) and
 //! `tests/dng_write_corpus.rs` (tier B) — `SPEC-061` §7 — and by their CFA
 //! siblings `tests/dng_write_cfa.rs` and `tests/dng_write_cfa_corpus.rs`
-//! (`SPEC-102`).
+//! (`SPEC-102`) and `tests/dng_write_colour.rs` and its corpus sibling
+//! (`SPEC-103`).
 //!
 //! Oracle 1 (the round trip) is [`check_round_trip`]: parse the written file
 //! with irradiance's own reader, unpack its plane, and compare samples and
@@ -58,6 +59,18 @@ pub struct Expected {
     pub black_levels_exact: Vec<Rational>,
     pub color_matrix_1: Option<Vec<Rational>>,
     pub as_shot_neutral: Option<Vec<Rational>>,
+    // `SPEC-103`: DEC-109 item 1's ten tags, `None` when not given. An empty
+    // signature is present and empty.
+    pub color_matrix_2: Option<Vec<Rational>>,
+    pub camera_calibration_1: Option<Vec<Rational>>,
+    pub camera_calibration_2: Option<Vec<Rational>>,
+    pub analog_balance: Option<Vec<Rational>>,
+    pub calibration_illuminant_1: Option<u32>,
+    pub calibration_illuminant_2: Option<u32>,
+    pub camera_calibration_signature: Option<Vec<u8>>,
+    pub profile_calibration_signature: Option<Vec<u8>>,
+    pub forward_matrix_1: Option<Vec<Rational>>,
+    pub forward_matrix_2: Option<Vec<Rational>>,
 }
 
 /// The CFA tags a written file must read back as.
@@ -74,6 +87,11 @@ pub struct ExpectedCfa {
 fn rounded(r: Rational) -> u32 {
     let (n, d) = (i64::from(r.num), i64::from(r.den));
     ((2 * n + d) / (2 * d)) as u32
+}
+
+/// A rational list option as the reader reports it: empty writes no tag.
+fn given(values: &[Rational]) -> Option<Vec<Rational>> {
+    (!values.is_empty()).then(|| values.to_vec())
 }
 
 /// [`Expected`] from the writer's inputs, by `SPEC-061` §3's table.
@@ -138,8 +156,22 @@ pub fn expected(samples: &[u16], width: u32, height: u32, o: &WriteOptions<'_>) 
             layout: 1,
         }),
         black_levels_exact: o.black_level_exact.to_vec(),
-        color_matrix_1: (!o.color_matrix_1.is_empty()).then(|| o.color_matrix_1.to_vec()),
-        as_shot_neutral: (!o.as_shot_neutral.is_empty()).then(|| o.as_shot_neutral.to_vec()),
+        color_matrix_1: given(o.color_matrix_1),
+        as_shot_neutral: given(o.as_shot_neutral),
+        color_matrix_2: given(o.color_matrix_2),
+        camera_calibration_1: given(o.camera_calibration_1),
+        camera_calibration_2: given(o.camera_calibration_2),
+        analog_balance: given(o.analog_balance),
+        calibration_illuminant_1: o.calibration_illuminant_1.map(u32::from),
+        calibration_illuminant_2: o.calibration_illuminant_2.map(u32::from),
+        camera_calibration_signature: o
+            .camera_calibration_signature
+            .map(|s| s.as_bytes().to_vec()),
+        profile_calibration_signature: o
+            .profile_calibration_signature
+            .map(|s| s.as_bytes().to_vec()),
+        forward_matrix_1: given(o.forward_matrix_1),
+        forward_matrix_2: given(o.forward_matrix_2),
     }
 }
 
@@ -301,6 +333,25 @@ pub fn check_round_trip(file: &[u8], want: &Expected) -> Result<(), Vec<String>>
             sensor.as_shot_neutral, want.as_shot_neutral
         ),
     );
+    macro_rules! colour_field {
+        ($field:ident) => {
+            check(
+                stringify!($field),
+                sensor.$field == want.$field,
+                format!("got {:?}, want {:?}", sensor.$field, want.$field),
+            );
+        };
+    }
+    colour_field!(color_matrix_2);
+    colour_field!(camera_calibration_1);
+    colour_field!(camera_calibration_2);
+    colour_field!(analog_balance);
+    colour_field!(calibration_illuminant_1);
+    colour_field!(calibration_illuminant_2);
+    colour_field!(camera_calibration_signature);
+    colour_field!(profile_calibration_signature);
+    colour_field!(forward_matrix_1);
+    colour_field!(forward_matrix_2);
     check(
         "malformed_tags",
         sensor.malformed_tags.is_empty(),
@@ -344,9 +395,23 @@ pub fn options_from_sensor<'a>(
     o
 }
 
+/// A source's illuminant code as the option's type. `CalibrationIlluminant` is
+/// a `SHORT`, so a wider value is a broken fixture and fails loudly.
+fn illuminant(code: Option<u32>) -> Option<u16> {
+    code.map(|c| u16::try_from(c).expect("a CalibrationIlluminant fits a SHORT"))
+}
+
+/// A source's signature as the option's type; one that is not text fails
+/// loudly rather than being dropped, which could change the develop.
+fn signature(bytes: &Option<Vec<u8>>) -> Option<&str> {
+    bytes
+        .as_deref()
+        .map(|b| std::str::from_utf8(b).expect("a calibration signature is text"))
+}
+
 /// [`options_from_sensor`] for a colour (CFA) source (`SPEC-102` AC8): also its
-/// CFA, `ColorMatrix1`, `AsShotNeutral`, and its exact `BlackLevel` in place of
-/// the rounded one when the tag is `RATIONAL`. A test helper, not a public
+/// CFA, every colour tag it carries (`SPEC-103`), and its exact `BlackLevel` in
+/// place of the rounded one when the tag is `RATIONAL`. A test helper, not a public
 /// builder (that is SPEC-105's).
 pub fn cfa_options_from_sensor<'a>(
     sensor: &'a Sensor,
@@ -361,6 +426,16 @@ pub fn cfa_options_from_sensor<'a>(
     });
     o.color_matrix_1 = sensor.color_matrix_1.as_deref().unwrap_or(&[]);
     o.as_shot_neutral = sensor.as_shot_neutral.as_deref().unwrap_or(&[]);
+    o.color_matrix_2 = sensor.color_matrix_2.as_deref().unwrap_or(&[]);
+    o.camera_calibration_1 = sensor.camera_calibration_1.as_deref().unwrap_or(&[]);
+    o.camera_calibration_2 = sensor.camera_calibration_2.as_deref().unwrap_or(&[]);
+    o.analog_balance = sensor.analog_balance.as_deref().unwrap_or(&[]);
+    o.calibration_illuminant_1 = illuminant(sensor.calibration_illuminant_1);
+    o.calibration_illuminant_2 = illuminant(sensor.calibration_illuminant_2);
+    o.camera_calibration_signature = signature(&sensor.camera_calibration_signature);
+    o.profile_calibration_signature = signature(&sensor.profile_calibration_signature);
+    o.forward_matrix_1 = sensor.forward_matrix_1.as_deref().unwrap_or(&[]);
+    o.forward_matrix_2 = sensor.forward_matrix_2.as_deref().unwrap_or(&[]);
     if !sensor.black_levels_exact.is_empty() {
         o.black_level = &[];
         o.black_level_exact = &sensor.black_levels_exact;

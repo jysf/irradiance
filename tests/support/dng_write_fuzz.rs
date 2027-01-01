@@ -32,11 +32,13 @@
 //! | 1 + n | the XMP packet (if flagged): length, bytes |
 //! | 1 + n | each flagged descriptive string: length, bytes |
 //! | 2 | each flagged hint: numerator, denominator, as `i8` |
-//! | 1 | preview flags (`SPEC-082`): bit 0 a preview, 1 gray (else YCbCr), 2 add 65536 to its height; and `SPEC-102`'s: bit 3 a CFA, 4 `ColorMatrix1`, 5 `AsShotNeutral`, 6 exact black levels |
+//! | 1 | preview flags (`SPEC-082`): bit 0 a preview, 1 gray (else YCbCr), 2 add 65536 to its height; and `SPEC-102`'s: bit 3 a CFA, 4 `ColorMatrix1`, 5 `AsShotNeutral`, 6 exact black levels; and `SPEC-103`'s: bit 7 the colour flags word below |
 //! | 1 + n, 2, 2 | the preview (if flagged): JPEG length, bytes; width, height, `u16` LE |
 //! | 1 | the CFA selector (if flagged): `% 5`, 0 to 3 the Bayer phases RGGB, BGGR, GRBG, GBRG over the default plane colour, 4 any other shape |
 //! | 2, 1 + n, 1 + n | the other shape: repeat dim rows, cols (`% 5`); pattern length, bytes; plane-colour length, bytes |
 //! | 1 + 2n | each flagged rational list, in the flags' order: count (`% 17`), then numerator, denominator as `i8` |
+//! | 2 | colour flags (`SPEC-103`, if flagged), `u16` LE: bit 0 `ColorMatrix2`, 1/2 `CameraCalibration1/2`, 3 `AnalogBalance`, 4/5 `CalibrationIlluminant1/2`, 6 `CameraCalibrationSignature`, 7 `ProfileCalibrationSignature`, 8/9 `ForwardMatrix1/2` |
+//! | 1 + 2n, 2 or 1 + n | each flagged colour tag, in the flags' order: a rational list as above; an illuminant, `u16` LE; a signature's length, bytes |
 //! | rest | samples, `u16` LE, repeated to fill the plane |
 #![allow(dead_code)]
 
@@ -86,6 +88,22 @@ pub struct Case {
     pub color_matrix_1: Option<Vec<[i8; 2]>>,
     pub as_shot_neutral: Option<Vec<[i8; 2]>>,
     pub black_level_exact: Option<Vec<[i8; 2]>>,
+    /// `SPEC-103`'s ten colour options.
+    pub colour: ColourCase,
+}
+
+/// `DEC-109` item 1's ten options, owned. In the lists, `None` and an empty
+/// list both leave the option empty.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ColourCase {
+    pub color_matrix_2: Option<Vec<[i8; 2]>>,
+    /// `CameraCalibration1`, `CameraCalibration2`.
+    pub calibrations: [Option<Vec<[i8; 2]>>; 2],
+    pub analog_balance: Option<Vec<[i8; 2]>>,
+    pub illuminants: [Option<u16>; 2],
+    /// `CameraCalibrationSignature`, `ProfileCalibrationSignature`.
+    pub signatures: [Option<Vec<u8>>; 2],
+    pub forward_matrices: [Option<Vec<[i8; 2]>>; 2],
 }
 
 /// A `CfaPattern`'s fields, owned.
@@ -118,6 +136,11 @@ pub struct Owned {
     pub color_matrix_1: Vec<Rational>,
     pub as_shot_neutral: Vec<Rational>,
     pub black_level_exact: Vec<Rational>,
+    pub color_matrix_2: Vec<Rational>,
+    pub calibrations: [Vec<Rational>; 2],
+    pub analog_balance: Vec<Rational>,
+    pub signatures: [Option<String>; 2],
+    pub forward_matrices: [Vec<Rational>; 2],
 }
 
 /// An optional rational list, widened; absent is empty.
@@ -164,6 +187,15 @@ impl Case {
             color_matrix_1: widen(&self.color_matrix_1),
             as_shot_neutral: widen(&self.as_shot_neutral),
             black_level_exact: widen(&self.black_level_exact),
+            color_matrix_2: widen(&self.colour.color_matrix_2),
+            calibrations: self.colour.calibrations.each_ref().map(widen),
+            analog_balance: widen(&self.colour.analog_balance),
+            signatures: self
+                .colour
+                .signatures
+                .each_ref()
+                .map(|s| s.as_ref().map(|b| String::from_utf8_lossy(b).into_owned())),
+            forward_matrices: self.colour.forward_matrices.each_ref().map(widen),
         }
     }
 
@@ -242,6 +274,16 @@ impl Case {
         o.color_matrix_1 = &owned.color_matrix_1;
         o.as_shot_neutral = &owned.as_shot_neutral;
         o.black_level_exact = &owned.black_level_exact;
+        o.color_matrix_2 = &owned.color_matrix_2;
+        o.camera_calibration_1 = &owned.calibrations[0];
+        o.camera_calibration_2 = &owned.calibrations[1];
+        o.analog_balance = &owned.analog_balance;
+        o.calibration_illuminant_1 = self.colour.illuminants[0];
+        o.calibration_illuminant_2 = self.colour.illuminants[1];
+        o.camera_calibration_signature = owned.signatures[0].as_deref();
+        o.profile_calibration_signature = owned.signatures[1].as_deref();
+        o.forward_matrix_1 = &owned.forward_matrices[0];
+        o.forward_matrix_2 = &owned.forward_matrices[1];
         o
     }
 }
@@ -280,6 +322,18 @@ impl Reader<'_> {
     fn rationals(&mut self) -> Vec<[i8; 2]> {
         let n = self.u8() % 17;
         (0..n).map(|_| [self.u8() as i8, self.u8() as i8]).collect()
+    }
+    fn colour(&mut self) -> ColourCase {
+        let flags = self.u16();
+        let on = |n: u16| flags & (1 << n) != 0;
+        ColourCase {
+            color_matrix_2: on(0).then(|| self.rationals()),
+            calibrations: [1, 2].map(|n| on(n).then(|| self.rationals())),
+            analog_balance: on(3).then(|| self.rationals()),
+            illuminants: [4, 5].map(|n| on(n).then(|| self.u16())),
+            signatures: [6, 7].map(|n| on(n).then(|| self.bytes())),
+            forward_matrices: [8, 9].map(|n| on(n).then(|| self.rationals())),
+        }
     }
     fn rest(&self) -> &[u8] {
         self.data.get(self.at..).unwrap_or(&[])
@@ -334,6 +388,12 @@ pub fn decode(data: &[u8]) -> Case {
     let color_matrix_1 = (preview_flags & 16 != 0).then(|| r.rationals());
     let as_shot_neutral = (preview_flags & 32 != 0).then(|| r.rationals());
     let black_level_exact = (preview_flags & 64 != 0).then(|| r.rationals());
+    // SPEC-103: the byte's last spare bit, which no earlier seed sets.
+    let colour = if preview_flags & 128 != 0 {
+        r.colour()
+    } else {
+        ColourCase::default()
+    };
 
     let pixels = (width * height) as usize;
     let raw: Vec<u16> = r
@@ -386,6 +446,7 @@ pub fn decode(data: &[u8]) -> Case {
         color_matrix_1,
         as_shot_neutral,
         black_level_exact,
+        colour,
     }
 }
 
@@ -485,6 +546,7 @@ pub fn encode(c: &Case) -> Vec<u8> {
         c.color_matrix_1.is_some(),
         c.as_shot_neutral.is_some(),
         c.black_level_exact.is_some(),
+        c.colour != ColourCase::default(),
     ]
     .into_iter()
     .enumerate()
@@ -514,14 +576,56 @@ pub fn encode(c: &Case) -> Vec<u8> {
         .into_iter()
         .flatten()
     {
-        let kept = &list[..list.len().min(16)];
-        out.push(kept.len() as u8);
-        out.extend(kept.iter().flatten().map(|&v| v as u8));
+        push_rationals(&mut out, list);
+    }
+    if c.colour != ColourCase::default() {
+        push_colour(&mut out, &c.colour);
     }
     for s in &c.samples {
         out.extend_from_slice(&s.to_le_bytes());
     }
     out
+}
+
+/// A count byte (capped at 16) then that many numerator and denominator pairs.
+fn push_rationals(out: &mut Vec<u8>, list: &[[i8; 2]]) {
+    let kept = &list[..list.len().min(16)];
+    out.push(kept.len() as u8);
+    out.extend(kept.iter().flatten().map(|&v| v as u8));
+}
+
+/// The colour flags word and the flagged tags, as `Reader::colour` reads them.
+fn push_colour(out: &mut Vec<u8>, c: &ColourCase) {
+    let present = [
+        c.color_matrix_2.is_some(),
+        c.calibrations[0].is_some(),
+        c.calibrations[1].is_some(),
+        c.analog_balance.is_some(),
+        c.illuminants[0].is_some(),
+        c.illuminants[1].is_some(),
+        c.signatures[0].is_some(),
+        c.signatures[1].is_some(),
+        c.forward_matrices[0].is_some(),
+        c.forward_matrices[1].is_some(),
+    ];
+    let flags = (0u16..)
+        .zip(present)
+        .filter(|&(_, on)| on)
+        .fold(0u16, |flags, (n, _)| flags | 1 << n);
+    out.extend_from_slice(&flags.to_le_bytes());
+    let before = [&c.color_matrix_2, &c.calibrations[0], &c.calibrations[1]];
+    for list in before.into_iter().chain([&c.analog_balance]).flatten() {
+        push_rationals(out, list);
+    }
+    for code in c.illuminants.iter().flatten() {
+        out.extend_from_slice(&code.to_le_bytes());
+    }
+    for text in c.signatures.iter().flatten() {
+        push_bytes(out, text);
+    }
+    for list in c.forward_matrices.iter().flatten() {
+        push_rationals(out, list);
+    }
 }
 
 /// A length byte (capped at 255) then that many bytes.
@@ -564,6 +668,7 @@ pub fn baseline() -> Case {
         color_matrix_1: None,
         as_shot_neutral: None,
         black_level_exact: None,
+        colour: ColourCase::default(),
     }
 }
 
@@ -617,6 +722,29 @@ pub fn with_cfa() -> Case {
         [60, 100],
     ]);
     c.as_shot_neutral = Some(vec![[1, 2], [1, 1], [3, 5]]);
+    c
+}
+
+/// [`with_cfa`] with all ten of `SPEC-103`'s colour tags, each pair's two
+/// values different and one signature empty.
+pub fn with_full_colour() -> Case {
+    let diagonal = |a: i8, b: i8| {
+        let (on, off) = ([1, 1], [0, 1]);
+        vec![[a, 100], off, off, off, on, off, off, off, [b, 100]]
+    };
+    let rows = |v: [i8; 9]| v.map(|n| [n, 100]).to_vec();
+    let mut c = with_cfa();
+    c.colour = ColourCase {
+        color_matrix_2: Some(rows([70, -15, -8, -45, 127, 17, -7, 18, 52])),
+        calibrations: [Some(diagonal(102, 96)), Some(diagonal(99, 103))],
+        analog_balance: Some(vec![[11, 10], [1, 1], [9, 10]]),
+        illuminants: [Some(17), Some(21)],
+        signatures: [Some(b"com.example".to_vec()), Some(Vec::new())],
+        forward_matrices: [
+            Some(rows([44, 40, 12, 23, 73, 4, 11, 0, 71])),
+            Some(rows([38, 43, 15, 18, 77, 5, 7, 0, 76])),
+        ],
+    };
     c
 }
 

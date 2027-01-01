@@ -1,5 +1,6 @@
 //! The `u16` DNG writer: one sensor plane, monochrome (`SPEC-061`) or a 2×2
-//! Bayer colour filter array (`SPEC-102`), unchanged, as an uncompressed
+//! Bayer colour filter array (`SPEC-102`) with its colour tags (`SPEC-103`),
+//! unchanged, as an uncompressed
 //! little-endian DNG in a caller-sized buffer.
 //!
 //! # Use
@@ -89,7 +90,17 @@
 //! | `CFAPlaneColor` (50710) | `BYTE` | colours | always written |
 //! | `CFALayout` (50711) | `SHORT` | 1 | 1 (rectangular), always written |
 //! | `ColorMatrix1` (50721) | `SRATIONAL` | 3 × colours | required, verbatim |
+//! | `ColorMatrix2` (50722) | `SRATIONAL` | 3 × colours | when given, verbatim |
+//! | `CameraCalibration1` (50723) | `SRATIONAL` | colours × colours | when given, verbatim |
+//! | `CameraCalibration2` (50724) | `SRATIONAL` | colours × colours | when given, verbatim |
+//! | `AnalogBalance` (50727) | `RATIONAL` | colours | when given, verbatim |
 //! | `AsShotNeutral` (50728) | `RATIONAL` | colours | when given, verbatim |
+//! | `CalibrationIlluminant1` (50778) | `SHORT` | 1 | when given, verbatim |
+//! | `CalibrationIlluminant2` (50779) | `SHORT` | 1 | when given, verbatim |
+//! | `CameraCalibrationSignature` (50931) | `ASCII` | length + NUL | when given, verbatim |
+//! | `ProfileCalibrationSignature` (50932) | `ASCII` | length + NUL | when given, verbatim |
+//! | `ForwardMatrix1` (50964) | `SRATIONAL` | 3 × colours | when given, verbatim |
+//! | `ForwardMatrix2` (50965) | `SRATIONAL` | 3 × colours | when given, verbatim |
 //!
 //! ```
 //! use irradiance::dng::write::{write_to_vec, CfaPattern, WriteOptions};
@@ -131,6 +142,33 @@
 //! `BlackLevel` is `LONG` from [`WriteOptions::black_level`] or `RATIONAL`
 //! from [`WriteOptions::black_level_exact`], for a monochrome plane as well.
 //!
+//! ## Colour tags
+//!
+//! The colour tags (`DEC-109`) are everything
+//! [`crate::color::develop_color_into`] reads, so a file re-written with all
+//! the tags its source carries develops like its source
+//! ([`Framing::FullActiveArea`] has the one exception).
+//!
+//! Values are written as given and only their shape is checked: the counts
+//! above, no zero denominator, both parts of every `AnalogBalance` and
+//! `AsShotNeutral` value positive, and printable ASCII of at most 1024 bytes
+//! in a signature (an empty one writes an empty tag). How the tags fit
+//! together is not checked. These four inputs are written, and Adobe's
+//! `dng_validate` complains about each:
+//!
+//! - `ColorMatrix2` without two different, known illuminants: a warning
+//!   ("Invalid CalibrationIlluminant pair"). The develop then uses the first
+//!   illuminant alone.
+//! - Both illuminants given and one of them 0 (unknown): the same warning.
+//! - A colour matrix or a calibration that cannot be inverted: an error.
+//! - A `ForwardMatrix` that does not map equal camera values to D50 white: an
+//!   error.
+//!
+//! The develop applies `CameraCalibration1` and `CameraCalibration2` only when
+//! the two signatures are equal, and an absent signature counts as an empty
+//! one. So leaving out one of a source's two equal signatures changes the
+//! develop.
+//!
 //! ## Tags not written
 //!
 //! Only the tags named here are written. There is no pass-through for a
@@ -138,6 +176,11 @@
 //! `DNGPrivateData`, the MakerNote (unless the caller's [`ExifBlock`] holds
 //! one), `OriginalRawFileData` and `OriginalRawFileName`. Adobe's converter
 //! keeps MakerNotes; this writer does not.
+//!
+//! `AsShotWhiteXY` is never written; give `AsShotNeutral`, which the develop
+//! needs. Neither raw digest (`NewRawImageDigest`, `RawImageDigest`) is
+//! written either, so re-writing a file drops its digest: a copied one would be
+//! wrong as soon as a sample or the framing changed (`DEC-109` items 4 and 5).
 //!
 //! ## Camera name
 //!
@@ -180,8 +223,13 @@
 //! repeat dimensions, not both forms, the count, then exact values), the CFA
 //! (its repeat dimensions, the pattern's count, the plane colours, each
 //! pattern value, then whether the writer supports it), the colour tags in
-//! tag order (none without a CFA; with one, `ColorMatrix1` present, its count
-//! and its values, then `AsShotNeutral`'s count and values), the orientation,
+//! tag order (without a CFA, the first one given is refused; with one,
+//! `ColorMatrix1` present, its count and its values, then the count and the
+//! values of each of `ColorMatrix2`, `CameraCalibration1`,
+//! `CameraCalibration2`, `AnalogBalance` and `AsShotNeutral`, then
+//! `CameraCalibrationSignature` and `ProfileCalibrationSignature`, then the
+//! count and the values of `ForwardMatrix1` and `ForwardMatrix2`), the
+//! orientation,
 //! `UniqueCameraModel`, the descriptive strings in tag order
 //! (printable ASCII of at most 1024 bytes, then `DateTime`'s form), the
 //! rendering hints in tag order, the EXIF block's IFD offsets (at least one,
@@ -213,18 +261,22 @@
 //! (the JPEG preview subfile), ITU-T T.81 (the SOI marker only), `DEC-072`,
 //! `DEC-074`, `DEC-081`, `DEC-082` and `DEC-008` in the writing direction; for
 //! a CFA plane, TIFF/EP (`CFARepeatPatternDim`, `CFAPattern` and the colour
-//! codes) and DNG 1.7.1 (tags 50710, 50711, 50714, 50721, 50728); the layout follows this repository's own test writer
+//! codes) and DNG 1.7.1 (tags 50710, 50711, 50714, 50721 to 50724, 50727,
+//! 50728, 50778, 50779, 50931, 50932, 50964 and 50965); the layout follows this repository's own test writer
 //! (`tests/support/dng_writer.rs`, `SPEC-057`). No writer implementation was
 //! read.
 
 use crate::ifd::Rational;
 use crate::ifd::{
-    ActiveArea, DefaultCropOrigin, DefaultCropSize, TAG_ACTIVE_AREA, TAG_AS_SHOT_NEUTRAL,
-    TAG_BITS_PER_SAMPLE, TAG_BLACK_LEVEL, TAG_BLACK_LEVEL_REPEAT_DIM, TAG_CFA_LAYOUT,
-    TAG_CFA_PATTERN, TAG_CFA_PLANE_COLOR, TAG_CFA_REPEAT_PATTERN_DIM, TAG_COLOR_MATRIX_1,
+    ActiveArea, DefaultCropOrigin, DefaultCropSize, TAG_ACTIVE_AREA, TAG_ANALOG_BALANCE,
+    TAG_AS_SHOT_NEUTRAL, TAG_BITS_PER_SAMPLE, TAG_BLACK_LEVEL, TAG_BLACK_LEVEL_REPEAT_DIM,
+    TAG_CALIBRATION_ILLUMINANT_1, TAG_CALIBRATION_ILLUMINANT_2, TAG_CAMERA_CALIBRATION_1,
+    TAG_CAMERA_CALIBRATION_2, TAG_CAMERA_CALIBRATION_SIGNATURE, TAG_CFA_LAYOUT, TAG_CFA_PATTERN,
+    TAG_CFA_PLANE_COLOR, TAG_CFA_REPEAT_PATTERN_DIM, TAG_COLOR_MATRIX_1, TAG_COLOR_MATRIX_2,
     TAG_COMPRESSION, TAG_DEFAULT_CROP_ORIGIN, TAG_DEFAULT_CROP_SIZE, TAG_DNG_BACKWARD_VERSION,
-    TAG_DNG_VERSION, TAG_IMAGE_LENGTH, TAG_IMAGE_WIDTH, TAG_MASKED_AREAS, TAG_NEW_SUBFILE_TYPE,
-    TAG_OPCODE_LIST_1, TAG_OPCODE_LIST_2, TAG_OPCODE_LIST_3, TAG_ORIENTATION, TAG_PHOTOMETRIC,
+    TAG_DNG_VERSION, TAG_FORWARD_MATRIX_1, TAG_FORWARD_MATRIX_2, TAG_IMAGE_LENGTH, TAG_IMAGE_WIDTH,
+    TAG_MASKED_AREAS, TAG_NEW_SUBFILE_TYPE, TAG_OPCODE_LIST_1, TAG_OPCODE_LIST_2,
+    TAG_OPCODE_LIST_3, TAG_ORIENTATION, TAG_PHOTOMETRIC, TAG_PROFILE_CALIBRATION_SIGNATURE,
     TAG_ROWS_PER_STRIP, TAG_SAMPLES_PER_PIXEL, TAG_STRIP_BYTE_COUNTS, TAG_STRIP_OFFSETS,
     TAG_SUB_IFDS, TAG_WHITE_LEVEL,
 };
@@ -352,6 +404,42 @@ pub struct WriteOptions<'a> {
     /// giving both forms is refused. A zero denominator or a negative part is
     /// refused. Works for mono and CFA writes. Empty means not given.
     pub black_level_exact: &'a [Rational],
+    /// `ColorMatrix2` (`SRATIONAL`, `SPEC-103`, `DEC-109`), XYZ to camera space
+    /// under [`WriteOptions::calibration_illuminant_2`]: 3 values per colour of
+    /// the CFA, row-major. Written as given; a zero denominator is refused.
+    /// Like every colour tag it is refused without a CFA, and empty writes no
+    /// tag.
+    pub color_matrix_2: &'a [Rational],
+    /// `CameraCalibration1` (`SRATIONAL`): colours × colours values,
+    /// row-major, as [`WriteOptions::color_matrix_2`]. A develop applies it
+    /// only when the two calibration signatures are equal.
+    pub camera_calibration_1: &'a [Rational],
+    /// `CameraCalibration2`, as [`WriteOptions::camera_calibration_1`].
+    pub camera_calibration_2: &'a [Rational],
+    /// `AnalogBalance` (`RATIONAL`), one value per colour of the CFA, each
+    /// numerator and denominator positive, written as given. Refused without
+    /// a CFA. Empty writes no tag.
+    pub analog_balance: &'a [Rational],
+    /// `CalibrationIlluminant1` (`SHORT`), the EXIF `LightSource` code of the
+    /// light `ColorMatrix1`, `CameraCalibration1` and `ForwardMatrix1` are
+    /// for. Any value is written. Refused without a CFA.
+    pub calibration_illuminant_1: Option<u16>,
+    /// `CalibrationIlluminant2`, as [`WriteOptions::calibration_illuminant_1`]
+    /// for the second set.
+    pub calibration_illuminant_2: Option<u16>,
+    /// `CameraCalibrationSignature` (`ASCII`): printable ASCII of at most 1024
+    /// bytes. An empty string writes an empty tag and `None` writes none.
+    /// Refused without a CFA.
+    pub camera_calibration_signature: Option<&'a str>,
+    /// `ProfileCalibrationSignature`, as
+    /// [`WriteOptions::camera_calibration_signature`].
+    pub profile_calibration_signature: Option<&'a str>,
+    /// `ForwardMatrix1` (`SRATIONAL`), white-balanced camera space to XYZ D50:
+    /// 3 values per colour of the CFA, row-major, as
+    /// [`WriteOptions::color_matrix_2`].
+    pub forward_matrix_1: &'a [Rational],
+    /// `ForwardMatrix2`, as [`WriteOptions::forward_matrix_1`].
+    pub forward_matrix_2: &'a [Rational],
 }
 
 /// A colour filter array's description (`SPEC-102`, `DEC-090` item 1), for
@@ -493,6 +581,16 @@ impl Default for WriteOptions<'_> {
             color_matrix_1: &[],
             as_shot_neutral: &[],
             black_level_exact: &[],
+            color_matrix_2: &[],
+            camera_calibration_1: &[],
+            camera_calibration_2: &[],
+            analog_balance: &[],
+            calibration_illuminant_1: None,
+            calibration_illuminant_2: None,
+            camera_calibration_signature: None,
+            profile_calibration_signature: None,
+            forward_matrix_1: &[],
+            forward_matrix_2: &[],
         }
     }
 }
@@ -759,7 +857,7 @@ struct Entry<'a> {
 
 /// One slot per tag the writer can emit, in ascending tag order, so the IFD
 /// is a fixed-size array (no allocation) and sorted by construction.
-const SLOTS: usize = 47;
+const SLOTS: usize = 57;
 
 /// The preview IFD's entries (`DEC-082` §3), all always written.
 const PREVIEW_SLOTS: usize = 11;
@@ -936,22 +1034,13 @@ fn plan<'a>(
         }));
     }
 
-    // 4a, 4b. The CFA, then the colour tags (DEC-090 item 5).
+    // 4a, 4b. The CFA, then the colour tags (DEC-090 item 5, DEC-109 item 2).
     match options.cfa {
         Some(cfa) => {
             check_cfa(&cfa)?;
             check_color_tags(&cfa, options)?;
         }
-        None => {
-            for (field, values) in [
-                ("ColorMatrix1", options.color_matrix_1),
-                ("AsShotNeutral", options.as_shot_neutral),
-            ] {
-                if !values.is_empty() {
-                    return Err(invalid(WriteInputError::ColorTagWithoutCfa { field }));
-                }
-            }
-        }
+        None => check_no_color_tags(options)?,
     }
 
     // 5. The orientation.
@@ -967,7 +1056,7 @@ fn plan<'a>(
         // Also true for an empty string.
         return Err(invalid(WriteInputError::MissingUniqueCameraModel));
     }
-    if model.len() > MAX_ASCII_LEN || !model.iter().all(|b| (0x20..=0x7E).contains(b)) {
+    if !is_ascii_field(model) {
         return Err(invalid(WriteInputError::InvalidAscii {
             field: "UniqueCameraModel",
         }));
@@ -987,7 +1076,7 @@ fn plan<'a>(
     for (field, value) in descriptive {
         let Some(text) = value else { continue };
         let bytes = text.as_bytes();
-        if bytes.len() > MAX_ASCII_LEN || !bytes.iter().all(|b| (0x20..=0x7E).contains(b)) {
+        if !is_ascii_field(bytes) {
             return Err(invalid(WriteInputError::InvalidAscii { field }));
         }
         if field == "DateTime" && !date_time_form(bytes) {
@@ -1244,6 +1333,22 @@ fn plan<'a>(
             some(options.color_matrix_1).map(Value::SRationals),
         ),
         o(
+            TAG_COLOR_MATRIX_2,
+            some(options.color_matrix_2).map(Value::SRationals),
+        ),
+        o(
+            TAG_CAMERA_CALIBRATION_1,
+            some(options.camera_calibration_1).map(Value::SRationals),
+        ),
+        o(
+            TAG_CAMERA_CALIBRATION_2,
+            some(options.camera_calibration_2).map(Value::SRationals),
+        ),
+        o(
+            TAG_ANALOG_BALANCE,
+            some(options.analog_balance).map(Value::Rationals),
+        ),
+        o(
             TAG_AS_SHOT_NEUTRAL,
             some(options.as_shot_neutral).map(Value::Rationals),
         ),
@@ -1255,6 +1360,14 @@ fn plan<'a>(
             TAG_CAMERA_SERIAL_NUMBER,
             ascii(options.camera_serial_number),
         ),
+        o(
+            TAG_CALIBRATION_ILLUMINANT_1,
+            options.calibration_illuminant_1.map(Value::Short),
+        ),
+        o(
+            TAG_CALIBRATION_ILLUMINANT_2,
+            options.calibration_illuminant_2.map(Value::Short),
+        ),
         written_active.and_then(|a| {
             e(
                 TAG_ACTIVE_AREA,
@@ -1264,6 +1377,22 @@ fn plan<'a>(
         (!written_masked.is_empty())
             .then_some(())
             .and_then(|()| e(TAG_MASKED_AREAS, Value::Rects(written_masked))),
+        o(
+            TAG_CAMERA_CALIBRATION_SIGNATURE,
+            ascii(options.camera_calibration_signature),
+        ),
+        o(
+            TAG_PROFILE_CALIBRATION_SIGNATURE,
+            ascii(options.profile_calibration_signature),
+        ),
+        o(
+            TAG_FORWARD_MATRIX_1,
+            some(options.forward_matrix_1).map(Value::SRationals),
+        ),
+        o(
+            TAG_FORWARD_MATRIX_2,
+            some(options.forward_matrix_2).map(Value::SRationals),
+        ),
         options
             .opcode_list_1
             .and_then(|b| e(TAG_OPCODE_LIST_1, Value::Undefined(b))),
@@ -1373,42 +1502,133 @@ fn check_cfa(cfa: &CfaPattern<'_>) -> Result<(), Error> {
     Ok(())
 }
 
-/// Step 4b with a CFA (`DEC-090` item 5): `ColorMatrix1`, then
-/// `AsShotNeutral`. The counts and denominators are the reader's shape rules
-/// (`DEC-078` §7), so no written tag reads back as malformed.
+/// Step 4b without a CFA (`DEC-090` item 5, `DEC-109` item 2): the first colour
+/// tag given, in tag order, is refused. An illuminant or a signature is given
+/// when it is `Some`, whatever its value.
+fn check_no_color_tags(options: &WriteOptions<'_>) -> Result<(), Error> {
+    let given = [
+        ("ColorMatrix1", !options.color_matrix_1.is_empty()),
+        ("ColorMatrix2", !options.color_matrix_2.is_empty()),
+        (
+            "CameraCalibration1",
+            !options.camera_calibration_1.is_empty(),
+        ),
+        (
+            "CameraCalibration2",
+            !options.camera_calibration_2.is_empty(),
+        ),
+        ("AnalogBalance", !options.analog_balance.is_empty()),
+        ("AsShotNeutral", !options.as_shot_neutral.is_empty()),
+        (
+            "CalibrationIlluminant1",
+            options.calibration_illuminant_1.is_some(),
+        ),
+        (
+            "CalibrationIlluminant2",
+            options.calibration_illuminant_2.is_some(),
+        ),
+        (
+            "CameraCalibrationSignature",
+            options.camera_calibration_signature.is_some(),
+        ),
+        (
+            "ProfileCalibrationSignature",
+            options.profile_calibration_signature.is_some(),
+        ),
+        ("ForwardMatrix1", !options.forward_matrix_1.is_empty()),
+        ("ForwardMatrix2", !options.forward_matrix_2.is_empty()),
+    ];
+    match given.into_iter().find(|&(_, given)| given) {
+        Some((field, _)) => Err(invalid(WriteInputError::ColorTagWithoutCfa { field })),
+        None => Ok(()),
+    }
+}
+
+/// Step 4b with a CFA (`DEC-090` item 5, `DEC-109` item 2): every colour tag in
+/// tag order, its count before its values. These are the reader's shape rules
+/// (`DEC-078` §7) or stricter, so no written tag reads back as malformed.
+///
+/// The illuminants have no check: any `u16` is a well-formed `SHORT`. What the
+/// tags mean together is never checked (`DEC-109` item 3).
 fn check_color_tags(cfa: &CfaPattern<'_>, options: &WriteOptions<'_>) -> Result<(), Error> {
     let colors = cfa.plane_color.len();
-    let count = |field: &'static str, values: &[Rational], expected: usize| {
-        if values.len() == expected {
-            Ok(())
-        } else {
-            Err(invalid(WriteInputError::ColorTagCount {
-                field,
-                expected,
-                actual: values.len(),
-            }))
-        }
-    };
+    let by_xyz = colors.checked_mul(3).ok_or_else(too_large)?;
+    let by_colors = colors.checked_mul(colors).ok_or_else(too_large)?;
 
-    let matrix = options.color_matrix_1;
-    if matrix.is_empty() {
+    if options.color_matrix_1.is_empty() {
         return Err(invalid(WriteInputError::MissingColorMatrix));
     }
-    let field = "ColorMatrix1";
-    count(field, matrix, colors.checked_mul(3).ok_or_else(too_large)?)?;
-    if matrix.iter().any(|r| r.den == 0) {
-        return Err(invalid(WriteInputError::RationalInvalid { field }));
-    }
-
-    let neutral = options.as_shot_neutral;
-    if !neutral.is_empty() {
-        let field = "AsShotNeutral";
-        count(field, neutral, colors)?;
-        if neutral.iter().any(|r| r.num <= 0 || r.den <= 0) {
-            return Err(invalid(WriteInputError::RationalInvalid { field }));
+    check_matrix("ColorMatrix1", options.color_matrix_1, by_xyz)?;
+    check_matrix("ColorMatrix2", options.color_matrix_2, by_xyz)?;
+    check_matrix(
+        "CameraCalibration1",
+        options.camera_calibration_1,
+        by_colors,
+    )?;
+    check_matrix(
+        "CameraCalibration2",
+        options.camera_calibration_2,
+        by_colors,
+    )?;
+    check_positive("AnalogBalance", options.analog_balance, colors)?;
+    check_positive("AsShotNeutral", options.as_shot_neutral, colors)?;
+    for (field, signature) in [
+        (
+            "CameraCalibrationSignature",
+            options.camera_calibration_signature,
+        ),
+        (
+            "ProfileCalibrationSignature",
+            options.profile_calibration_signature,
+        ),
+    ] {
+        if signature.is_some_and(|text| !is_ascii_field(text.as_bytes())) {
+            return Err(invalid(WriteInputError::InvalidAscii { field }));
         }
     }
+    check_matrix("ForwardMatrix1", options.forward_matrix_1, by_xyz)?;
+    check_matrix("ForwardMatrix2", options.forward_matrix_2, by_xyz)
+}
+
+/// An `SRATIONAL` colour tag: when given, `expected` values of any sign, none
+/// with a zero denominator.
+fn check_matrix(field: &'static str, values: &[Rational], expected: usize) -> Result<(), Error> {
+    check_color_tag(field, values, expected, |r| r.den != 0)
+}
+
+/// A `RATIONAL` colour tag: when given, `expected` values, both parts of each
+/// positive.
+fn check_positive(field: &'static str, values: &[Rational], expected: usize) -> Result<(), Error> {
+    check_color_tag(field, values, expected, |r| r.num > 0 && r.den > 0)
+}
+
+/// A colour tag's count, then its values. Empty is "not given" and passes.
+fn check_color_tag(
+    field: &'static str,
+    values: &[Rational],
+    expected: usize,
+    valid: fn(&Rational) -> bool,
+) -> Result<(), Error> {
+    if values.is_empty() {
+        return Ok(());
+    }
+    if values.len() != expected {
+        return Err(invalid(WriteInputError::ColorTagCount {
+            field,
+            expected,
+            actual: values.len(),
+        }));
+    }
+    if !values.iter().all(valid) {
+        return Err(invalid(WriteInputError::RationalInvalid { field }));
+    }
     Ok(())
+}
+
+/// Whether `bytes` may be written as an `ASCII` tag: printable ASCII of at most
+/// [`MAX_ASCII_LEN`] bytes. Empty passes (`DEC-081` §2).
+fn is_ascii_field(bytes: &[u8]) -> bool {
+    bytes.len() <= MAX_ASCII_LEN && bytes.iter().all(|b| (0x20..=0x7E).contains(b))
 }
 
 /// `UniqueCameraModel`'s bytes, already validated by [`plan`].
