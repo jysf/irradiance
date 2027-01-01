@@ -311,7 +311,7 @@ impl ToneMapCurve {
 /// documents, with `F·C` computed exactly. The two forms are each within 1
 /// `f32` ulp of the exact operator but are not bit-identical: a set one `f64`
 /// ulp away from the defaults takes the general form and may differ from the
-/// default output by 1 ulp on a few inputs.
+/// default output by 1 ulp on some inputs.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct HableConstants {
@@ -592,11 +592,16 @@ fn hable(x: f32, e: f64, w: f64, hw: f64) -> f32 {
 /// in the ratio; `two_product(F, C)` is Dekker's exact product, so
 /// `F·C − E` does not cancel when `E` is close to `F·C`. Unlike the integer
 /// form, this form is not blind to fused multiply-add: contracting it moves
-/// outputs, so none is used. There is no built-in exposure bias. Below `w` the `f64` ratio stays below 1.0,
-/// since `h` is strictly increasing, but the cast can round it to exactly 1.0
-/// just below `w`: at the defaults `11.2f32`, which is below the `f64` 11.2,
-/// gives 1.0. So the output never exceeds 1.0 and reaches it at or just below
-/// `w`.
+/// outputs, so none is used. There is no built-in exposure bias.
+///
+/// Below `w` the exact curve is below 1.0, since the operator is strictly
+/// increasing at every accepted set, but the `f64` ratio and the cast can
+/// round it to exactly 1.0 there. At the defaults that happens only just
+/// below `w` (`11.2f32`, which is below the `f64` 11.2, gives 1.0). At an
+/// accepted set whose shoulder flattens well before `w` it happens on many
+/// inputs below `w`, and those 1.0s are the correctly rounded curve. No
+/// output above 1.0 was found over every non-negative finite `f32` at the
+/// constant sets the design and the verify measured.
 ///
 /// - `white_point = Some(1.0)` is the identity on `[0, 1]`, bit for bit, and
 ///   clips everything above 1.0 to 1.0.
