@@ -61,7 +61,7 @@ handback:
   synced_at: null                  # stamped by `just handback-sync` — do not edit
 ---
 
-# HANDOFF-274: <Task Title — same as the spec's title>
+# HANDOFF-274: The remaining colour tags as typed options, so that a re-wrapped colour DNG develops like its source
 
 ## Delegation Summary
 
