@@ -18,7 +18,7 @@ handoff:
   from_role: architect
   to_role: verifier             # implementer | verifier
   created_at: 2026-12-31
-  status: pending                  # pending | accepted | completed | rejected
+  status: completed                  # pending | accepted | completed | rejected
 
 task:
   spec_id: SPEC-103
@@ -46,19 +46,19 @@ repo:
 # write why in `notes` — then set `cost.metering_source: none` in
 # .repo-context.yaml so the gate stops asking. Do not invent a number.
 handback:
-  status: null                     # completed | blocked | rejected
-  agent: null                      # the model that ACTUALLY ran (message.model) —
+  status: completed                     # completed | blocked | rejected
+  agent: claude-opus-5-6                      # the model that ACTUALLY ran (message.model) —
                                    #   to_agent above is a prediction from tier_map
-  verdict: null                    # verify handoffs: approved | punch-list | rejected
-  basis: null                      # transcript | agent-result | slash-cost | api-usage | estimate
-  tokens_total: null               # REAL combined count — what cost-audit reads
-  estimated_usd: null              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
-  duration_minutes: null
-  branch: null
-  pr: null
-  completed_at: null               # YYYY-MM-DD
-  notes: null                      # if unusual; double-quote it — an unquoted " #" starts a YAML comment
-  synced_at: null                  # stamped by `just handback-sync` — do not edit
+  verdict: approved                    # verify handoffs: approved | punch-list | rejected
+  basis: transcript                      # transcript | agent-result | slash-cost | api-usage | estimate
+  tokens_total: 9609795               # REAL combined count — what cost-audit reads
+  estimated_usd: 5.36              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
+  duration_minutes: 19
+  branch: verify/spec-103-colour-tags
+  pr: https://github.com/jysf/irradiance/pull/555
+  completed_at: 2027-01-01               # YYYY-MM-DD
+  notes: "Floor: transcript summed while the session was live. Priced per component at the claude-opus-5-6 rates HANDOFF-214 records."                      # if unusual; double-quote it — an unquoted " #" starts a YAML comment
+  synced_at: 2027-01-01
 ---
 
 # HANDOFF-276: Verify the remaining colour tags as typed options in the DNG writer
@@ -219,40 +219,116 @@ If you cannot complete the task:
 *Filled in by the receiving agent. The orchestrator does not reconstruct any of
 this — it transcribes it. The reflection questions are part of completion.*
 
+### Verdict: ✅ APPROVED (at `51a92b5`)
+
+No ship-blocking finding. The written bytes, the checks and their order are right. There are three follow-ups: two are wrong statements in text, one is a gap in the tests.
+**FU-1 should be settled before the ship accepts `DEC-109`, because its item 6 is untrue as written.**
+
+### Findings
+
+- **FU-1. The develop exception is wider than `DEC-109` item 6 and the docs say.** They say a re-wrap can differ from its source only at `FullActiveArea`, and only in the outermost 3 rows and
+  columns. "Nothing else may differ" holds for the ten held files but not in general. Measured on a synthetic 96×80 source with an 8-pixel margin all round, developed against its own re-wrap:
+
+  | Source | Framing and crop | Outermost rows and columns that differ |
+  |---|---|---|
+  | no opcodes | `FullActiveArea` | 3, as documented |
+  | no opcodes | `StandardCrop`, no default crop given | **3** |
+  | no opcodes | `StandardCrop`, crop inset by 1 | **2** |
+  | no opcodes | `StandardCrop`, crop inset by 3 or more | 0 |
+  | `FixBadPixelsConstant`, with bad pixels near the edge | `FullActiveArea` | **5** |
+  | the same | `StandardCrop`, crop inset by 3 | **2** |
+  | `WarpRectilinear` with a scale of 1.02 | `FullActiveArea` | **4** |
+  | the same | `StandardCrop`, crop inset by 3 | **1** |
+
+  - The cause is the one item 6 names: the cut removes stored pixels that the source's develop reads. It applies to both cutting framings whenever the crop comes near the active area's edge. A
+    repaired bad pixel reads two further out, and a warp can carry the edge inwards. A crop inset by 6 was equal in every case I ran.
+  - `StandardCrop` is the default framing, and without a default crop its crop is the whole active area. So the most common call is affected when the source has a margin.
+  - `DEC-075` §5 already records the bad-pixel half as an accepted limit of the format. Only the claim needs changing, not the code.
+  - Places: `DEC-109` item 6, STAGE-035's develop criterion, the "Colour tags" section of `src/dng/write.rs`, `Framing::FullActiveArea`'s rustdoc in `src/write_types.rs`, the CHANGELOG entry
+    and the README paragraph.
+- **FU-2. Three statements about dng_validate are broader than what it does** (`DEC-109` item 3 and the "Colour tags" docs). Each was written and run through dng_validate 1.7.1:
+  - both illuminants given and one of them 0 draws the warning only when `ColorMatrix2` is there too. Without it the file is clean;
+  - `ColorMatrix2` with illuminant 255 or 9999 is clean, although the docs say it needs two "known" illuminants. The develop does fall back to the first illuminant, so nothing warns the caller;
+  - a `ForwardMatrix2` that does not map to D50 is an error only with a full second set. Without `ColorMatrix2` and its illuminants it is clean.
+- **FU-3. Two signature mutants survive.** The code is right in both cases, and my random comparison covers both, but the committed tests would not notice:
+  - checking `ProfileCalibrationSignature` only when `CameraCalibrationSignature` is given: every refusal test sets both;
+  - trimming spaces from a signature: no test signature has a leading or trailing space. Trimming one of a source's signatures can change whether the two match, and so the develop.
+
+**Already known, confirmed.** dng_validate exited with 106, not 0, on every Error line I produced (singular matrices, a `ForwardMatrix` off D50). My full run is at the final commit with the corpus and
+dng_validate. `docs/future-plans.md` still needs the ship.
+**The Q2, traced:** its `WarpRectilinear` has a scale of about 0.94 at the middle of the right edge and 0.91 at the corners. Each output edge pixel is therefore read from well inside the active area,
+about 260 columns in on the right, and the missing columns are never reached. That agrees with FU-1: whether the edge differs depends on the warp.
+
+### Gates (arm64, 14 cores; one-minute load 6 to 36, with brief peaks up to 172 while a threading test ran)
+
+| Gate | Result |
+|---|---|
+| `just test`, corpus and `IRRADIANCE_DNG_VALIDATE` set | 1,450 passed, 0 failed, 1 ignored, in 88 test runs, doctests and the debug allocation tests included, 1,089 s |
+| `just lint-ci`, `lint-no-allow`, `lint-fuzz`, `fmt-check`, `doc-check` | pass |
+| `just wasm-check`, `just msrv` | pass |
+| `just semver-check-offline 0.3.2 minor` | pass: 202 checks, no update required |
+| `just validate`, `cost-audit`, `decisions-index --check` | pass |
+| `just pb-guard`, with the local pin file | pass, both checks |
+| `just decisions-audit --changed d6b9fd8` | advisory. I read `DEC-109` and `DEC-075` against the change; the only conflict is FU-1 |
+| CI on `51a92b5` | all 28 checks pass, with the x86_64 determinism leg |
+
+The three SDK cross-checks (SPEC-060, SPEC-085, SPEC-099) skipped by name, because their local output folders are not set. They do not cover the writer.
+
+### The eleven attacks
+
+1. **Bytes.** I wrote a builder in a scratch crate from `DEC-109`'s table, `DEC-075` and TIFF 6.0. D1, D2 and D3 came out with the registered MD5s and lengths on its first run, and the pins in the
+   tests are the spec's. **20,000 random files equal the writer's output byte for byte.** They cover all 1,024 subsets of the ten options, every phase and framing, and extreme rationals.
+2. **Nothing else moves.** 40,000 random inputs without the ten options, mono and CFA, went through `d6b9fd8` and `51a92b5`: 20,792 files (7,356 mono) with identical bytes, the rest refused with
+   the same error, text and kind. The strings in them include 1,024 and 1,025 bytes, non-ASCII, NUL and control characters.
+3. **Refusals.** 200,000 random inputs with faults in many tags at once, in a build with overflow checks. Every one gave exactly the error I predicted from Design §3, from `written_len` and `write_into`
+   alike, and nothing panicked. They include `i32::MIN`, slices of a million values, 1,024-byte and 100,000-byte signatures, and NUL. `u32::MAX` cannot be expressed: `Rational` holds `i32`. Both chain
+   fixtures hold every later fault at once and end at the orientation check. `src/write_types.rs` changed only in rustdoc.
+4. **Own tag.** `Expected` is built from the options. AC6's sensor is written out from constants; only its red-proof starts from the parsed file, which the test first shows equal to the hand-built one.
+5. **Held files.** All ten ran at all three framings, with no skip (30 file lines and the red-proof for AC7). My own comparison, written separately, agrees: equal everywhere except at `FullActiveArea`
+   on the 5D Mark III (33,402 pixels) and the D300S (7,201), both within 3 rows and columns. Both are equal once the source's plane is cut. The three `-PB` files pass. The edge comparison on its own would pass any
+   damage inside the 3-pixel rim, but the same test also requires every sample to equal the cut source there, which closes that. It is applied only at `FullActiveArea` and only when something was cut.
+6. **Tools.** AC8 ran 30 held re-wraps at the bar. By hand, D1 and D3 give the four padding lines only and D2 is clean. So do the 5D Mark III and the Q2 at the three framings: 4, 4 and 0. The exiftool test
+   ran and passed, and exiftool by hand reads D1's ten tags.
+7. **Written anyway.** All four inputs are written and read back with no malformed tag. dng_validate complains about each as the docs say, apart from the wider wording in FU-2. Tags 50729, 50972 and 51111
+   cannot appear: no code path names them, and a planted 50972 turned five tests red.
+8. **AC10.** A planted allocation turned the allocation test red. **I ran the `dng_write` fuzz target for 91 seconds: 2,700,654 inputs, no crash.** All 53 older seeds decode to the same case on both commits and
+   carry no colour tag, and the four new ones reach their named outcomes.
+9. **Mutants.** 31 on scratch copies, with a green unmutated control: 24 from the clause map (all killed), the claimed equivalent, and six of my own, of which four were killed and two are FU-3. The claimed equivalent
+   is equivalent: `check_cfa` runs first and lets through only the plane colours 0, 1, 2. My first control was red because my copies lacked `tests/corpus/`. I restored it and reran the control and the three
+   survivors. Each of the other 28 is counted as killed only by tests that do not need that folder.
+10. **Moved tests.** The helpers in `held_colour.rs` are the old ones, line for line, apart from `pub`. Only the pre-approved assertions moved, plus the seed count (53 to 57). SPEC-102's corpus tests still
+    compare the same things, now over a larger set of tags, and pass.
+11. **Docs.** Read in full. True and no wider than measured, except for FU-1 and FU-2. The provenance class (1) is honest and no dependency was added.
+
+**Not run:** an x86_64 build here (CI's only), and the builder's full set of 76 mutants.
+
 ### Execution notes
 
-- **Branch / PR:** [link]
-- **Completed at:** YYYY-MM-DD
-- **All acceptance criteria met?** yes/no (if no, explain)
-- **For `verify`:** the verdict — ✅ APPROVED (at commit SHA) / ⚠ PUNCH LIST / ❌ REJECTED
+- **Branch / PR:** `verify/spec-103-colour-tags`, https://github.com/jysf/irradiance/pull/555
+- **Completed at:** 2027-01-01
+- **All acceptance criteria met?** Yes, AC1 to AC10.
+- **For `verify`:** ✅ APPROVED (at `51a92b5`)
 
 ### Cost self-report
 
-Mirror what you put in the `handback:` front-matter, and say where the number
-came from. **This is the number that lands in the spec** — the orchestrator
-transcribes it via `just handback-sync`, it does not estimate it.
-
-- **Tokens (total):** <real number, or null + why>
-- **Estimated USD:** <number, or null>
-- **Duration (minutes):** <estimate>
-- **Source of the number:** `/cost` | API `usage` | harness report | none available
+- **Tokens (total):** 9,609,795 (floor)
+- **Estimated USD:** 5.36
+- **Duration (minutes):** 19
+- **Source of the number:** this session's own transcript, one count per message id, taken while the session was live. Priced per component at the `claude-opus-5-6` rates HANDOFF-214 records.
 
 ### Drift and new artifacts
 
-- **New decisions emitted:**
-  - `DEC-NNN` — <title> (if any)
-- **Deviations from spec:**
-  - [list]
-- **Follow-up work identified:**
-  - [any new specs that should be added to the stage's backlog]
+- **New decisions emitted:** none. FU-1 asks for an amendment to `DEC-109` item 6, which is still proposed.
+- **Deviations from spec:** none beyond those the build reports.
+- **Follow-up work identified:** FU-1 and FU-2 are text edits that fit the ship. FU-3 is two small tests, for the ship or SPEC-106.
 
 ### Reflection (3 questions, short answers)
 
 1. **What was unclear in the spec or handoff that slowed you down?**
-   — <answer>
+   — Nothing in the contract. The long single-core tail of `just test` set the pace.
 
 2. **Was there a constraint or decision that should have been listed but wasn't?**
-   — <answer>
+   — `DEC-075` §5's known limit on `FixBadPixelsConstant` at a cut edge. It already contradicts "nothing else may differ".
 
 3. **If you did this task again, what would you do differently?**
-   — <answer>
+   — Run the unmutated control alone before starting any mutant.
