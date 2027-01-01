@@ -328,14 +328,22 @@ options.framing = Framing::FullSensor;
 options.cfa = Some(CfaPattern::new([2, 2], &[0, 1, 1, 2]));
 options.color_matrix_1 = &color_matrix;      // XYZ to camera, 9 rationals, required
 options.as_shot_neutral = &as_shot_neutral;  // 3 rationals, optional
+options.color_matrix_2 = &color_matrix_2;    // and the rest of the colour tags, optional
+options.calibration_illuminant_1 = Some(17); // standard light A
+options.calibration_illuminant_2 = Some(21); // D65
 options.unique_camera_model = Some("My Bayer Camera");
 
 let file = write_to_vec(&mosaic, width, height, &options, max_pixels)?;
 ```
 
 All four Bayer phases are written, at every framing; another valid pattern is
-refused as `Error::UnsupportedCfaForWriting`. Of the colour tags only
-`ColorMatrix1` and `AsShotNeutral` are written so far.
+refused as `Error::UnsupportedCfaForWriting`. Every colour tag the develop reads
+can be written: both colour matrices, both forward matrices, both camera
+calibrations and their two signatures, `AnalogBalance`, `AsShotNeutral` and both
+calibration illuminants. Pass all the ones a source carries and the new file
+develops like it. At `Framing::FullActiveArea` the outermost 3 rows and columns
+can differ when the source stores pixels outside its active area. The writer
+checks each tag's shape, not whether the tags make sense together.
 
 `WriteOptions` also carries, all optional: a caller-built EXIF block (placed
 verbatim at `EXIF_BLOCK_BASE`, never parsed or rebased), an XMP packet, eight
@@ -452,8 +460,9 @@ waves:
   colour entries, the threaded develop, and smaller develop scratch.
 - **`PROJ-007` — colour CFA DNG writer** *(active)*: extend the opt-in `write`
   feature to write a colour filter array plane with its colour tags. The 2×2
-  Bayer core (`SPEC-102`) is on `main`; more colour tags, other patterns and
-  compression are to come. Not released.
+  Bayer core (`SPEC-102`) and the full set of colour tags (`SPEC-103`) are on
+  `main`; rendering tags, other patterns and compression are to come. Not
+  released.
 - **`PROJ-008` — scene-linear `f32` tone mapping** *(active; first part released
   in 0.3.2)*: a `tone` entry that display-encodes scene-linear `f32` values above
   1.0 instead of clipping them. Extended Reinhard and the `f32` sRGB encoders are

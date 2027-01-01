@@ -165,6 +165,7 @@ mod blocks {
         (width, height): (u32, u32),
         color_matrix: [irradiance::ifd::Rational; 9],
         as_shot_neutral: [irradiance::ifd::Rational; 3],
+        color_matrix_2: [irradiance::ifd::Rational; 9],
         max_pixels: usize,
     ) -> R {
         use irradiance::dng::write::{write_to_vec, CfaPattern, Framing, WriteOptions};
@@ -175,6 +176,9 @@ mod blocks {
         options.cfa = Some(CfaPattern::new([2, 2], &[0, 1, 1, 2]));
         options.color_matrix_1 = &color_matrix;      // XYZ to camera, 9 rationals, required
         options.as_shot_neutral = &as_shot_neutral;  // 3 rationals, optional
+        options.color_matrix_2 = &color_matrix_2;    // and the rest of the colour tags, optional
+        options.calibration_illuminant_1 = Some(17); // standard light A
+        options.calibration_illuminant_2 = Some(21); // D65
         options.unique_camera_model = Some("My Bayer Camera");
 
         let file = write_to_vec(&mosaic, width, height, &options, max_pixels)?;

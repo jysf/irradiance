@@ -1,6 +1,8 @@
 //! `SPEC-102`'s synthetic CFA fixtures, shared by `tests/dng_write_cfa.rs`
 //! (tier A) and `tests/dng_write_cfa_corpus.rs` (the tool oracles), and the
-//! byte patches both red-proofs use. All own-work values (`DEC-003`).
+//! byte patches both red-proofs use; and `SPEC-103`'s, the full colour-tag set
+//! and its pins, for `tests/dng_write_colour.rs` and its corpus sibling. All
+//! own-work values (`DEC-003`).
 #![allow(dead_code)]
 
 use irradiance::dng::write::{write_to_vec, CfaPattern, Framing, WriteOptions};
@@ -36,6 +38,30 @@ pub const COLOR_MATRIX_1: [Rational; 9] = [
     r(6000, 10000),
 ];
 pub const AS_SHOT_NEUTRAL: [Rational; 3] = [r(5, 10), r(1, 1), r(6, 10)];
+
+// SPEC-103's made-up colour set (its Implementation Context, "Pre-registered
+// bytes"). Every pair differs, so a swapped pair always shows.
+pub const COLOR_MATRIX_2: [Rational; 9] =
+    per_10000([7000, -1500, -800, -4500, 12800, 1700, -700, 1800, 5200]);
+pub const CAMERA_CALIBRATION_1: [Rational; 9] = per_10000([10200, 0, 0, 0, 10000, 0, 0, 0, 9600]);
+pub const CAMERA_CALIBRATION_2: [Rational; 9] = per_10000([9900, 0, 0, 0, 10000, 0, 0, 0, 10300]);
+pub const FORWARD_MATRIX_1: [Rational; 9] =
+    per_10000([4382, 4012, 1249, 2312, 7320, 368, 1145, 6, 7100]);
+pub const FORWARD_MATRIX_2: [Rational; 9] =
+    per_10000([3811, 4327, 1505, 1819, 7717, 464, 658, 11, 7582]);
+pub const ANALOG_BALANCE: [Rational; 3] = [r(11, 10), r(1, 1), r(9, 10)];
+pub const SIGNATURE: &str = "com.example";
+
+const fn per_10000(nums: [i32; 9]) -> [Rational; 9] {
+    let mut out = [r(0, 10000); 9];
+    let mut i = 0;
+    while i < 9 {
+        out[i].num = nums[i];
+        i += 1;
+    }
+    out
+}
+
 pub const BLACK_EXACT: [Rational; 4] = [
     r(262_172, 256),
     r(262_224, 256),
@@ -142,6 +168,50 @@ pub fn pins() -> [Pin; 3] {
             whole_area: true,
         },
     ]
+}
+
+/// D1's ten colour tags, every one of `DEC-109` item 1's (`SPEC-103`).
+pub fn set_full_colour(o: &mut WriteOptions<'_>) {
+    o.color_matrix_2 = &COLOR_MATRIX_2;
+    o.camera_calibration_1 = &CAMERA_CALIBRATION_1;
+    o.camera_calibration_2 = &CAMERA_CALIBRATION_2;
+    o.analog_balance = &ANALOG_BALANCE;
+    o.calibration_illuminant_1 = Some(17);
+    o.calibration_illuminant_2 = Some(21);
+    o.camera_calibration_signature = Some(SIGNATURE);
+    o.profile_calibration_signature = Some(SIGNATURE);
+    o.forward_matrix_1 = &FORWARD_MATRIX_1;
+    o.forward_matrix_2 = &FORWARD_MATRIX_2;
+}
+
+/// D1, D2 and D3 (`SPEC-103`, Implementation Context): C1, C2 and C3 plus
+/// colour tags. Pre-registered from the independent builder, as [`pins`].
+pub fn colour_pins() -> [Pin; 3] {
+    let [mut d1, mut d2, mut d3] = pins();
+
+    d1.name = "D1";
+    set_full_colour(&mut d1.options);
+    d1.md5 = "c56b68593fe41b6a9c0eb660c0959aaf";
+    d1.len = 1592;
+
+    d2.name = "D2";
+    d2.options.color_matrix_2 = &COLOR_MATRIX_2;
+    d2.options.calibration_illuminant_1 = Some(17);
+    d2.options.calibration_illuminant_2 = Some(21);
+    d2.options.camera_calibration_signature = Some("");
+    d2.options.profile_calibration_signature = Some("abc");
+    d2.md5 = "c5a4771dc0b1a4b1fa93ce5525bfc686";
+    d2.len = 904;
+
+    d3.name = "D3";
+    d3.options.camera_calibration_1 = &CAMERA_CALIBRATION_1;
+    d3.options.analog_balance = &ANALOG_BALANCE;
+    d3.options.calibration_illuminant_1 = Some(21);
+    d3.options.forward_matrix_1 = &FORWARD_MATRIX_2;
+    d3.md5 = "2b9e5549293d80a4dd3e0b83a43acd0a";
+    d3.len = 932;
+
+    [d1, d2, d3]
 }
 
 pub fn write_pin(pin: &Pin) -> Vec<u8> {

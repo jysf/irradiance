@@ -28,6 +28,12 @@ pub enum Framing {
     FullSensor,
     /// Only the active area's samples, with the default crop set to the whole
     /// of them. `ActiveArea` and `MaskedAreas` are not written.
+    ///
+    /// When the source stores pixels outside its active area, a colour
+    /// develop of the source reads them for the outermost pixels, and this
+    /// framing has cut them off. So there, and only in the outermost 3 rows
+    /// and columns, the written file can develop differently from its source
+    /// (`DEC-109` item 6).
     FullActiveArea,
     /// Only the active area's samples, with the caller's default crop (or the
     /// whole active area when none is given) as tags. The default.
@@ -110,8 +116,11 @@ pub enum WriteInputError {
     /// (`DEC-081` §3). `BaselineExposure` (`SRATIONAL`) takes any sign.
     ///
     /// Also (`DEC-090` item 5) an exact `BlackLevel` with a zero denominator
-    /// or a negative part, a `ColorMatrix1` value with a zero denominator, or
-    /// an `AsShotNeutral` value whose two parts are not both positive.
+    /// or a negative part. Also (`DEC-109` item 2) a value with a zero
+    /// denominator in `ColorMatrix1`, `ColorMatrix2`, `CameraCalibration1`,
+    /// `CameraCalibration2`, `ForwardMatrix1` or `ForwardMatrix2`, or an
+    /// `AnalogBalance` or `AsShotNeutral` value whose two parts are not both
+    /// positive.
     RationalInvalid {
         /// The DNG tag name of the field.
         field: &'static str,
@@ -188,12 +197,20 @@ pub enum WriteInputError {
     ColorTagCount {
         /// The DNG tag name of the field.
         field: &'static str,
-        /// 3 × colours for `ColorMatrix1`, colours for `AsShotNeutral`.
+        /// 3 × colours for `ColorMatrix1`, `ColorMatrix2`, `ForwardMatrix1`
+        /// and `ForwardMatrix2`; colours × colours for `CameraCalibration1`
+        /// and `CameraCalibration2`; colours for `AnalogBalance` and
+        /// `AsShotNeutral`.
         expected: usize,
         /// The number of values given.
         actual: usize,
     },
-    /// A colour tag was given without a CFA: a monochrome plane has none.
+    /// A colour tag was given without a CFA: a monochrome plane has none. That
+    /// is any of `ColorMatrix1`, `ColorMatrix2`, `CameraCalibration1`,
+    /// `CameraCalibration2`, `AnalogBalance`, `AsShotNeutral`,
+    /// `CalibrationIlluminant1`, `CalibrationIlluminant2`,
+    /// `CameraCalibrationSignature`, `ProfileCalibrationSignature`,
+    /// `ForwardMatrix1` and `ForwardMatrix2`; the first given is named.
     ColorTagWithoutCfa {
         /// The DNG tag name of the field.
         field: &'static str,

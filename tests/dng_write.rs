@@ -1740,6 +1740,19 @@ fn fuzz_seeds_reach_their_named_outcome() {
                 "refuse-cfa-odd-origin-list-1",
                 "UnsupportedOpcodeForFraming { list: 1, opcode_id: 4, framing: StandardCrop }",
             ),
+            // SPEC-103's.
+            (
+                "refuse-colour-matrix",
+                "RationalInvalid { field: \"ForwardMatrix2\" }",
+            ),
+            (
+                "refuse-analog-balance",
+                "RationalInvalid { field: \"AnalogBalance\" }",
+            ),
+            (
+                "refuse-calibration-signature",
+                "InvalidAscii { field: \"ProfileCalibrationSignature\" }",
+            ),
         ];
         if let Some((_, want)) = reasons.iter().find(|(n, _)| *n == name) {
             let err = format!("{:?}", got.as_ref().unwrap_err());
@@ -1769,6 +1782,28 @@ fn fuzz_seeds_reach_their_named_outcome() {
             assert!(o.cfa.is_some() && !o.color_matrix_1.is_empty(), "{name}");
             assert_eq!(o.black_level_exact.is_empty(), name != "cfa-exact-levels");
         }
+        // SPEC-103's written seed carries all ten of its colour tags; no older
+        // seed carries any.
+        let colour = [
+            !o.color_matrix_2.is_empty(),
+            !o.camera_calibration_1.is_empty(),
+            !o.camera_calibration_2.is_empty(),
+            !o.analog_balance.is_empty(),
+            o.calibration_illuminant_1.is_some(),
+            o.calibration_illuminant_2.is_some(),
+            o.camera_calibration_signature.is_some(),
+            o.profile_calibration_signature.is_some(),
+            !o.forward_matrix_1.is_empty(),
+            !o.forward_matrix_2.is_empty(),
+        ];
+        let from_spec_103 = [
+            "cfa-full-colour",
+            "refuse-colour-matrix",
+            "refuse-analog-balance",
+            "refuse-calibration-signature",
+        ]
+        .contains(&name.as_str());
+        assert_eq!(colour, [from_spec_103; 10], "{name}");
         if name == "all-metadata" {
             assert!(o.exif_block.is_some() && o.xmp.is_some() && o.make.is_some());
             assert!(o.baseline_exposure.is_some() && o.linear_response_limit.is_some());
@@ -1799,8 +1834,9 @@ fn fuzz_seeds_reach_their_named_outcome() {
         }
         seen += 1;
     }
-    // 33 before SPEC-118, which added four; SPEC-102 added sixteen.
-    assert_eq!(seen, 53);
+    // 33 before SPEC-118, which added four; SPEC-102 added sixteen and
+    // SPEC-103 four.
+    assert_eq!(seen, 57);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

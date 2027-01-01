@@ -1803,10 +1803,11 @@ fn write_seeds(
 /// every metadata field set and one per metadata refusal; SPEC-082 adds one
 /// with a preview (and one gray) and one per preview refusal; SPEC-118 adds
 /// two opcode-version cases and two opcode refusals; SPEC-102 adds five CFA
-/// writes and one per CFA, colour-tag and exact-level refusal.
+/// writes and one per CFA, colour-tag and exact-level refusal; SPEC-103 adds
+/// one with every colour tag and one per new refusal shape.
 fn dng_write_seeds() -> Vec<(&'static str, Vec<u8>)> {
     use dng_write_fuzz::{
-        baseline, bayer, encode, with_all_metadata, with_cfa, with_preview, Case,
+        baseline, bayer, encode, with_all_metadata, with_cfa, with_full_colour, with_preview, Case,
     };
     let with = |f: &dyn Fn(&mut Case)| {
         let mut c = baseline();
@@ -1825,6 +1826,11 @@ fn dng_write_seeds() -> Vec<(&'static str, Vec<u8>)> {
     };
     let with_cfa_case = |f: &dyn Fn(&mut Case)| {
         let mut c = with_cfa();
+        f(&mut c);
+        encode(&c)
+    };
+    let with_colour = |f: &dyn Fn(&mut Case)| {
+        let mut c = with_full_colour();
         f(&mut c);
         encode(&c)
     };
@@ -2062,6 +2068,20 @@ fn dng_write_seeds() -> Vec<(&'static str, Vec<u8>)> {
         (
             "refuse-cfa-odd-origin-list-1",
             with_cfa_case(&|c| c.lists[0] = Some(fix_bad_pixels_constant.clone())),
+        ),
+        // SPEC-103: the full colour set, and one seed per new refusal shape.
+        ("cfa-full-colour", encode(&with_full_colour())),
+        (
+            "refuse-colour-matrix",
+            with_colour(&|c| c.colour.forward_matrices[1] = Some(vec![[1, 0]; 9])),
+        ),
+        (
+            "refuse-analog-balance",
+            with_colour(&|c| c.colour.analog_balance = Some(vec![[1, 1], [0, 1], [1, 1]])),
+        ),
+        (
+            "refuse-calibration-signature",
+            with_colour(&|c| c.colour.signatures[1] = Some(b"caf\xe9".to_vec())),
         ),
     ]
 }

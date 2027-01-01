@@ -1,5 +1,6 @@
 //! `SPEC-061` AC10, oracle 10 (and `SPEC-081` AC8, every metadata option set;
-//! `SPEC-082` AC9, a preview too; `SPEC-102` AC11, a CFA write too) — `written_len` and `write_into` perform no heap
+//! `SPEC-082` AC9, a preview too; `SPEC-102` AC11, a CFA write too;
+//! `SPEC-103` AC10, every colour tag too) — `written_len` and `write_into` perform no heap
 //! allocation (`DEC-075` §9, the `DEC-016` promise applied to the writer).
 //!
 //! Its own test binary on purpose: the counting `#[global_allocator]` below
@@ -331,6 +332,171 @@ fn ac11_cfa_write_allocates_nothing() {
     }
     let allocations = allocations_so_far();
     assert_eq!(allocations, 0, "a CFA write or refusal allocated");
+
+    // Negative control: this thread's counter does count.
+    set_counting(true);
+    let v: Vec<u8> = std::hint::black_box(Vec::with_capacity(64));
+    set_counting(false);
+    drop(v);
+    assert!(allocations_so_far() > allocations);
+}
+
+/// `SPEC-103` AC10: a CFA write with every option set, its ten colour tags
+/// among them, allocates nothing, and nor does any refusal it added.
+#[test]
+fn ac10_full_colour_write_allocates_nothing() {
+    let (w, h) = (64u32, 48u32);
+    let samples: Vec<u16> = (0..w * h).map(|i| (i * 7) as u16).collect();
+    let r = |num, den| Rational { num, den };
+    let matrix = [r(1, 2); 9];
+    let triple = [r(1, 2), r(1, 1), r(2, 3)];
+    let list_1 = single_fix_bad_pixels_constant_list(0, 0, 0);
+    let list_2 = opcode_list(&[raw_opcode(99, 0x0103_0000, 1, &[1, 2, 3])]);
+    let list_3 = opcode_list(&[raw_opcode(1, 0x0104_0000, 0, &[0; 68])]);
+    let block = [0u8; 13];
+    let jpeg = [0xFF, 0xD8, 1, 2, 3, 0xFF, 0xD9];
+    let masked = [ActiveArea {
+        top: 0,
+        left: 0,
+        bottom: 2,
+        right: 64,
+    }];
+    let too_long = "s".repeat(1025);
+
+    let mut good = WriteOptions::default();
+    good.active_area = Some(ActiveArea {
+        top: 2,
+        left: 4,
+        bottom: 46,
+        right: 60,
+    });
+    good.default_crop = Some((
+        DefaultCropOrigin { x: 2, y: 2 },
+        DefaultCropSize {
+            width: 40,
+            height: 30,
+        },
+    ));
+    good.orientation = 6;
+    good.black_level_repeat_dim = Some([2, 2]);
+    good.black_level_exact = &[Rational { num: 1, den: 2 }; 4];
+    good.white_level = 16383;
+    good.opcode_list_1 = Some(&list_1);
+    good.opcode_list_2 = Some(&list_2);
+    good.opcode_list_3 = Some(&list_3);
+    good.unique_camera_model = Some("Allocation Colour");
+    let mut exif = ExifBlock::default();
+    exif.bytes = &block;
+    exif.exif_ifd = Some(0);
+    exif.gps_ifd = Some(6);
+    good.exif_block = Some(exif);
+    good.xmp = Some(b"<x/>");
+    good.make = Some("Allocation");
+    good.model = Some("Colour");
+    good.software = Some("irradiance");
+    good.date_time = Some("2026:12:31 10:00:00");
+    good.artist = Some("");
+    good.copyright = Some("    ");
+    good.localized_camera_model = Some("Allocation Colour");
+    good.camera_serial_number = Some("0001");
+    good.baseline_exposure = Some(r(-1, 2));
+    good.baseline_noise = Some(r(1, 1));
+    good.baseline_sharpness = Some(r(3, 2));
+    good.linear_response_limit = Some(r(1, 1));
+    let mut preview = JpegPreview::default();
+    preview.jpeg = &jpeg;
+    (preview.width, preview.height) = (64, 48);
+    good.preview = Some(preview);
+    good.cfa = Some(CfaPattern::new([2, 2], &[0, 1, 1, 2]));
+    good.color_matrix_1 = &matrix;
+    good.color_matrix_2 = &matrix;
+    good.camera_calibration_1 = &matrix;
+    good.camera_calibration_2 = &matrix;
+    good.analog_balance = &triple;
+    good.as_shot_neutral = &triple;
+    good.calibration_illuminant_1 = Some(17);
+    good.calibration_illuminant_2 = Some(21);
+    good.camera_calibration_signature = Some("com.example");
+    good.profile_calibration_signature = Some("com.example");
+    good.forward_matrix_1 = &matrix;
+    good.forward_matrix_2 = &matrix;
+
+    let with = |f: &dyn Fn(&mut WriteOptions<'_>)| {
+        let mut o = good.clone();
+        f(&mut o);
+        o
+    };
+    // No CFA, and nothing but `f`'s tag.
+    let mono = |f: &dyn Fn(&mut WriteOptions<'_>)| {
+        let mut o = WriteOptions::default();
+        o.unique_camera_model = Some("Allocation Mono");
+        f(&mut o);
+        o
+    };
+    const SHORT: &[Rational] = &[Rational { num: 1, den: 1 }; 2];
+    const ZERO_DEN: &[Rational] = &[Rational { num: 1, den: 0 }; 9];
+    let mut refusals = vec![
+        with(&|o| o.color_matrix_2 = SHORT),
+        with(&|o| o.color_matrix_2 = ZERO_DEN),
+        with(&|o| o.camera_calibration_1 = SHORT),
+        with(&|o| o.camera_calibration_1 = ZERO_DEN),
+        with(&|o| o.camera_calibration_2 = SHORT),
+        with(&|o| o.camera_calibration_2 = ZERO_DEN),
+        with(&|o| o.analog_balance = SHORT),
+        with(&|o| o.analog_balance = &[Rational { num: 0, den: 1 }; 3]),
+        with(&|o| o.camera_calibration_signature = Some("\n")),
+        with(&|o| o.profile_calibration_signature = Some("\n")),
+        with(&|o| o.forward_matrix_1 = SHORT),
+        with(&|o| o.forward_matrix_1 = ZERO_DEN),
+        with(&|o| o.forward_matrix_2 = SHORT),
+        with(&|o| o.forward_matrix_2 = ZERO_DEN),
+        mono(&|o| o.color_matrix_2 = SHORT),
+        mono(&|o| o.camera_calibration_1 = SHORT),
+        mono(&|o| o.camera_calibration_2 = SHORT),
+        mono(&|o| o.analog_balance = SHORT),
+        mono(&|o| o.calibration_illuminant_1 = Some(0)),
+        mono(&|o| o.calibration_illuminant_2 = Some(0)),
+        mono(&|o| o.camera_calibration_signature = Some("")),
+        mono(&|o| o.profile_calibration_signature = Some("")),
+        mono(&|o| o.forward_matrix_1 = SHORT),
+        mono(&|o| o.forward_matrix_2 = SHORT),
+    ];
+    let mut long = good.clone();
+    long.profile_calibration_signature = Some(&too_long);
+    refusals.push(long);
+
+    for framing in [
+        Framing::FullSensor,
+        Framing::FullActiveArea,
+        Framing::StandardCrop,
+    ] {
+        let mut o = good.clone();
+        o.framing = framing;
+        if framing == Framing::FullSensor {
+            o.masked_areas = &masked;
+        }
+        let len = written_len(&samples, w, h, &o, 1 << 20).expect("valid input");
+        let mut dst = vec![0u8; len];
+        set_counting(true);
+        let counted_len = written_len(&samples, w, h, &o, 1 << 20);
+        let written = write_into(&samples, w, h, &o, 1 << 20, &mut dst);
+        set_counting(false);
+        assert_eq!(counted_len.ok(), Some(len));
+        assert!(written.is_ok(), "{framing:?}: {written:?}");
+        std::hint::black_box(&dst);
+    }
+    for (i, o) in refusals.iter().enumerate() {
+        set_counting(true);
+        let refused = written_len(&samples, w, h, o, 1 << 20);
+        let refused_write = write_into(&samples, w, h, o, 1 << 20, &mut []);
+        set_counting(false);
+        assert!(
+            refused.is_err() && refused_write.is_err(),
+            "refusal {i}: {refused:?}"
+        );
+    }
+    let allocations = allocations_so_far();
+    assert_eq!(allocations, 0, "a colour write or refusal allocated");
 
     // Negative control: this thread's counter does count.
     set_counting(true);
