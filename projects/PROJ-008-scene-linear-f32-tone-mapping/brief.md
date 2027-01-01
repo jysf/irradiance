@@ -128,7 +128,9 @@ These were the recommended defaults in the planning discussion, all accepted.
    multiplier, and a white point shared by every curve (per-curve default; see the app
    author's review below). There is no auto-exposure, because
    a log-average key is a transcendental and a reduction over the image (DEC-002), and
-   Hable's shoulder constants are not exposed (its white point is, through the shared field).
+   Hable's shoulder constants are exposed, from SPEC-130 (`DEC-108`), as a checked option:
+   `ToneMapOptions::hable` carries A to F, defaulting to the post's values (its white point is
+   set through the shared field).
 
 ## The app author's review (2026-11-28, planning only)
 
@@ -241,12 +243,13 @@ Format: `- [status] STAGE-ID — one-line summary`
 - [ ] STAGE-040 (active) — The 0.3.2 release of SPEC-101 and SPEC-128 (written "0.2.x"
   before 0.3.0 shipped). ~45M / ~$30 estimated for a release stage; this one is one PR.
 
-- [ ] STAGE-047 (active) — Tunable Hable constants: SPEC-130, Hable's A to F as an option
-  defaulting to the post's values, with range checks, the general cancellation-free form and
-  a determinism story. Framed at SPEC-127's ship (2026-12-31) at the maintainer's request;
-  activated at SPEC-130's design (2026-12-31, `DEC-108`).
+- [x] STAGE-047 (shipped on 2026-12-31) — Tunable Hable constants: SPEC-130, Hable's A to F
+  as an option defaulting to the post's values, with range checks, the general
+  cancellation-free form and a determinism story. Framed at SPEC-127's ship (2026-12-31) at
+  the maintainer's request; activated at SPEC-130's design (2026-12-31, `DEC-108`); shipped
+  at SPEC-130's ship, for the held 0.3.3 release.
 
-**Count:** 1 shipped / 2 active / 0 pending
+**Count:** 2 shipped / 1 active / 0 pending
 
 **Release split (2026-12-30).** The maintainer chose to release 0.3.2 now with SPEC-101
 and SPEC-128 only, and to move SPEC-127 (Hable) to a later release. STAGE-040 is that

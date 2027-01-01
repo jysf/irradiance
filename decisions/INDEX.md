@@ -114,7 +114,7 @@ Regenerate after adding or superseding one; `just decisions-index --check` fails
 | [DEC-105](DEC-105-the-display-linear-f32-srgb-encoders-quantise-to-u16-round-half-up-in-f64-clamp-to-0-1-and-refuse-non-finite-input.md) | the display-linear `f32` sRGB encoders quantise to `u16` by round half up in `f64`, clamp to `[0, 1]`, refuse non-finite input, then look up the committed tables | 0.85 | accepted | PROJ-008 | — |
 | [DEC-106](DEC-106-a-sharper-warp-kernel-is-an-opt-in-develop-option-and-bilinear-stays-the-default.md) | a sharper warp kernel is an opt-in develop option, and bilinear stays the default | 0.85 | accepted | PROJ-002 | — |
 | [DEC-107](DEC-107-hable-is-the-uncharted-2-operator-normalised-at-the-white-point-in-a-cancellation-free-form-with-no-built-in-bias.md) | Hable is the Uncharted 2 operator normalised at the white point, in a cancellation-free form, with no built-in bias | 0.85 | accepted | PROJ-008 | — |
-| [DEC-108](DEC-108-hable-constants-are-a-checked-option-in-a-general-form-with-an-exact-f-times-c.md) | Hable's constants are a checked option, in a general cancellation-free form with an exact F·C | 0.85 | proposed | PROJ-008 | — |
+| [DEC-108](DEC-108-hable-constants-are-a-checked-option-in-a-general-form-with-an-exact-f-times-c.md) | Hable's constants are a checked option, in a general cancellation-free form with an exact F·C | 0.85 | accepted | PROJ-008 | — |
 | [DEC-109](DEC-109-the-writer-takes-the-full-dual-illuminant-colour-set-checks-shape-only-and-writes-no-raw-digest.md) | The writer takes the full dual-illuminant colour set, checks shape only, and writes no raw digest | 0.85 | proposed | PROJ-007 | — |
 
 ## Superseded

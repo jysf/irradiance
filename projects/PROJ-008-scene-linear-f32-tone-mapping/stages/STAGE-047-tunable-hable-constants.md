@@ -5,7 +5,7 @@
 
 stage:
   id: STAGE-047                     # stable, zero-padded, continuous across the repo
-  status: active                    # proposed | active | shipped | cancelled | on_hold
+  status: shipped                   # proposed | active | shipped | cancelled | on_hold
   priority: medium                  # critical | high | medium | low
   target_complete: null             # optional: YYYY-MM-DD
 
@@ -15,7 +15,7 @@ repo:
   id: irradiance
 
 created_at: 2026-12-31
-shipped_at: null
+shipped_at: 2026-12-31
 
 # What part of the project's value thesis this stage advances.
 # If you can't articulate value_contribution, the stage may be
@@ -43,7 +43,11 @@ value_contribution:
 # orchestration genuinely has no observable split, add it to
 # STAGE_ORCH_COST_GRANDFATHERED by name rather than inventing a figure.
 orchestration_cost:
-  sessions: []                      # - tokens_total: N
+  sessions:                         # - tokens_total: N
+    - tokens_total: 29219740
+      estimated_usd: 22.07
+      recorded_at: 2026-12-31
+      notes: "SPEC-130 orchestration and design: the tunable-Hable probe, SPEC-130, DEC-108, HANDOFF-272/273, the build/verify/ship prompts and cycle checks. A FLOOR: the SPEC-130 orchestrating session's transcript 35fea371-e5d0-42e0-9030-4948a64f686a.jsonl (its subagents folder is empty), measured on 2026-12-31 during SPEC-130's ship while the session was still running (deduped by message.id, largest output each). 119 unique message.ids, all claude-opus-5-5, input 258, cache-creation 426,004 (all 1-hour), cache-read 28,654,278, output 139,200, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The prompt's figure before this ship started was 27,673,239 tokens, 20.83 USD."
                                     #   estimated_usd: N
                                     #   recorded_at: YYYY-MM-DD
                                     #   notes: "framing + spec breakdown"
@@ -84,9 +88,9 @@ the work gets its own stage. Hable is not yet released, so this can land before 
 
 Format: `- [status] SPEC-ID (cycle) — one-line summary`
 
-- [ ] SPEC-130 (build) [S] — Tunable Hable constants: `ToneMapOptions::hable` (A to F, default the post's values), checked so the curve is strictly increasing on every `t ≥ 0`, the general cancellation-free form with an exact `F·C` for non-default sets and `DEC-107`'s integer form at the defaults; `DEC-108`
+- [x] SPEC-130 (shipped on 2026-12-31) [S] — Tunable Hable constants: `ToneMapOptions::hable` (A to F, default the post's values), checked so the curve is strictly increasing on every `t ≥ 0`, the general cancellation-free form with an exact `F·C` for non-default sets and `DEC-107`'s integer form at the defaults; `DEC-108`
 
-**Count:** 0 shipped / 1 active / 0 pending
+**Count:** 1 shipped / 0 active / 0 pending
 
 ## Design Notes
 
@@ -106,21 +110,42 @@ Format: `- [status] SPEC-ID (cycle) — one-line summary`
 
 ## Stage-Level Reflection
 
-*Filled in when status moves to shipped. Run Prompt 1c (Stage Ship) in
-FIRST_SESSION_PROMPTS.md to draft this.*
+*Filled in at the close, 2026-12-31, from SPEC-130's reflection and cost records.*
 
-- **Did we deliver the outcome in "What This Stage Is"?** <yes/no + notes>
-- **How many specs did it actually take?** <number vs. plan>
-- **How many outlines survived unchanged?** <n of m — only if this stage was
-  framed with `just frame-stage`. Counts outlines whose scope held from frame to
-  ship. A low number means framing ran ahead of what was knowable; a high one
-  means it's paying for itself.>
-- **What changed between starting and shipping?** <one sentence>
+- **Did we deliver the outcome in "What This Stage Is"?** Yes. `ToneMapOptions::hable`
+  carries A to F, defaulting to the 2010 post's values, and at the defaults the output is
+  `DEC-107`'s integer form, bit-identical to SPEC-127's (`HABLE_COMMITTED` unchanged). Every
+  other set is checked by `DEC-108`'s ranges and joint test, refused before any write with
+  `InvalidHableConstant`, and computed in the general form with an exact `F·C`. Both success
+  criteria hold: the default hash matches exactly, and every accepted set maps into `[0, 1]`,
+  non-decreasing, against a double-double oracle shown red on fourteen designed mutants with
+  pre-registered counts. The verify's independent probe found 0 inputs more than 1 ulp from
+  the correctly rounded exact curve over every non-negative finite `f32` at more than 200
+  constant-and-option runs. Hable and its constants are unreleased, held for 0.3.3.
+- **How many specs did it actually take?** One, as planned: SPEC-130 [S], landing at [S]
+  (37.9M tokens recorded on the spec against a 35M estimate, the ship a floor, plus 29.2M of orchestration and
+  design in the entry above, a floor).
+- **How many outlines survived unchanged?** n/a, not framed with `just frame-stage`. The one
+  outline written at SPEC-127's ship held its scope to ship: A to F as a checked option, the
+  general form, the integer form at the defaults, and a determinism story.
+- **What changed between starting and shipping?** The design probe found the general form
+  needs `F·C` computed exactly (a rounded product is up to 1,024 ulps off near `E = F·C`),
+  which added Dekker's two-product to the library and to the provenance ledger.
 - **Lessons that should update AGENTS.md, templates, or constraints?**
-  - <one-line updates>
-- **Signals dispositioned at this close?** (Prompt 1d step 7) Every
-  `type: lesson` signal in `/guidance/signals.yaml` owned by this stage close
-  was walked — codified (at its bar), left `watch`, or dropped. No silent carry.
-  - <note what codified / what's still watch + its N>
+  - None landed. FU-2 repeats SPEC-127/FU-3's shape (a tone-map rustdoc claim about reaching
+    1.0 that held only at the defaults or only before the cast), two instances in two stages,
+    both doc-only and caught at verify. The candidate template line STAGE-039 recorded stands
+    as a candidate: when a doc generalises a rule, re-check each claim it inherits against the
+    new inputs.
+- **Signals dispositioned at this close?** All 20 `disposition_at: stage-close` signals with
+  status `watch` were walked and stay `watch`; none reached its bar.
+  `red-first-covers-only-the-integration-suite` was applied, not violated: the build's
+  red-first commit included the unit test `two_product_is_exact`.
+  `token-estimate-undershoots-corpus-probing-specs` records SPEC-130 at 1.08 times its 35M
+  estimate, which was sized from SPEC-127's actual. A process note, not a new signal: the
+  verify and this ship both found their prompt's branch checked out in the orchestrator's
+  worktree, so each worked on its own worktree branch at the same commit and pushed to the
+  named branch.
 - **Should any spec-level reflections be promoted to stage-level lessons?**
-  - <one-line items — record below-bar ones as `watch` signals; don't codify yet>
+  - No. SPEC-130's oracle-rounding lesson (round a double-double correctly, not by
+    `hi as f32`) is one instance, recorded in its reflection.

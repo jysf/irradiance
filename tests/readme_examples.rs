@@ -73,7 +73,7 @@ mod blocks {
         use irradiance::warp::WarpKernel;
 
         let mut options = DevelopOptions::default();
-        options.framing = Framing::FullActiveArea;   // every recorded photosite, not DefaultCrop
+        options.framing = Framing::FullActiveArea;   // the whole ActiveArea, not DefaultCrop
         options.apply_orientation = false;           // stored pixel order
         options.warp_alpha = 0.5;                    // half the WarpRectilinear correction (0.0..=1.0)
         options.warp_kernel = WarpKernel::CatmullRom; // sharper than the default Bilinear, and slower
