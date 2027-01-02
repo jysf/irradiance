@@ -6,19 +6,19 @@
 task:
   id: SPEC-132
   type: story                      # epic | story | task | bug | chore
-  cycle: verify  # frame | design | build | verify | ship
+  cycle: ship  # frame | design | build | verify | ship
   blocked: false
   priority: medium                 # critical | high | medium | low
   complexity: S                    # XS | S | M | L | XL | XXL — the EXPECTED size, set at design
                                    #   (XL/XXL almost certainly means it's a stage, not a spec)
   complexity_actual: null          # stamped at ship: what it ACTUALLY took, same scale.
                                    #   Expected-vs-actual drift is what `just calibration` reads.
-  verify_verdict: null             # approved | punch-list | rejected — the OUTCOME of the verify
+  verify_verdict: approved  # approved | punch-list | rejected — the OUTCOME of the verify
                                    #   cycle, stamped by `just advance-cycle` when the spec leaves
                                    #   verify (same three verdicts Prompt 4 already returns).
                                    #   Recorded in front-matter, not just prose, so "verify never
                                    #   rejects anything" stops being a hunch and becomes a number.
-  verify_rounds: []                # every verify outcome, oldest first, appended by
+  verify_rounds: [approved]  # every verify outcome, oldest first, appended by
                                    #   `just advance-cycle` each time the spec leaves verify.
                                    #   verify_verdict keeps only the LAST one, so a spec sent
                                    #   back and then approved read as "approved": irradiance's
@@ -87,10 +87,20 @@ cost:
       duration_minutes: 40
       recorded_at: 2027-01-01
       notes: "A FLOOR measured over transcript 40e315f0-7051-4a57-a203-5c8eb346730b.jsonl (the session id in this session's tasks path) after the PR was opened, before the handback commit: 83 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents. Input 168, cache-creation 250,455 (all 1-hour), cache-read 17,472,485, output 82,137, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The handback commit and push come after. Spec deviations: AC9's quoted -1.0 is an arithmetic slip (the test asserts the expression, -0.5); AC3, AC6 and AC10 are red on the stub, not green, and AC12's tool-free control is green on it."
+    - cycle: verify
+      handoff: HANDOFF-282
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 16240061
+      estimated_usd: 10.99
+      duration_minutes: 35
+      recorded_at: 2027-01-02
+      notes: "A FLOOR measured over transcript 05929770-8eee-4464-9d9e-53136c3dbf0c.jsonl (the session id in this session's tasks path) before the handback commit: 84 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents. Input 168, cache-creation 192,361 (all 1-hour), cache-read 16,004,981, output 42,551, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The commits, sync, push and PR come after. Verdict APPROVED at 1cce5f17 (main; SPEC-132's files identical to the build 75ab1848), four follow-ups (FU-1 to FU-4), no ship-blocker."
   totals:
-    tokens_total: 17805245
-    estimated_usd: 13.30
-    session_count: 2
+    tokens_total: 34045306
+    estimated_usd: 24.29
+    session_count: 3
 ---
 
 # SPEC-132: Report `BaselineExposure` and `NoiseProfile` on `Sensor`
