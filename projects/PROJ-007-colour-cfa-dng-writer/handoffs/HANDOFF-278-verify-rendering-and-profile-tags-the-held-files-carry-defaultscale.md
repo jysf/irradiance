@@ -18,7 +18,7 @@ handoff:
   from_role: architect
   to_role: verifier             # implementer | verifier
   created_at: 2027-01-01
-  status: pending                  # pending | accepted | completed | rejected
+  status: completed                # pending | accepted | completed | rejected
 
 task:
   spec_id: SPEC-104
@@ -46,19 +46,19 @@ repo:
 # write why in `notes` — then set `cost.metering_source: none` in
 # .repo-context.yaml so the gate stops asking. Do not invent a number.
 handback:
-  status: null                     # completed | blocked | rejected
-  agent: null                      # the model that ACTUALLY ran (message.model) —
+  status: completed                     # completed | blocked | rejected
+  agent: claude-opus-5-6                      # the model that ACTUALLY ran (message.model) —
                                    #   to_agent above is a prediction from tier_map
-  verdict: null                    # verify handoffs: approved | punch-list | rejected
-  basis: null                      # transcript | agent-result | slash-cost | api-usage | estimate
-  tokens_total: null               # REAL combined count — what cost-audit reads
-  estimated_usd: null              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
-  duration_minutes: null
-  branch: null
-  pr: null
-  completed_at: null               # YYYY-MM-DD
-  notes: null                      # if unusual; double-quote it — an unquoted " #" starts a YAML comment
-  synced_at: null                  # stamped by `just handback-sync` — do not edit
+  verdict: approved                    # verify handoffs: approved | punch-list | rejected
+  basis: transcript                      # transcript | agent-result | slash-cost | api-usage | estimate
+  tokens_total: 8062286               # REAL combined count — what cost-audit reads
+  estimated_usd: 4.49              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
+  duration_minutes: 20
+  branch: verify/spec-104-raw-image-tags
+  pr: https://github.com/jysf/irradiance/pull/560
+  completed_at: 2027-01-01               # YYYY-MM-DD
+  notes: "Floor: transcript summed while the session was live; no compaction. Priced per component at the claude-opus-5-6 rates HANDOFF-277 records."                      # if unusual; double-quote it — an unquoted " #" starts a YAML comment
+  synced_at: 2027-01-01
 ---
 
 # HANDOFF-278: Verify the raw-image tags as typed options in the DNG writer
@@ -230,40 +230,96 @@ If you cannot complete the task:
 *Filled in by the receiving agent. The orchestrator does not reconstruct any of
 this — it transcribes it. The reflection questions are part of completion.*
 
+### Verdict: ✅ APPROVED (at `f3a94c29`)
+
+No ship-blocking finding. The bytes, the checks, their order and the framing rule are what `DEC-111` and the spec ask for. There are three follow-ups: two in text, one in a test helper.
+
+### Findings
+
+- **FU-1. `raw_data_unique_id`'s docs state as fact that a cut to the active area keeps the samples the source's raw data.** The sentence is "a cut to the active area keeps them so", in `src/dng/write.rs`.
+  - As I know the DNG text, the tag identifies the raw image data in the file. A cut file holds other image data: the masked margin is gone. I had no copy of the specification to hand, so check the wording.
+  - `DEC-111` item 6 says only "the source's raw data" and does not settle a cut. Two of the three framings cut, the default one included, so this is the common case.
+  - Settle it in item 6 before the ship accepts `DEC-111`. Either say there that a cut keeps the ID, as this project's reading, or drop the clause. No code changes.
+- **FU-2. The test reader drops half a noise function.** `read_raw_tags` in `tests/support/dng_write_oracle.rs` pairs the `DOUBLE`s and discards an odd one left over.
+  - I changed E3's `NoiseProfile` count from 2 to 3. The helper still reports the file equal to the original. It noticed each of the seven other wrong counts I tried, across six of the nine tags.
+  - Nothing passes wrongly today: AC2 compares the count itself for one function, and E1's MD5 fixes it for three. But AC4 and AC7 rest on this helper, and a source with an odd count would be read as well formed.
+- **FU-3. Two sentences in the "Raw-image tags" module docs are loose.**
+  - "Each is written ... for a monochrome or a CFA plane" is untrue of `BayerGreenSplit`. The table under it has it right.
+  - The list of values dng_validate complains about is true but reads as complete. Any `AntiAliasStrength` above 1 that I tried warns (3/2, and 2147483647/2147483646), not only 2. A `DefaultScale` or `BestQualityScale` of 2147483647 is an Error ("Overflow in Floor_uint32").
+
+**Already known, confirmed, none worse than stated.** The ascending-order test checks eight tags at `FullSensor` and the ninth in its `StandardCrop` leg. The seed count moved from 57 to 62. The develops ignore the other tags:
+`BaselineExposure` and the eight are named nowhere in `src/` outside the writer and one doc comment. The `raw_data_unique_id` sentence is FU-1.
+
+### Gates (arm64, 14 cores)
+
+| Gate | Result |
+|---|---|
+| `just test`, corpus and `IRRADIANCE_DNG_VALIDATE` set | 1,491 passed, 0 failed, 1 ignored, in 90 test runs, doctests and the debug allocation tests included, 1,128 s |
+| `just lint-ci`, `lint-no-allow`, `lint-fuzz`, `fmt-check`, `doc-check` | pass |
+| `just wasm-check`, `just msrv` | pass |
+| `just semver-check-offline 0.3.2 minor` | pass: 202 checks, no update required |
+| `just validate`, `cost-audit`, `decisions-index --check` | pass |
+| `just pb-guard`, with the local pin file | pass, both checks |
+| `just decisions-audit --changed 7d72d06` | advisory. I checked the change against `DEC-111` and `DEC-075`: no conflict |
+| CI on `f3a94c29` | all 28 checks pass, with the x86_64 determinism leg |
+
+The SDK cross-checks of SPEC-060, SPEC-085 and SPEC-099 skipped by name, because their local output folders are not set. They do not cover the writer. Cargo gates other than `just test` ran in target directories of their own.
+
+### The fourteen attacks
+
+1. **Bytes.** I wrote a builder in Python from `DEC-111`'s table, `DEC-075` and the module docs' tag tables. E1, E2 and E3 came out with the registered MD5s and lengths on its first run, as did C1, C2 and D1, and the writer's files equal
+   the builder's. The tests' pins are the spec's. Then 12,000 random cases with random subsets of the nine, mono and CFA, at all three framings: every written file equals the builder's by length and 64-bit hash, every refusal is the one I predicted.
+2. **Nothing else moves.** 12,000 random inputs with none of the nine went through `7d72d06` and `f3a94c29`: the same length and hash (64-bit FNV) or the same error, every time. 284 of them are bad exact `BlackLevel`s.
+3. **Refusals.** `written_len` and `write_into` agreed on every case above, in a build with overflow checks, and nothing panicked. So did 1,728 writes that put each pair from `i32::MIN`, `MIN + 1`, -1, 0, 1 and `i32::MAX` in all the
+   values of each of eight rational options. Subnormal and largest-finite scales, signalling NaNs, and tables of 65,536 and 65,537 entries behave as documented. An empty or invalid `plane_color` beside a noise profile is refused by
+   the CFA check, or as an unsupported CFA, before the noise check. Read by eye, the chain fixture holds every fault at once. The four reasons are last in the enum and nothing was renumbered.
+4. **User-crop bounds.** 400,000 more crops against Python's exact fractions, near-equal and largest parts included: 250,555 written, 125,933 refused on bounds, 23,512 refused on a value, no disagreement.
+5. **Framing.** Written only at `StandardCrop`, checked at all three. `StandardCrop` without a caller crop writes the tag beside a default crop of the whole active area, which matches `DEC-111` item 5 as worded.
+   A source that has a default crop the caller leaves out would get the wrong pixels; SPEC-105's builder should pass both.
+6. **Own expectation.** `Expected` is built from the options only, and compares `f64` bits and both parts of a rational. A wrong type is an error. A wrong count is noticed except in FU-2's case. A tag missing on both sides is caught for the
+   eleven non-`PB` files by the pinned tag lists, and by construction not for the three `-PB` files.
+7. **Held files.** I reran the corpus test with its output shown: 42 of 42 writes equal, no skip. The three `-PB` files pass. My own Python reader finds the spec's table exactly in all eleven non-`PB` files. I compared six of them
+   with their re-wraps at `FullSensor` and `StandardCrop`, all equal by type, count and value: the 5D Mark III, the Pixel 3a (noise profile from IFD0), the M10, the Q2, the Q2 Monochrom and the Typ 246.
+8. **Tools.** AC8 met the bar on all 42: 20 with the four padding lines, 22 clean. By hand, E1 gives the four lines only, E2 and E3 are clean, and so are the 5D Mark III and Typ 246 at `StandardCrop`; the Pixel 3a at `FullSensor`
+   gives the four lines. The exiftool test ran on E1 and E3, and exiftool by hand reads the same three tags from the Pixel 3a and its re-wrap.
+9. **Written anyway.** A zero `DefaultScale` and a `BestQualityScale` of 0 or 1/2 are Errors; a zero `ShadowScale` and an `AntiAliasStrength` of 2 are Warnings, on CFA and mono. As documented; see FU-3.
+10. **Develop.** E1 and D1 give the same output from all four colour develops, the four linear-plane functions, both demosaics and three of the five mono entries. Every one of the fifteen entry points I called refuses E2 with
+    `UnsupportedTag` 50712, and all five mono ones refuse E3. The two caller-scratch mono entries refused my scratch length on E1 and D1, so they were compared only for the refusal.
+11. **AC10.** A planted allocation turned the allocation test red. **I ran the `dng_write` fuzz target for 76 seconds: 2,294,471 inputs, no crash.** All 57 older seeds are unchanged and decode to the same case on both commits, with none of
+    the nine options. The five new ones reach their named outcomes, and the generator reproduces all 62 byte for byte.
+12. **Mutants.** 37 on scratch copies, after a green unmutated control, all killed: 6 on order, 15 on the checks, 3 on framing, 5 on type, placement and value order, and 8 of my own. They ran without the corpus and the tools.
+13. **Moved tests.** No assertion was weakened. Only the pre-approved ones moved, plus the seed count. In `dng_write_fuzz.rs` the rest is refactoring: shared helpers, and a flags word that is also written when only raw tags are set.
+14. **Docs.** Read in full. True, except for FU-1 and FU-3. The provenance class (1) is honest and no dependency was added.
+
+**Not run:** an x86_64 build here (CI's only), and the builder's full set of 50 mutants.
+
 ### Execution notes
 
-- **Branch / PR:** [link]
-- **Completed at:** YYYY-MM-DD
-- **All acceptance criteria met?** yes/no (if no, explain)
-- **For `verify`:** the verdict — ✅ APPROVED (at commit SHA) / ⚠ PUNCH LIST / ❌ REJECTED
+- **Branch / PR:** `verify/spec-104-raw-image-tags`, https://github.com/jysf/irradiance/pull/560
+- **Completed at:** 2027-01-01
+- **All acceptance criteria met?** Yes, AC1 to AC10.
+- **For `verify`:** ✅ APPROVED (at `f3a94c29`). PR 558 was still open at that head.
 
 ### Cost self-report
 
-Mirror what you put in the `handback:` front-matter, and say where the number
-came from. **This is the number that lands in the spec** — the orchestrator
-transcribes it via `just handback-sync`, it does not estimate it.
-
-- **Tokens (total):** <real number, or null + why>
-- **Estimated USD:** <number, or null>
-- **Duration (minutes):** <estimate>
-- **Source of the number:** `/cost` | API `usage` | harness report | none available
+- **Tokens (total):** 8,062,286 (floor)
+- **Estimated USD:** 4.49
+- **Duration (minutes):** 20
+- **Source of the number:** this session's own transcript, one count per message id, taken while the session was live. No compaction was logged. Priced per component at the `claude-opus-5-6` rates HANDOFF-277 records.
 
 ### Drift and new artifacts
 
-- **New decisions emitted:**
-  - `DEC-NNN` — <title> (if any)
-- **Deviations from spec:**
-  - [list]
-- **Follow-up work identified:**
-  - [any new specs that should be added to the stage's backlog]
+- **New decisions emitted:** none. FU-1 asks for a clause in `DEC-111` item 6, which is still proposed.
+- **Deviations from spec:** none beyond those the build reports.
+- **Follow-up work identified:** FU-1 and FU-3 are text edits that fit the ship. FU-2 is a small test change, for the ship or SPEC-106.
 
 ### Reflection (3 questions, short answers)
 
 1. **What was unclear in the spec or handoff that slowed you down?**
-   — <answer>
+   — Nothing in the contract. The long tail of `just test` set the pace.
 
 2. **Was there a constraint or decision that should have been listed but wasn't?**
-   — <answer>
+   — No.
 
 3. **If you did this task again, what would you do differently?**
-   — <answer>
+   — Run the corpus test with its output shown from the start: `just test` hides a skip inside a passing test.

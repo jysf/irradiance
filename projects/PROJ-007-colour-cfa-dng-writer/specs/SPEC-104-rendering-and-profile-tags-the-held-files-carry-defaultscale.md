@@ -77,10 +77,30 @@ cost:
       duration_minutes: null
       recorded_at: 2027-01-01
       notes: "Main-loop design in the PROJ-007 orchestrating session, which also shipped SPEC-102 and SPEC-103. It cannot be split from that work, so it is not metered here; STAGE-035's orchestration_cost names it at the stage close."
+    - cycle: build
+      handoff: HANDOFF-277
+      agent: claude-opus-5-6
+      interface: other
+      basis: transcript
+      tokens_total: 5461365
+      estimated_usd: 5.82
+      duration_minutes: 34
+      recorded_at: 2027-01-01
+      notes: "Floor: transcript summed while the session was live, plus one compaction call. Priced per component at the claude-opus-5-6 rates HANDOFF-214 records."
+    - cycle: verify
+      handoff: HANDOFF-278
+      agent: claude-opus-5-6
+      interface: other
+      basis: transcript
+      tokens_total: 8062286
+      estimated_usd: 4.49
+      duration_minutes: 20
+      recorded_at: 2027-01-01
+      notes: "Floor: transcript summed while the session was live; no compaction. Priced per component at the claude-opus-5-6 rates HANDOFF-277 records."
   totals:
-    tokens_total: 0
-    estimated_usd: 0
-    session_count: 0
+    tokens_total: 13523651
+    estimated_usd: 10.31
+    session_count: 3
 ---
 
 # SPEC-104: The raw-image tags the held files carry, as typed options

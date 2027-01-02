@@ -58,7 +58,7 @@ handback:
   pr: https://github.com/jysf/irradiance/pull/558
   completed_at: 2027-01-01         # YYYY-MM-DD
   notes: "Floor: transcript summed while the session was live, plus one compaction call. Priced per component at the claude-opus-5-6 rates HANDOFF-214 records."  # if unusual; double-quote it — an unquoted " #" starts a YAML comment
-  synced_at: null                  # stamped by `just handback-sync` — do not edit
+  synced_at: 2027-01-01
 ---
 
 # HANDOFF-277: The raw-image tags the held files carry, as typed options
