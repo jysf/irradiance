@@ -46,19 +46,19 @@ repo:
 # write why in `notes` — then set `cost.metering_source: none` in
 # .repo-context.yaml so the gate stops asking. Do not invent a number.
 handback:
-  status: null                     # completed | blocked | rejected
-  agent: null                      # the model that ACTUALLY ran (message.model) —
+  status: completed                     # completed | blocked | rejected
+  agent: claude-opus-5-6                      # the model that ACTUALLY ran (message.model) —
                                    #   to_agent above is a prediction from tier_map
-  verdict: null                    # verify handoffs: approved | punch-list | rejected
-  basis: null                      # transcript | agent-result | slash-cost | api-usage | estimate
-  tokens_total: null               # REAL combined count — what cost-audit reads
-  estimated_usd: null              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
-  duration_minutes: null
-  branch: null
-  pr: null
-  completed_at: null               # YYYY-MM-DD
-  notes: null                      # if unusual; double-quote it — an unquoted " #" starts a YAML comment
-  synced_at: null                  # stamped by `just handback-sync` — do not edit
+  verdict: approved                    # verify handoffs: approved | punch-list | rejected
+  basis: transcript                      # transcript | agent-result | slash-cost | api-usage | estimate
+  tokens_total: 5573272               # REAL combined count — what cost-audit reads
+  estimated_usd: 3.51              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
+  duration_minutes: 24
+  branch: verify/spec-131-image-quality
+  pr: https://github.com/jysf/irradiance/pull/561
+  completed_at: 2027-01-01               # YYYY-MM-DD
+  notes: "Floor: own transcript summed while the session was live, 27 message ids, no subagents; the handback commit and push come after. Input 54, cache creation 208116 (1-hour), cache read 5325944, output 39158, priced at the claude-opus-5-6 rates HANDOFF-214 records. Verdict approved at 61e3168c with FU-1 and FU-2."                      # if unusual; double-quote it — an unquoted " #" starts a YAML comment
+  synced_at: 2027-01-01
 ---
 
 # HANDOFF-279: Verify SPEC-131, image-quality tests
@@ -139,7 +139,7 @@ this — it transcribes it. The reflection questions are part of completion.*
 
 ### Execution notes
 
-- **Branch / PR:** `verify/spec-131-image-quality`, @PR@
+- **Branch / PR:** `verify/spec-131-image-quality`, https://github.com/jysf/irradiance/pull/561
 - **Completed at:** 2027-01-01
 - **All acceptance criteria met?** yes, AC1 to AC8. Two follow-ups below, none ship-blocking.
 - **For `verify`:** ✅ **APPROVED at `61e3168c`** (the head of PR 559), with follow-ups.
@@ -233,10 +233,10 @@ No ship-blocking finding.
 
 ### Cost self-report
 
-- **Tokens (total):** @TOK@ (a floor)
-- **Estimated USD:** @USD@
-- **Duration (minutes):** about @MIN@
-- **Source of the number:** @NOTE@
+- **Tokens (total):** 5,573,272 (a floor)
+- **Estimated USD:** 3.51
+- **Duration (minutes):** about 24
+- **Source of the number:** Floor: own transcript summed while the session was live, 27 message ids, no subagents; the handback commit and push come after. Input 54, cache creation 208116 (1-hour), cache read 5325944, output 39158, priced at the claude-opus-5-6 rates HANDOFF-214 records. Verdict approved at 61e3168c with FU-1 and FU-2.
 
 ### Drift and new artifacts
 
