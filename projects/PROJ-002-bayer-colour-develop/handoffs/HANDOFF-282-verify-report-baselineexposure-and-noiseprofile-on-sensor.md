@@ -55,7 +55,7 @@ handback:
   estimated_usd: 10.99             # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
   duration_minutes: 35
   branch: verify/spec-132-exposure-noise-metadata
-  pr: null
+  pr: https://github.com/jysf/irradiance/pull/566
   completed_at: 2027-01-02         # YYYY-MM-DD
   notes: "A FLOOR measured over transcript 05929770-8eee-4464-9d9e-53136c3dbf0c.jsonl (the session id in this session's tasks path) before the handback commit: 84 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents. Input 168, cache-creation 192,361 (all 1-hour), cache-read 16,004,981, output 42,551, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The commits, sync, push and PR come after. Verdict APPROVED at 1cce5f17 (main; SPEC-132's files identical to the build 75ab1848), four follow-ups (FU-1 to FU-4), no ship-blocker."
   synced_at: 2027-01-02
@@ -176,7 +176,7 @@ this — it transcribes it. The reflection questions are part of completion.*
 
 ### Execution notes
 
-- **Branch / PR:** `verify/spec-132-exposure-noise-metadata`, PR link below in the front matter
+- **Branch / PR:** `verify/spec-132-exposure-noise-metadata`, https://github.com/jysf/irradiance/pull/566
 - **Completed at:** 2027-01-02
 - **All acceptance criteria met?** yes. AC1 to AC15 hold on `main` at `1cce5f17`, re-derived
   from the spec, `DEC-110` and the code, and by mutants and live tool runs of my own. Four
