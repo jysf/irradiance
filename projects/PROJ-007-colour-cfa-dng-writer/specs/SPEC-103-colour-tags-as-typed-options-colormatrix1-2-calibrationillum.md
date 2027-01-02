@@ -77,10 +77,30 @@ cost:
       duration_minutes: null
       recorded_at: 2026-12-31
       notes: "Main-loop design in the PROJ-007 orchestrating session, which also refreshed and shipped SPEC-102. It cannot be split from that work, so it is not metered here; STAGE-035's orchestration_cost names it at the stage close."
+    - cycle: build
+      handoff: HANDOFF-274
+      agent: claude-opus-5-6
+      interface: other
+      basis: transcript
+      tokens_total: 6317790
+      estimated_usd: 6.11
+      duration_minutes: 24
+      recorded_at: 2027-01-01
+      notes: "Floor: transcript summed while the session was live, plus one compaction call. Priced per component at the claude-opus-5-6 rates HANDOFF-214 records."
+    - cycle: verify
+      handoff: HANDOFF-276
+      agent: claude-opus-5-6
+      interface: other
+      basis: transcript
+      tokens_total: 9609795
+      estimated_usd: 5.36
+      duration_minutes: 19
+      recorded_at: 2027-01-01
+      notes: "Floor: transcript summed while the session was live. Priced per component at the claude-opus-5-6 rates HANDOFF-214 records."
   totals:
-    tokens_total: 0
-    estimated_usd: 0
-    session_count: 0
+    tokens_total: 15927585
+    estimated_usd: 11.47
+    session_count: 3
 ---
 
 # SPEC-103: The remaining colour tags as typed options, so that a re-wrapped colour DNG develops like its source

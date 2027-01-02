@@ -58,10 +58,10 @@ handback:
   pr: https://github.com/jysf/irradiance/pull/553
   completed_at: 2026-12-31               # YYYY-MM-DD
   notes: "Floor: transcript summed while the session was live, plus one compaction call. Priced per component at the claude-opus-5-6 rates HANDOFF-214 records."                      # if unusual; double-quote it — an unquoted " #" starts a YAML comment
-  synced_at: null                  # stamped by `just handback-sync` — do not edit
+  synced_at: 2027-01-01
 ---
 
-# HANDOFF-274: <Task Title — same as the spec's title>
+# HANDOFF-274: The remaining colour tags as typed options, so that a re-wrapped colour DNG develops like its source
 
 ## Delegation Summary
 
