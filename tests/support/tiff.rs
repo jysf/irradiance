@@ -36,6 +36,12 @@ impl Order {
             Order::Big => v.to_be_bytes(),
         }
     }
+    fn u64(self, v: u64) -> [u8; 8] {
+        match self {
+            Order::Little => v.to_le_bytes(),
+            Order::Big => v.to_be_bytes(),
+        }
+    }
     fn mark(self) -> [u8; 2] {
         match self {
             Order::Little => *b"II",
@@ -1178,5 +1184,136 @@ pub fn preview_seeds() -> Vec<(&'static str, Vec<u8>)> {
     vec![
         ("preview-two", preview_two(Order::Little)),
         ("preview-non-contiguous", preview_gapped_strips(Order::Big)),
+    ]
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SPEC-132 — BaselineExposure, BaselineExposureOffset, NoiseProfile (DEC-110)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// DNG `BaselineExposure` (SRATIONAL × 1, `IFD0`).
+pub const BASELINE_EXPOSURE: u16 = 50730;
+/// DNG `NoiseProfile` (DOUBLE × 2 or 2 × ColorPlanes).
+pub const NOISE_PROFILE: u16 = 51041;
+/// DNG `BaselineExposureOffset` (SRATIONAL × 1, `IFD0`).
+pub const BASELINE_EXPOSURE_OFFSET: u16 = 51109;
+/// TIFF 6.0 §2 field types the SPEC-132 fixtures write.
+pub const TYPE_SHORT: u16 = 3;
+pub const TYPE_RATIONAL: u16 = 5;
+pub const TYPE_SRATIONAL: u16 = 10;
+pub const TYPE_DOUBLE: u16 = 12;
+
+/// `values` as DOUBLEs in file order: each `f64`'s bits, in `order`.
+pub fn doubles_bytes(order: Order, values: &[f64]) -> Vec<u8> {
+    values.iter().flat_map(|v| order.u64(v.to_bits())).collect()
+}
+
+/// `(num, den)` pairs as SRATIONALs in file order. A RATIONAL of the same
+/// non-negative values has the same bytes.
+pub fn srationals_bytes(order: Order, values: &[(i32, i32)]) -> Vec<u8> {
+    values
+        .iter()
+        .flat_map(|&(n, d)| {
+            let [n0, n1, n2, n3] = order.u32(n as u32);
+            let [d0, d1, d2, d3] = order.u32(d as u32);
+            [n0, n1, n2, n3, d0, d1, d2, d3]
+        })
+        .collect()
+}
+
+/// Write `bytes` at `at`, growing `data` to fit.
+pub fn place(data: &mut Vec<u8>, at: u32, bytes: &[u8]) {
+    let at = at as usize;
+    let end = at + bytes.len();
+    if data.len() < end {
+        data.resize(end, 0);
+    }
+    data[at..end].copy_from_slice(bytes);
+}
+
+/// A valid RGGB file with the plane one `SubIFD` down, carrying the three
+/// SPEC-132 tags well-formed: `BaselineExposure` `-33177/65536` and
+/// `BaselineExposureOffset` `1/2` in `IFD0`, and a one-function
+/// `NoiseProfile` in both IFDs (the sensor IFD's differs from `IFD0`'s, so the
+/// precedence is visible). The good seed for the `ifd` target's new reads.
+pub fn exposure_noise(order: Order) -> Vec<u8> {
+    const EXPOSURE_AT: u32 = 600;
+    const OFFSET_AT: u32 = 608;
+    const IFD0_NOISE_AT: u32 = 616;
+    const SENSOR_NOISE_AT: u32 = 632;
+    let ifd0 = vec![
+        long(NEW_SUBFILE_TYPE, 1),
+        long(SUB_IFDS, 200),
+        at_offset(BASELINE_EXPOSURE, TYPE_SRATIONAL, 1, EXPOSURE_AT),
+        at_offset(NOISE_PROFILE, TYPE_DOUBLE, 2, IFD0_NOISE_AT),
+        at_offset(BASELINE_EXPOSURE_OFFSET, TYPE_SRATIONAL, 1, OFFSET_AT),
+    ];
+    let mut sensor = cfa_sensor_entries(order);
+    sensor.push(at_offset(NOISE_PROFILE, TYPE_DOUBLE, 2, SENSOR_NOISE_AT));
+    let mut data = tiff(order, 8, &[Ifd::new(8, ifd0, 0), Ifd::new(200, sensor, 0)]);
+    place(
+        &mut data,
+        EXPOSURE_AT,
+        &srationals_bytes(order, &[(-33177, 65536)]),
+    );
+    place(&mut data, OFFSET_AT, &srationals_bytes(order, &[(1, 2)]));
+    place(
+        &mut data,
+        IFD0_NOISE_AT,
+        &doubles_bytes(order, &[1.5e-5, 2.0e-7]),
+    );
+    place(
+        &mut data,
+        SENSOR_NOISE_AT,
+        &doubles_bytes(order, &[2.5e-4, 1.5e-7]),
+    );
+    // The strip `cfa_sensor_entries` points at: 14 bytes at 512, inside `data`.
+    if data.len() < 648 {
+        data.resize(648, 0);
+    }
+    data
+}
+
+/// The same shape as [`exposure_noise`] with every malformed SPEC-132 shape
+/// that fits one file: `BaselineExposure` with a zero denominator,
+/// `BaselineExposureOffset` as a SHORT, a sensor-IFD `NoiseProfile` holding a
+/// NaN and an `IFD0` one with an odd count (3). `sensor()` still reads; all
+/// three fields are `None` and all three tags are recorded.
+pub fn exposure_noise_malformed() -> Vec<u8> {
+    let order = Order::Little;
+    const EXPOSURE_AT: u32 = 600;
+    const IFD0_NOISE_AT: u32 = 616;
+    const SENSOR_NOISE_AT: u32 = 648;
+    let ifd0 = vec![
+        long(NEW_SUBFILE_TYPE, 1),
+        long(SUB_IFDS, 200),
+        at_offset(BASELINE_EXPOSURE, TYPE_SRATIONAL, 1, EXPOSURE_AT),
+        at_offset(NOISE_PROFILE, TYPE_DOUBLE, 3, IFD0_NOISE_AT),
+        short(BASELINE_EXPOSURE_OFFSET, 1, order),
+    ];
+    let mut sensor = cfa_sensor_entries(order);
+    sensor.push(at_offset(NOISE_PROFILE, TYPE_DOUBLE, 2, SENSOR_NOISE_AT));
+    let mut data = tiff(order, 8, &[Ifd::new(8, ifd0, 0), Ifd::new(200, sensor, 0)]);
+    place(&mut data, EXPOSURE_AT, &srationals_bytes(order, &[(1, 0)]));
+    place(
+        &mut data,
+        IFD0_NOISE_AT,
+        &doubles_bytes(order, &[1.5e-5, 2.0e-7, 3.0e-5]),
+    );
+    place(
+        &mut data,
+        SENSOR_NOISE_AT,
+        &doubles_bytes(order, &[f64::NAN, 1.5e-7]),
+    );
+    data
+}
+
+/// The SPEC-132 fuzz seeds, written into `fuzz/seeds/ifd`. Kept out of
+/// [`all`] for the reason [`preview_seeds`] is.
+pub fn exposure_noise_seeds() -> Vec<(&'static str, Vec<u8>)> {
+    vec![
+        ("exposure-noise-ii", exposure_noise(Order::Little)),
+        ("exposure-noise-mm", exposure_noise(Order::Big)),
+        ("exposure-noise-malformed", exposure_noise_malformed()),
     ]
 }

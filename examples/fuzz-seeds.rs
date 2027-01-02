@@ -2126,6 +2126,12 @@ fn main() {
         eprintln!("fuzz-seeds: {e}");
         std::process::exit(1);
     }
+    // SPEC-132: the BaselineExposure / NoiseProfile seeds, likewise kept out
+    // of `tiff::all()`.
+    if let Err(e) = write_seeds("ifd", "tiff", tiff::exposure_noise_seeds()) {
+        eprintln!("fuzz-seeds: {e}");
+        std::process::exit(1);
+    }
     if let Err(e) = write_seeds("plane", "tiff", plane_seeds()) {
         eprintln!("fuzz-seeds: {e}");
         std::process::exit(1);

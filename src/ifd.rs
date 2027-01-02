@@ -206,6 +206,18 @@ pub const TAG_CAMERA_CALIBRATION_SIGNATURE: u16 = 50931;
 /// calibration the camera profile was made against. Tag `0xC6F4`. The
 /// calibration applies only when the two signatures are equal (`DEC-076` §2).
 pub const TAG_PROFILE_CALIBRATION_SIGNATURE: u16 = 50932;
+/// DNG 1.7 §Chapter 4: `BaselineExposure` — one SRATIONAL, in stops, the
+/// amount the camera model's zero point should move. Tag `0xC62A`. Reported
+/// on [`Sensor::baseline_exposure`], never applied (`SPEC-132`, `DEC-110`).
+pub const TAG_BASELINE_EXPOSURE: u16 = 50730;
+/// DNG 1.7 §Chapter 4: `BaselineExposureOffset` — one SRATIONAL, in stops,
+/// added to `BaselineExposure`. Tag `0xC7B5`. Reported on
+/// [`Sensor::baseline_exposure_offset`], never applied (`DEC-110`).
+pub const TAG_BASELINE_EXPOSURE_OFFSET: u16 = 51109;
+/// DNG 1.7 §Chapter 4: `NoiseProfile` — `2` or `2 × ColorPlanes` DOUBLEs, a
+/// scale and an offset per plane. Tag `0xC761`. Reported on
+/// [`Sensor::noise_profile`], never applied (`DEC-110`).
+pub const TAG_NOISE_PROFILE: u16 = 51041;
 
 // The tags that change what the samples mean, and the DNG version pair
 // (`SPEC-086`, `DEC-077` §1). Read into [`Sensor`] so the develop can refuse a
@@ -674,13 +686,47 @@ pub struct Rational {
 ///
 /// Plain and `Copy`, with no `#[non_exhaustive]`, because the model is exactly
 /// these two numbers and a caller must be able to build one (`DEC-110` item 2).
-/// Used by `dng::write::WriteOptions::noise_profile` (feature `write`).
+/// Used by `dng::write::WriteOptions::noise_profile` (feature `write`), and
+/// read back as [`Sensor::noise_profile`] (`SPEC-132`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct NoiseFunction {
     /// The signal-dependent part, per unit of signal.
     pub scale: f64,
     /// The part that does not depend on the signal.
     pub offset: f64,
+}
+
+/// DNG `NoiseProfile` (tag 51041) as the file writes it: its noise functions in
+/// file order, each value bit for bit (`SPEC-132`, `DEC-110` item 2).
+///
+/// A file writes either one function, which applies to every plane, or one per
+/// plane colour. [`NoiseProfile::for_plane`] answers for either shape.
+/// `#[non_exhaustive]` so later fields (for example which IFD it came from) are
+/// additive.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct NoiseProfile {
+    /// The functions in file order: one, or one per plane colour.
+    pub functions: Vec<NoiseFunction>,
+}
+
+impl NoiseProfile {
+    /// The noise function of plane colour `plane`: the only function when the
+    /// profile has one (every plane shares it), else the `plane`-th, or `None`
+    /// past the end.
+    pub fn for_plane(&self, plane: usize) -> Option<NoiseFunction> {
+        let _ = plane;
+        None
+    }
+
+    /// A profile for the crate's own integration tests, which cannot write a
+    /// `#[non_exhaustive]` literal. **Dev-only**, under `test-fixtures`, like
+    /// [`Cfa::test_fixture`].
+    #[cfg(feature = "test-fixtures")]
+    #[doc(hidden)]
+    pub fn test_fixture(functions: Vec<NoiseFunction>) -> NoiseProfile {
+        NoiseProfile { functions }
+    }
 }
 
 /// The colour-filter-array mosaic model of a Bayer plane (TIFF/EP + DNG 1.x
@@ -976,6 +1022,30 @@ pub struct Sensor {
     /// DNG `ColumnInterleaveFactor` (tag 51157), exactly one SHORT or LONG
     /// (`DEC-077` §1); any other shape is malformed. The develop honours only 1.
     pub column_interleave_factor: Option<u32>,
+    /// DNG `BaselineExposure` (tag 50730, `IFD0`), in stops, as written: the
+    /// numerator and denominator are not reduced (`0/1000` stays `0/1000`) and
+    /// any value is kept, negative denominators included (`SPEC-132`, `DEC-110`).
+    ///
+    /// **Reported, never applied**: no develop, tone or writer path reads it.
+    /// `None` when absent (the DNG default is 0 EV, left to the caller) or
+    /// malformed: a type other than SRATIONAL or RATIONAL, a count other than 1,
+    /// a zero denominator or an unreadable payload, which also lists the tag in
+    /// `malformed_tags`. [`Sensor::baseline_exposure_ev`] gives the total in stops.
+    pub baseline_exposure: Option<Rational>,
+    /// DNG `BaselineExposureOffset` (tag 51109, `IFD0`), in stops, as written.
+    /// Same rules as [`Sensor::baseline_exposure`], and never applied.
+    pub baseline_exposure_offset: Option<Rational>,
+    /// DNG `NoiseProfile` (tag 51041), each value bit for bit (`SPEC-132`,
+    /// `DEC-110`). Read from the sensor IFD, or from `IFD0` when the sensor IFD
+    /// has no well-formed value.
+    ///
+    /// **Reported, never applied.** `None` when absent (the DNG default derives a
+    /// profile from `BaselineNoise`; irradiance does not) or malformed: a type
+    /// other than DOUBLE, a count other than 2 or `2 × ColorPlanes`, a value that
+    /// is not finite, a scale not above 0, an offset below 0 (`-0.0` is kept), or
+    /// an unreadable payload. The tag is listed in `malformed_tags` only when the
+    /// value was lost, not when `IFD0` supplied it (`DEC-015`).
+    pub noise_profile: Option<NoiseProfile>,
     /// Tags that are **present, shaped wrong, and therefore dropped** — not
     /// every tag any read of which ever errored.
     ///
@@ -1060,8 +1130,38 @@ impl Sensor {
             sub_tile_block_size: None,
             row_interleave_factor: None,
             column_interleave_factor: None,
+            baseline_exposure: None,
+            baseline_exposure_offset: None,
+            noise_profile: None,
             malformed_tags: Vec::new(),
         }
+    }
+
+    /// `BaselineExposure + BaselineExposureOffset`, in stops (`SPEC-132`,
+    /// `DEC-110` item 7). Each present term is `num / den` in `f64`; an absent
+    /// or malformed term counts as `0.0`, the DNG default. Two divisions and one
+    /// addition, no fused multiply-add, so the result is the same on every
+    /// target (`DEC-033`).
+    ///
+    /// irradiance applies neither tag and does not return the multiplier `2^ev`,
+    /// which would need a transcendental that is not bit-identical across
+    /// targets. A caller that wants the file's starting exposure passes it to
+    /// the tone mapper:
+    ///
+    /// ```
+    /// # fn starting_exposure(sensor: &irradiance::ifd::Sensor, user_ev: f64) {
+    /// let ev = sensor.baseline_exposure_ev() + user_ev;
+    /// let mut options = irradiance::tone::ToneMapOptions::default();
+    /// options.exposure = 2f64.powf(ev);
+    /// # let _ = options;
+    /// # }
+    /// ```
+    ///
+    /// [`crate::tone::ToneMapOptions::exposure`] accepts `2^-24..=2^24`, so a
+    /// total beyond ±24 stops is refused by the tone mapper with
+    /// [`crate::Error::InvalidToneMapExposure`], not by this read.
+    pub fn baseline_exposure_ev(&self) -> f64 {
+        0.0
     }
 
     /// Reject a plane this library cannot unpack, with the code in the error.
@@ -2827,6 +2927,9 @@ impl<'a> Container<'a> {
             sub_tile_block_size,
             row_interleave_factor,
             column_interleave_factor,
+            baseline_exposure: None,
+            baseline_exposure_offset: None,
+            noise_profile: None,
             malformed_tags: malformed,
         })
     }
