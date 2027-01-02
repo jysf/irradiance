@@ -1,7 +1,7 @@
 //! The `u16` DNG writer: one sensor plane, monochrome (`SPEC-061`) or a 2×2
 //! Bayer colour filter array (`SPEC-102`) with its colour tags (`SPEC-103`),
-//! unchanged, as an uncompressed
-//! little-endian DNG in a caller-sized buffer.
+//! unchanged, as an uncompressed little-endian DNG in a caller-sized buffer.
+//! Either kind can carry the raw-image tags its source had (`SPEC-104`).
 //!
 //! # Use
 //!
@@ -44,9 +44,7 @@
 //! `Model`, `Software`, `DateTime`, `Artist`, `Copyright`,
 //! `LocalizedCameraModel`, `CameraSerialNumber`; an empty string writes an
 //! empty tag, `DEC-081` §2), `XMLPacket` (the XMP packet as `BYTE`s, never
-//! parsed), and the four rendering hints `BaselineExposure` (`SRATIONAL`),
-//! `BaselineNoise`, `BaselineSharpness` and `LinearResponseLimit`
-//! (`RATIONAL`), written as given (`DEC-074`).
+//! parsed), and the raw-image tags below.
 //!
 //! An [`ExifBlock`] is copied verbatim to file offset [`EXIF_BLOCK_BASE`] (8),
 //! right after the header, and never parsed or rebased (`DEC-072`): the caller
@@ -75,6 +73,40 @@
 //! `SamplesPerPixel` (3 or 1), `RowsPerStrip` (the height), `StripByteCounts`
 //! (the JPEG's length), `PlanarConfiguration` 1. The JPEG is copied verbatim
 //! and never decoded. Without a preview none of this is written.
+//!
+//! ## Raw-image tags
+//!
+//! These describe the raw image to a raw converter (`DEC-074`, `DEC-111`).
+//! Each is written when its option is given, for a monochrome or a CFA plane,
+//! and under every framing but for the last:
+//!
+//! | Tag | Type | Count | Checked |
+//! |---|---|---|---|
+//! | `LinearizationTable` (50712) | `SHORT` | entries | 2 to 65536 entries |
+//! | `DefaultScale` (50718) | `RATIONAL` | 2 | each value unsigned |
+//! | `BaselineExposure` (50730) | `SRATIONAL` | 1 | no zero denominator |
+//! | `BaselineNoise` (50731) | `RATIONAL` | 1 | unsigned |
+//! | `BaselineSharpness` (50732) | `RATIONAL` | 1 | unsigned |
+//! | `BayerGreenSplit` (50733) | `LONG` | 1 | needs a CFA |
+//! | `LinearResponseLimit` (50734) | `RATIONAL` | 1 | unsigned |
+//! | `AntiAliasStrength` (50738) | `RATIONAL` | 1 | unsigned |
+//! | `ShadowScale` (50739) | `RATIONAL` | 1 | unsigned |
+//! | `BestQualityScale` (50780) | `RATIONAL` | 1 | unsigned |
+//! | `RawDataUniqueID` (50781) | `BYTE` | 16 | nothing |
+//! | `NoiseProfile` (51041) | `DOUBLE` | 2 × functions | one function, or one per colour plane; each finite, its scale above 0, its offset at least 0 |
+//! | `DefaultUserCrop` (51125) | `RATIONAL` | 4 | unsigned, not empty, inside 0 to 1; written only under [`Framing::StandardCrop`] |
+//!
+//! "Unsigned" means no zero denominator and no negative part. Values are
+//! written exactly as given: no rational is reduced, and a `DOUBLE` keeps its
+//! bits. What a well-formed value means is not checked. Adobe's `dng_validate`
+//! complains about these, which are written all the same: a zero
+//! `DefaultScale` or a `BestQualityScale` below 1 (an error), and a zero
+//! `ShadowScale` or an `AntiAliasStrength` of 2 (a warning).
+//!
+//! The writer applies none of them. irradiance's own develops ignore them too,
+//! except that they refuse a file with a `LinearizationTable`; see
+//! [`WriteOptions::linearization_table`]. [`WriteOptions::raw_data_unique_id`]
+//! says when a source's ID may be copied.
 //!
 //! ## A colour filter array
 //!
@@ -230,7 +262,8 @@
 //! repeat dimensions, not both forms, the count, then exact values), the CFA
 //! (its repeat dimensions, the pattern's count, the plane colours, each
 //! pattern value, then whether the writer supports it), the colour tags in
-//! tag order (without a CFA, the first one given is refused; with one,
+//! tag order (without a CFA, the first one given is refused, `BayerGreenSplit`
+//! among them, between `AsShotNeutral` and `CalibrationIlluminant1`; with one,
 //! `ColorMatrix1` present, its count and its values, then the count and the
 //! values of each of `ColorMatrix2`, `CameraCalibration1`,
 //! `CameraCalibration2`, `AnalogBalance` and `AsShotNeutral`, then
@@ -239,7 +272,8 @@
 //! orientation,
 //! `UniqueCameraModel`, the descriptive strings in tag order
 //! (printable ASCII of at most 1024 bytes, then `DateTime`'s form), the
-//! rendering hints in tag order, the EXIF block's IFD offsets (at least one,
+//! raw-image tags in the order of their table (each `NoiseProfile`'s count
+//! before its values, and `DefaultUserCrop`'s values before its bounds), the EXIF block's IFD offsets (at least one,
 //! each even and leaving room for its entry count inside the block), the XMP
 //! packet (not empty), the preview (its bytes start `FF D8`, then each
 //! dimension is 1 to 65535), the opcode lists (none empty; then the walk of
@@ -262,18 +296,17 @@
 //! **Provenance** (`docs/provenance-ledger.md`): TIFF 6.0 §2 and §8, the Adobe
 //! DNG Specification 1.7.1 (tag set and placement, the opcode-list header
 //! layout and flags, Appendix A issues 7 and 16 for `DNGBackwardVersion`
-//! against mandatory opcodes, tags 50709 and 50730 to
-//! 50735), Exif 2.32 §4.6.3 (the `ExifIFD` and `GPSInfo` pointers), XMP
+//! against mandatory opcodes, tags 50709, 50712, 50718, 50730 to 50735, 50738,
+//! 50739, 50780, 50781, 51041 and 51125), Exif 2.32 §4.6.3 (the `ExifIFD` and `GPSInfo` pointers), XMP
 //! Specification Part 3 §1.1.4 (tag 700), TIFF Technical Note 2 and TIFF/EP
 //! (the JPEG preview subfile), ITU-T T.81 (the SOI marker only), `DEC-072`,
-//! `DEC-074`, `DEC-081`, `DEC-082` and `DEC-008` in the writing direction; for
+//! `DEC-074`, `DEC-081`, `DEC-082`, `DEC-111` and `DEC-008` in the writing direction; for
 //! a CFA plane, TIFF/EP (`CFARepeatPatternDim`, `CFAPattern` and the colour
 //! codes) and DNG 1.7.1 (tags 50710, 50711, 50714, 50721 to 50724, 50727,
 //! 50728, 50778, 50779, 50931, 50932, 50964 and 50965); the layout follows this repository's own test writer
 //! (`tests/support/dng_writer.rs`, `SPEC-057`). No writer implementation was
 //! read.
 
-use crate::ifd::Rational;
 use crate::ifd::{
     ActiveArea, DefaultCropOrigin, DefaultCropSize, TAG_ACTIVE_AREA, TAG_ANALOG_BALANCE,
     TAG_AS_SHOT_NEUTRAL, TAG_BITS_PER_SAMPLE, TAG_BLACK_LEVEL, TAG_BLACK_LEVEL_REPEAT_DIM,
@@ -282,11 +315,12 @@ use crate::ifd::{
     TAG_CFA_PLANE_COLOR, TAG_CFA_REPEAT_PATTERN_DIM, TAG_COLOR_MATRIX_1, TAG_COLOR_MATRIX_2,
     TAG_COMPRESSION, TAG_DEFAULT_CROP_ORIGIN, TAG_DEFAULT_CROP_SIZE, TAG_DNG_BACKWARD_VERSION,
     TAG_DNG_VERSION, TAG_FORWARD_MATRIX_1, TAG_FORWARD_MATRIX_2, TAG_IMAGE_LENGTH, TAG_IMAGE_WIDTH,
-    TAG_MASKED_AREAS, TAG_NEW_SUBFILE_TYPE, TAG_OPCODE_LIST_1, TAG_OPCODE_LIST_2,
-    TAG_OPCODE_LIST_3, TAG_ORIENTATION, TAG_PHOTOMETRIC, TAG_PROFILE_CALIBRATION_SIGNATURE,
-    TAG_ROWS_PER_STRIP, TAG_SAMPLES_PER_PIXEL, TAG_STRIP_BYTE_COUNTS, TAG_STRIP_OFFSETS,
-    TAG_SUB_IFDS, TAG_WHITE_LEVEL,
+    TAG_LINEARIZATION_TABLE, TAG_MASKED_AREAS, TAG_NEW_SUBFILE_TYPE, TAG_OPCODE_LIST_1,
+    TAG_OPCODE_LIST_2, TAG_OPCODE_LIST_3, TAG_ORIENTATION, TAG_PHOTOMETRIC,
+    TAG_PROFILE_CALIBRATION_SIGNATURE, TAG_ROWS_PER_STRIP, TAG_SAMPLES_PER_PIXEL,
+    TAG_STRIP_BYTE_COUNTS, TAG_STRIP_OFFSETS, TAG_SUB_IFDS, TAG_WHITE_LEVEL,
 };
+use crate::ifd::{NoiseFunction, Rational};
 use crate::opcode::{FLAG_OPTIONAL, MAX_SUPPORTED_OPCODE_VERSION};
 use crate::Error;
 
@@ -447,6 +481,54 @@ pub struct WriteOptions<'a> {
     pub forward_matrix_1: &'a [Rational],
     /// `ForwardMatrix2`, as [`WriteOptions::forward_matrix_1`].
     pub forward_matrix_2: &'a [Rational],
+    /// `LinearizationTable` (`SHORT`, `SPEC-104`, `DEC-111`): 2 to 65536
+    /// entries, in any order. Entry `s` is the linear value of a stored sample
+    /// `s`, and a larger sample takes the last entry. The writer never applies
+    /// it: the samples are stored as given, and [`WriteOptions::black_level`]
+    /// and [`WriteOptions::white_level`] are then in linearised units.
+    ///
+    /// **irradiance refuses to develop a file that carries one**
+    /// ([`Error::UnsupportedTag`], `DEC-077` §2). Empty writes no tag.
+    pub linearization_table: &'a [u16],
+    /// `DefaultScale` (`RATIONAL`): the horizontal then the vertical scale
+    /// that gives square pixels. Written as given; a zero denominator or a
+    /// negative part is refused. `None` writes no tag.
+    pub default_scale: Option<[Rational; 2]>,
+    /// `BayerGreenSplit` (`LONG`): how far the two green photosites of a Bayer
+    /// pattern differ, in arbitrary units; 0 is not at all. Any value is
+    /// written. Refused without a CFA.
+    pub bayer_green_split: Option<u32>,
+    /// `AntiAliasStrength` (`RATIONAL`): the strength of the camera's
+    /// anti-alias filter, from 0 (none) to 1. Checked as
+    /// [`WriteOptions::default_scale`]; a value above 1 is written.
+    pub anti_alias_strength: Option<Rational>,
+    /// `ShadowScale` (`RATIONAL`): a scale for a raw converter's shadow
+    /// control. Checked as [`WriteOptions::default_scale`].
+    pub shadow_scale: Option<Rational>,
+    /// `BestQualityScale` (`RATIONAL`): what to multiply
+    /// [`WriteOptions::default_scale`] by for the best-quality size. Checked as
+    /// [`WriteOptions::default_scale`]; a value below 1 is written.
+    pub best_quality_scale: Option<Rational>,
+    /// `RawDataUniqueID` (16 `BYTE`s). It names the capture, not the bytes of
+    /// a file, so the writer neither computes nor checks it.
+    ///
+    /// Copy a source's ID only when the samples written are the source's raw
+    /// data; a cut to the active area keeps them so. If you changed the
+    /// samples, give a new ID or `None`, which writes no tag.
+    pub raw_data_unique_id: Option<[u8; 16]>,
+    /// `NoiseProfile` (`DOUBLE`): one function for all colour planes, or one
+    /// per plane in `CFAPlaneColor` order. A monochrome plane has one plane.
+    /// Every value must be finite, every scale above 0 and every offset at
+    /// least 0. Written bit for bit. Empty writes no tag.
+    pub noise_profile: &'a [NoiseFunction],
+    /// `DefaultUserCrop` (`RATIONAL`): top, left, bottom, right, as fractions
+    /// of the default crop, with `0 <= top < bottom <= 1` and
+    /// `0 <= left < right <= 1`.
+    ///
+    /// Written only under [`Framing::StandardCrop`]: the other framings write
+    /// a different default crop, where the same fractions would name other
+    /// pixels. Checked under every framing. `None` writes no tag.
+    pub default_user_crop: Option<[Rational; 4]>,
 }
 
 /// A colour filter array's description (`SPEC-102`, `DEC-090` item 1), for
@@ -598,6 +680,15 @@ impl Default for WriteOptions<'_> {
             profile_calibration_signature: None,
             forward_matrix_1: &[],
             forward_matrix_2: &[],
+            linearization_table: &[],
+            default_scale: None,
+            bayer_green_split: None,
+            anti_alias_strength: None,
+            shadow_scale: None,
+            best_quality_scale: None,
+            raw_data_unique_id: None,
+            noise_profile: &[],
+            default_user_crop: None,
         }
     }
 }
@@ -710,6 +801,15 @@ const TAG_BASELINE_NOISE: u16 = 50731;
 const TAG_BASELINE_SHARPNESS: u16 = 50732;
 const TAG_LINEAR_RESPONSE_LIMIT: u16 = 50734;
 const TAG_CAMERA_SERIAL_NUMBER: u16 = 50735;
+/// DNG 1.7.1 raw-image tags (`DEC-111` item 2).
+const TAG_DEFAULT_SCALE: u16 = 50718;
+const TAG_BAYER_GREEN_SPLIT: u16 = 50733;
+const TAG_ANTI_ALIAS_STRENGTH: u16 = 50738;
+const TAG_SHADOW_SCALE: u16 = 50739;
+const TAG_BEST_QUALITY_SCALE: u16 = 50780;
+const TAG_RAW_DATA_UNIQUE_ID: u16 = 50781;
+const TAG_NOISE_PROFILE: u16 = 51041;
+const TAG_DEFAULT_USER_CROP: u16 = 51125;
 
 const TYPE_BYTE: u16 = 1;
 const TYPE_ASCII: u16 = 2;
@@ -718,6 +818,7 @@ const TYPE_LONG: u16 = 4;
 const TYPE_RATIONAL: u16 = 5;
 const TYPE_UNDEFINED: u16 = 7;
 const TYPE_SRATIONAL: u16 = 10;
+const TYPE_DOUBLE: u16 = 12;
 
 /// DNG `LinearRaw`.
 const PHOTOMETRIC_LINEAR_RAW: u16 = 34892;
@@ -752,6 +853,10 @@ const PHOTOMETRIC_YCBCR: u16 = 6;
 /// The longest ASCII field the writer accepts, in bytes before the NUL.
 const MAX_ASCII_LEN: usize = 1024;
 
+/// The entries a `LinearizationTable` may have: dng_validate refuses one, and a
+/// 16-bit sample cannot reach past the 65536th (`DEC-111` item 3).
+const LINEARIZATION_TABLE_LEN: core::ops::RangeInclusive<usize> = 2..=65536;
+
 /// `OpcodeList1` opcodes that name no coordinates, so a cut cannot move them
 /// (`DEC-075` §5): `FixBadPixelsConstant`. Widening it needs a DEC.
 const LIST_1_POSITION_INDEPENDENT: [u32; 1] = [4];
@@ -772,6 +877,7 @@ enum Value<'a> {
     Shorts2([u16; 2]),
     /// The YCbCr preview's `BitsPerSample` (`DEC-082` §3).
     Shorts3([u16; 3]),
+    Shorts(&'a [u16]),
     Long(u32),
     Longs2([u32; 2]),
     Longs4([u32; 4]),
@@ -779,6 +885,7 @@ enum Value<'a> {
     /// Each rectangle as four LONGs: top, left, bottom, right.
     Rects(&'a [ActiveArea]),
     Bytes4([u8; 4]),
+    Bytes16([u8; 16]),
     /// Written with a terminating NUL, which the count includes.
     Ascii(&'a [u8]),
     /// `BYTE`s, verbatim (`XMLPacket`).
@@ -790,8 +897,13 @@ enum Value<'a> {
     SRational(i32, i32),
     /// `RATIONAL`s, every part checked non-negative by [`plan`].
     Rationals(&'a [Rational]),
+    /// As [`Value::Rationals`], for the options that hold their values.
+    Rationals2([Rational; 2]),
+    Rationals4([Rational; 4]),
     /// `SRATIONAL`s.
     SRationals(&'a [Rational]),
+    /// Each function as two `DOUBLE`s: scale, offset.
+    Noise(&'a [NoiseFunction]),
     /// The strip's offset, a LONG known only after layout.
     StripOffset,
     /// The preview IFD's offset (IFD0's `SubIFDs`), a LONG known only after
@@ -805,7 +917,9 @@ enum Value<'a> {
 impl Value<'_> {
     fn field_type(&self) -> u16 {
         match self {
-            Value::Short(_) | Value::Shorts2(_) | Value::Shorts3(_) => TYPE_SHORT,
+            Value::Short(_) | Value::Shorts2(_) | Value::Shorts3(_) | Value::Shorts(_) => {
+                TYPE_SHORT
+            }
             Value::Long(_)
             | Value::Longs2(_)
             | Value::Longs4(_)
@@ -814,11 +928,15 @@ impl Value<'_> {
             | Value::StripOffset
             | Value::PreviewIfdOffset
             | Value::PreviewStripOffset => TYPE_LONG,
-            Value::Bytes4(_) | Value::Bytes(_) => TYPE_BYTE,
+            Value::Bytes4(_) | Value::Bytes16(_) | Value::Bytes(_) => TYPE_BYTE,
             Value::Ascii(_) => TYPE_ASCII,
             Value::Undefined(_) => TYPE_UNDEFINED,
-            Value::Rational(..) | Value::Rationals(_) => TYPE_RATIONAL,
+            Value::Rational(..)
+            | Value::Rationals(_)
+            | Value::Rationals2(_)
+            | Value::Rationals4(_) => TYPE_RATIONAL,
             Value::SRational(..) | Value::SRationals(_) => TYPE_SRATIONAL,
+            Value::Noise(_) => TYPE_DOUBLE,
         }
     }
 
@@ -833,12 +951,15 @@ impl Value<'_> {
             | Value::PreviewStripOffset
             | Value::Rational(..)
             | Value::SRational(..) => Some(1),
-            Value::Shorts2(_) | Value::Longs2(_) => Some(2),
+            Value::Shorts2(_) | Value::Longs2(_) | Value::Rationals2(_) => Some(2),
             Value::Shorts3(_) => Some(3),
-            Value::Longs4(_) | Value::Bytes4(_) => Some(4),
+            Value::Longs4(_) | Value::Bytes4(_) | Value::Rationals4(_) => Some(4),
+            Value::Bytes16(_) => Some(16),
+            Value::Shorts(v) => len(v.len()),
             Value::Longs(v) => len(v.len()),
             Value::Rationals(v) | Value::SRationals(v) => len(v.len()),
             Value::Rects(v) => len(v.len())?.checked_mul(4),
+            Value::Noise(v) => len(v.len())?.checked_mul(2),
             Value::Ascii(v) => len(v.len())?.checked_add(1),
             Value::Undefined(v) | Value::Bytes(v) => len(v.len()),
         }
@@ -849,7 +970,7 @@ impl Value<'_> {
         let unit: u64 = match self.field_type() {
             TYPE_SHORT => 2,
             TYPE_LONG => 4,
-            TYPE_RATIONAL | TYPE_SRATIONAL => 8,
+            TYPE_RATIONAL | TYPE_SRATIONAL | TYPE_DOUBLE => 8,
             _ => 1,
         };
         self.count()?.checked_mul(unit)
@@ -864,7 +985,7 @@ struct Entry<'a> {
 
 /// One slot per tag the writer can emit, in ascending tag order, so the IFD
 /// is a fixed-size array (no allocation) and sorted by construction.
-const SLOTS: usize = 57;
+const SLOTS: usize = 66;
 
 /// The preview IFD's entries (`DEC-082` §3), all always written.
 const PREVIEW_SLOTS: usize = 11;
@@ -1035,11 +1156,7 @@ fn plan<'a>(
         }));
     }
 
-    if exact_blacks.iter().any(|r| r.num < 0 || r.den <= 0) {
-        return Err(invalid(WriteInputError::RationalInvalid {
-            field: "BlackLevel",
-        }));
-    }
+    check_unsigned("BlackLevel", exact_blacks)?;
 
     // 4a, 4b. The CFA, then the colour tags (DEC-090 item 5, DEC-109 item 2).
     match options.cfa {
@@ -1091,7 +1208,17 @@ fn plan<'a>(
         }
     }
 
-    // 6b. The rendering hints, in tag order (DEC-074, DEC-081 §3).
+    // 6b. The raw-image tags, in tag order (DEC-074, DEC-081 §3, DEC-111).
+    // BayerGreenSplit has no check here: without a CFA step 4b refused it.
+    let table = options.linearization_table;
+    if !table.is_empty() && !LINEARIZATION_TABLE_LEN.contains(&table.len()) {
+        return Err(invalid(WriteInputError::LinearizationTableLength {
+            actual: table.len(),
+        }));
+    }
+    if let Some(scale) = &options.default_scale {
+        check_unsigned("DefaultScale", scale)?;
+    }
     let baseline_exposure = match options.baseline_exposure {
         Some(r) if r.den == 0 => {
             return Err(invalid(WriteInputError::RationalInvalid {
@@ -1105,6 +1232,14 @@ fn plan<'a>(
     let baseline_sharpness = unsigned_hint("BaselineSharpness", options.baseline_sharpness)?;
     let linear_response_limit =
         unsigned_hint("LinearResponseLimit", options.linear_response_limit)?;
+    let anti_alias_strength = unsigned_hint("AntiAliasStrength", options.anti_alias_strength)?;
+    let shadow_scale = unsigned_hint("ShadowScale", options.shadow_scale)?;
+    let best_quality_scale = unsigned_hint("BestQualityScale", options.best_quality_scale)?;
+    let planes = options.cfa.map_or(1, |c| c.plane_color.len());
+    check_noise_profile(options.noise_profile, planes)?;
+    if let Some(user_crop) = &options.default_user_crop {
+        check_user_crop(user_crop)?;
+    }
 
     // 6c. The EXIF block (DEC-072, DEC-081 §5). Only the offsets are looked
     // at; no byte of the block is read.
@@ -1216,6 +1351,12 @@ fn plan<'a>(
         }
         _ => ([0, 0], [active_width, active_height]),
     };
+    // Fractions of the default crop, so only beside the caller's (DEC-111
+    // item 5).
+    let user_crop = match framing {
+        Framing::StandardCrop => options.default_user_crop,
+        Framing::FullSensor | Framing::FullActiveArea => None,
+    };
     let out_width = cut.right.checked_sub(cut.left).ok_or_else(too_large)?;
     let out_height = cut.bottom.checked_sub(cut.top).ok_or_else(too_large)?;
 
@@ -1271,6 +1412,7 @@ fn plan<'a>(
     let o = |tag: u16, value: Option<Value<'a>>| value.map(|value| Entry { tag, value });
     // Slice tags: an empty slice writes no tag.
     let some = |values: &'a [Rational]| (!values.is_empty()).then_some(values);
+    let noise = options.noise_profile;
     let photometric = match options.cfa {
         Some(_) => PHOTOMETRIC_CFA,
         None => PHOTOMETRIC_LINEAR_RAW,
@@ -1328,11 +1470,19 @@ fn plan<'a>(
             TAG_CFA_LAYOUT,
             options.cfa.map(|_| Value::Short(CFA_LAYOUT_RECTANGULAR)),
         ),
+        o(
+            TAG_LINEARIZATION_TABLE,
+            (!table.is_empty()).then_some(Value::Shorts(table)),
+        ),
         options
             .black_level_repeat_dim
             .and_then(|d| e(TAG_BLACK_LEVEL_REPEAT_DIM, Value::Shorts2(d))),
         o(TAG_BLACK_LEVEL, black_level),
         e(TAG_WHITE_LEVEL, Value::Long(options.white_level)),
+        o(
+            TAG_DEFAULT_SCALE,
+            options.default_scale.map(Value::Rationals2),
+        ),
         e(TAG_DEFAULT_CROP_ORIGIN, Value::Longs2(crop_origin)),
         e(TAG_DEFAULT_CROP_SIZE, Value::Longs2(crop_size)),
         o(
@@ -1362,11 +1512,17 @@ fn plan<'a>(
         o(TAG_BASELINE_EXPOSURE, baseline_exposure),
         o(TAG_BASELINE_NOISE, baseline_noise),
         o(TAG_BASELINE_SHARPNESS, baseline_sharpness),
+        o(
+            TAG_BAYER_GREEN_SPLIT,
+            options.bayer_green_split.map(Value::Long),
+        ),
         o(TAG_LINEAR_RESPONSE_LIMIT, linear_response_limit),
         o(
             TAG_CAMERA_SERIAL_NUMBER,
             ascii(options.camera_serial_number),
         ),
+        o(TAG_ANTI_ALIAS_STRENGTH, anti_alias_strength),
+        o(TAG_SHADOW_SCALE, shadow_scale),
         o(
             TAG_CALIBRATION_ILLUMINANT_1,
             options.calibration_illuminant_1.map(Value::Short),
@@ -1374,6 +1530,11 @@ fn plan<'a>(
         o(
             TAG_CALIBRATION_ILLUMINANT_2,
             options.calibration_illuminant_2.map(Value::Short),
+        ),
+        o(TAG_BEST_QUALITY_SCALE, best_quality_scale),
+        o(
+            TAG_RAW_DATA_UNIQUE_ID,
+            options.raw_data_unique_id.map(Value::Bytes16),
         ),
         written_active.and_then(|a| {
             e(
@@ -1409,6 +1570,11 @@ fn plan<'a>(
         options
             .opcode_list_3
             .and_then(|b| e(TAG_OPCODE_LIST_3, Value::Undefined(b))),
+        o(
+            TAG_NOISE_PROFILE,
+            (!noise.is_empty()).then_some(Value::Noise(noise)),
+        ),
+        o(TAG_DEFAULT_USER_CROP, user_crop.map(Value::Rationals4)),
     ];
 
     // The layout (DEC-075 §1, DEC-072, DEC-082 §2): header, the EXIF block
@@ -1509,9 +1675,9 @@ fn check_cfa(cfa: &CfaPattern<'_>) -> Result<(), Error> {
     Ok(())
 }
 
-/// Step 4b without a CFA (`DEC-090` item 5, `DEC-109` item 2): the first colour
-/// tag given, in tag order, is refused. An illuminant or a signature is given
-/// when it is `Some`, whatever its value.
+/// Step 4b without a CFA (`DEC-090` item 5, `DEC-109` item 2, `DEC-111` item 3):
+/// the first colour tag given, in tag order, is refused. A `BayerGreenSplit`, an
+/// illuminant or a signature is given when it is `Some`, whatever its value.
 fn check_no_color_tags(options: &WriteOptions<'_>) -> Result<(), Error> {
     let given = [
         ("ColorMatrix1", !options.color_matrix_1.is_empty()),
@@ -1526,6 +1692,7 @@ fn check_no_color_tags(options: &WriteOptions<'_>) -> Result<(), Error> {
         ),
         ("AnalogBalance", !options.analog_balance.is_empty()),
         ("AsShotNeutral", !options.as_shot_neutral.is_empty()),
+        ("BayerGreenSplit", options.bayer_green_split.is_some()),
         (
             "CalibrationIlluminant1",
             options.calibration_illuminant_1.is_some(),
@@ -1632,6 +1799,61 @@ fn check_color_tag(
     Ok(())
 }
 
+/// Values for a `RATIONAL` tag: no zero denominator and no negative part
+/// (`DEC-081` §3).
+fn check_unsigned(field: &'static str, values: &[Rational]) -> Result<(), Error> {
+    if values.iter().any(|r| r.num < 0 || r.den <= 0) {
+        return Err(invalid(WriteInputError::RationalInvalid { field }));
+    }
+    Ok(())
+}
+
+/// `NoiseProfile` (`DEC-111` item 3): one function or one per colour plane,
+/// then each function's values. Empty is "not given" and passes.
+fn check_noise_profile(functions: &[NoiseFunction], planes: usize) -> Result<(), Error> {
+    let actual = functions.len();
+    if actual == 0 {
+        return Ok(());
+    }
+    if actual != 1 && actual != planes {
+        return Err(invalid(WriteInputError::NoiseProfileCount {
+            planes,
+            actual,
+        }));
+    }
+    // Every comparison with a NaN is false, and -0.0 >= 0.0 is true.
+    let valid = |n: &NoiseFunction| {
+        n.scale.is_finite() && n.scale > 0.0 && n.offset.is_finite() && n.offset >= 0.0
+    };
+    match functions.iter().position(|n| !valid(n)) {
+        Some(index) => Err(invalid(WriteInputError::NoiseProfileInvalid { index })),
+        None => Ok(()),
+    }
+}
+
+/// `DefaultUserCrop` (`DEC-111` item 3): its values, then 0 <= low < high <= 1
+/// in each axis.
+fn check_user_crop(crop: &[Rational; 4]) -> Result<(), Error> {
+    check_unsigned("DefaultUserCrop", crop)?;
+    let [top, left, bottom, right] = crop;
+    if !is_span(top, bottom) || !is_span(left, right) {
+        return Err(invalid(WriteInputError::DefaultUserCropInvalid));
+    }
+    Ok(())
+}
+
+/// Whether `low < high <= 1`, exactly, for two rationals [`check_unsigned`]
+/// passed.
+fn is_span(low: &Rational, high: &Rational) -> bool {
+    // Each part is below 2^31, so neither product can overflow a u64.
+    let product = |a: i32, b: i32| u64::from(a.unsigned_abs()).checked_mul(b.unsigned_abs().into());
+    let below = match (product(low.num, high.den), product(high.num, low.den)) {
+        (Some(low), Some(high)) => low < high,
+        _ => false,
+    };
+    below && high.num <= high.den
+}
+
 /// Whether `bytes` may be written as an `ASCII` tag: printable ASCII of at most
 /// [`MAX_ASCII_LEN`] bytes. Empty passes (`DEC-081` §2).
 fn is_ascii_field(bytes: &[u8]) -> bool {
@@ -1714,8 +1936,8 @@ fn date_time_form(bytes: &[u8]) -> bool {
         })
 }
 
-/// One of the three unsigned (`RATIONAL`) hints: a zero denominator or a
-/// negative part is refused (`DEC-074`, `DEC-081` §3).
+/// An optional single `RATIONAL`: a zero denominator or a negative part is
+/// refused (`DEC-074`, `DEC-081` §3, `DEC-111` item 3).
 fn unsigned_hint<'a>(
     field: &'static str,
     hint: Option<Rational>,
@@ -1924,6 +2146,11 @@ fn emit(value: Value<'_>, out: &mut [u8], resolved: Resolved) {
                 *o = x.to_le_bytes();
             }
         }
+        Value::Shorts(v) => {
+            for (o, x) in out.as_chunks_mut::<2>().0.iter_mut().zip(v) {
+                *o = x.to_le_bytes();
+            }
+        }
         Value::Long(v) => copy(out, &v.to_le_bytes()),
         Value::StripOffset => copy(out, &resolved.strip.to_le_bytes()),
         Value::PreviewIfdOffset => copy(out, &resolved.preview_ifd.to_le_bytes()),
@@ -1937,6 +2164,7 @@ fn emit(value: Value<'_>, out: &mut [u8], resolved: Resolved) {
             }
         }
         Value::Bytes4(v) => copy(out, &v),
+        Value::Bytes16(v) => copy(out, &v),
         Value::Rational(num, den) => longs(out, &[num, den]),
         Value::SRational(num, den) => {
             let [n, d] = out.as_chunks_mut::<4>().0 else {
@@ -1947,13 +2175,16 @@ fn emit(value: Value<'_>, out: &mut [u8], resolved: Resolved) {
         }
         // A non-negative i32 has the same bytes as that value's u32, so the
         // checked RATIONALs need no conversion.
-        Value::Rationals(v) | Value::SRationals(v) => {
-            for (o, r) in out.as_chunks_mut::<8>().0.iter_mut().zip(v) {
-                let [n, d] = o.as_chunks_mut::<4>().0 else {
+        Value::Rationals(v) | Value::SRationals(v) => rationals(out, v),
+        Value::Rationals2(v) => rationals(out, &v),
+        Value::Rationals4(v) => rationals(out, &v),
+        Value::Noise(v) => {
+            for (o, n) in out.as_chunks_mut::<16>().0.iter_mut().zip(v) {
+                let [scale, offset] = o.as_chunks_mut::<8>().0 else {
                     return;
                 };
-                *n = r.num.to_le_bytes();
-                *d = r.den.to_le_bytes();
+                *scale = n.scale.to_le_bytes();
+                *offset = n.offset.to_le_bytes();
             }
         }
         Value::Ascii(v) => {
@@ -1972,6 +2203,17 @@ fn emit(value: Value<'_>, out: &mut [u8], resolved: Resolved) {
 fn longs(out: &mut [u8], v: &[u32]) {
     for (o, x) in out.as_chunks_mut::<4>().0.iter_mut().zip(v) {
         *o = x.to_le_bytes();
+    }
+}
+
+/// Each rational's numerator, then its denominator.
+fn rationals(out: &mut [u8], v: &[Rational]) {
+    for (o, r) in out.as_chunks_mut::<8>().0.iter_mut().zip(v) {
+        let [n, d] = o.as_chunks_mut::<4>().0 else {
+            return;
+        };
+        *n = r.num.to_le_bytes();
+        *d = r.den.to_le_bytes();
     }
 }
 

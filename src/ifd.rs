@@ -669,6 +669,20 @@ pub struct Rational {
     pub den: i32,
 }
 
+/// One function of DNG `NoiseProfile` (tag 51041): the variance of a sample `x`
+/// in `0.0..=1.0` is `scale * x + offset` (DNG 1.7.1.0 names them S and O).
+///
+/// Plain and `Copy`, with no `#[non_exhaustive]`, because the model is exactly
+/// these two numbers and a caller must be able to build one (`DEC-110` item 2).
+/// Used by `dng::write::WriteOptions::noise_profile` (feature `write`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct NoiseFunction {
+    /// The signal-dependent part, per unit of signal.
+    pub scale: f64,
+    /// The part that does not depend on the signal.
+    pub offset: f64,
+}
+
 /// The colour-filter-array mosaic model of a Bayer plane (TIFF/EP + DNG 1.x
 /// §Chapter 6): the `CFARepeatPatternDim` / `CFAPattern` / `CFAPlaneColor` /
 /// `CFALayout` tags that describe how a single-sample plane encodes colour by

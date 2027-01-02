@@ -1,8 +1,8 @@
 //! Oracle helpers shared by `tests/dng_write.rs` (tier A) and
 //! `tests/dng_write_corpus.rs` (tier B) — `SPEC-061` §7 — and by their CFA
 //! siblings `tests/dng_write_cfa.rs` and `tests/dng_write_cfa_corpus.rs`
-//! (`SPEC-102`) and `tests/dng_write_colour.rs` and its corpus sibling
-//! (`SPEC-103`).
+//! (`SPEC-102`), `tests/dng_write_colour.rs` and its corpus sibling
+//! (`SPEC-103`), and `tests/dng_write_raw_tags.rs` and its (`SPEC-104`).
 //!
 //! Oracle 1 (the round trip) is [`check_round_trip`]: parse the written file
 //! with irradiance's own reader, unpack its plane, and compare samples and
@@ -14,7 +14,8 @@
 
 use irradiance::dng::write::{CfaPattern, Framing, WriteOptions};
 use irradiance::ifd::{
-    ActiveArea, Container, DefaultCropOrigin, DefaultCropSize, Rational, Sensor,
+    ActiveArea, ByteOrder, Container, DefaultCropOrigin, DefaultCropSize, Ifd, NoiseFunction,
+    Rational, Sensor,
 };
 use irradiance::plane::unpack_into;
 use irradiance::Error;
@@ -71,6 +72,207 @@ pub struct Expected {
     pub profile_calibration_signature: Option<Vec<u8>>,
     pub forward_matrix_1: Option<Vec<Rational>>,
     pub forward_matrix_2: Option<Vec<Rational>>,
+    /// `SPEC-104`: DEC-111 item 2's nine tags.
+    pub raw_tags: RawTags,
+}
+
+/// The nine raw-image tags (`DEC-111` item 2) as the numbers in a file, or
+/// `None` where it has no such tag. Rationals keep both parts unreduced and a
+/// `DOUBLE` is its bits, so equality is exact.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RawTags {
+    pub linearization_table: Option<Vec<u16>>,
+    pub default_scale: Option<Vec<[u32; 2]>>,
+    pub bayer_green_split: Option<Vec<u32>>,
+    pub anti_alias_strength: Option<Vec<[u32; 2]>>,
+    pub shadow_scale: Option<Vec<[u32; 2]>>,
+    pub best_quality_scale: Option<Vec<[u32; 2]>>,
+    pub raw_data_unique_id: Option<Vec<u8>>,
+    /// Scale then offset of each function.
+    pub noise_profile: Option<Vec<[u64; 2]>>,
+    pub default_user_crop: Option<Vec<[u32; 2]>>,
+}
+
+/// `tag`'s values in the first of `ifds` that carries it, as `N`-byte units in
+/// little-endian order. An `Err` names a tag of another type than `DEC-111`'s.
+fn units<const N: usize>(
+    container: &Container<'_>,
+    ifds: &[&Ifd],
+    tag: u16,
+    field_type: u16,
+) -> Result<Option<Vec<[u8; N]>>, String> {
+    let Some(entry) = ifds.iter().find_map(|ifd| ifd.entry(tag)) else {
+        return Ok(None);
+    };
+    if entry.field_type() != field_type {
+        return Err(format!("tag {tag} has type {}", entry.field_type()));
+    }
+    let bytes = container
+        .payload(entry)
+        .map_err(|e| format!("tag {tag}: {e}"))?;
+    let mut out = bytes.as_chunks::<N>().0.to_vec();
+    if container.byte_order() == ByteOrder::Big {
+        out.iter_mut().for_each(|unit| unit.reverse());
+    }
+    Ok(Some(out))
+}
+
+/// The nine tags of `container`, each from the first of `ifds` that has it.
+pub fn read_raw_tags(container: &Container<'_>, ifds: &[&Ifd]) -> Result<RawTags, String> {
+    const BYTE: u16 = 1;
+    const SHORT: u16 = 3;
+    const LONG: u16 = 4;
+    const RATIONAL: u16 = 5;
+    const DOUBLE: u16 = 12;
+    // A RATIONAL is two LONGs, each in the file's byte order.
+    let longs = |tag, field_type| -> Result<Option<Vec<u32>>, String> {
+        Ok(units::<4>(container, ifds, tag, field_type)?
+            .map(|v| v.into_iter().map(u32::from_le_bytes).collect()))
+    };
+    let rationals = |tag| -> Result<Option<Vec<[u32; 2]>>, String> {
+        Ok(longs(tag, RATIONAL)?.map(|v| v.as_chunks::<2>().0.to_vec()))
+    };
+    Ok(RawTags {
+        linearization_table: units::<2>(container, ifds, 50712, SHORT)?
+            .map(|v| v.into_iter().map(u16::from_le_bytes).collect()),
+        default_scale: rationals(50718)?,
+        bayer_green_split: longs(50733, LONG)?,
+        anti_alias_strength: rationals(50738)?,
+        shadow_scale: rationals(50739)?,
+        best_quality_scale: rationals(50780)?,
+        raw_data_unique_id: units::<1>(container, ifds, 50781, BYTE)?
+            .map(|v| v.into_iter().flatten().collect()),
+        noise_profile: units::<8>(container, ifds, 51041, DOUBLE)?.map(|v| {
+            let bits: Vec<u64> = v.into_iter().map(u64::from_le_bytes).collect();
+            bits.as_chunks::<2>().0.to_vec()
+        }),
+        default_user_crop: rationals(51125)?,
+    })
+}
+
+/// The nine tags of a written file, whose raw IFD is IFD0.
+pub fn read_written_raw_tags(file: &[u8]) -> Result<RawTags, String> {
+    let container = Container::parse(file).map_err(|e| e.to_string())?;
+    let ifd0 = container.ifd0().ok_or("no IFD0")?;
+    read_raw_tags(&container, &[ifd0])
+}
+
+impl RawTags {
+    /// The names of the tags `self` and `want` do not hold alike.
+    pub fn differences(&self, want: &RawTags) -> Vec<&'static str> {
+        let mut bad = Vec::new();
+        macro_rules! same {
+            ($($field:ident),* $(,)?) => {
+                $(if self.$field != want.$field {
+                    bad.push(stringify!($field));
+                })*
+            };
+        }
+        same!(
+            linearization_table,
+            default_scale,
+            bayer_green_split,
+            anti_alias_strength,
+            shadow_scale,
+            best_quality_scale,
+            raw_data_unique_id,
+            noise_profile,
+            default_user_crop,
+        );
+        bad
+    }
+
+    /// The tag numbers present, ascending.
+    pub fn present(&self) -> Vec<u16> {
+        [
+            (50712, self.linearization_table.is_some()),
+            (50718, self.default_scale.is_some()),
+            (50733, self.bayer_green_split.is_some()),
+            (50738, self.anti_alias_strength.is_some()),
+            (50739, self.shadow_scale.is_some()),
+            (50780, self.best_quality_scale.is_some()),
+            (50781, self.raw_data_unique_id.is_some()),
+            (51041, self.noise_profile.is_some()),
+            (51125, self.default_user_crop.is_some()),
+        ]
+        .into_iter()
+        .filter_map(|(tag, on)| on.then_some(tag))
+        .collect()
+    }
+
+    /// What the writer must write for these options, by `DEC-111`'s table.
+    fn expected(o: &WriteOptions<'_>) -> RawTags {
+        let pairs = |v: &[Rational]| -> Vec<[u32; 2]> {
+            v.iter().map(|r| [r.num as u32, r.den as u32]).collect()
+        };
+        let one = |r: Option<Rational>| r.map(|r| pairs(&[r]));
+        let user_crop = match o.framing {
+            Framing::StandardCrop => o.default_user_crop,
+            _ => None,
+        };
+        RawTags {
+            linearization_table: (!o.linearization_table.is_empty())
+                .then(|| o.linearization_table.to_vec()),
+            default_scale: o.default_scale.map(|v| pairs(&v)),
+            bayer_green_split: o.bayer_green_split.map(|v| vec![v]),
+            anti_alias_strength: one(o.anti_alias_strength),
+            shadow_scale: one(o.shadow_scale),
+            best_quality_scale: one(o.best_quality_scale),
+            raw_data_unique_id: o.raw_data_unique_id.map(|v| v.to_vec()),
+            noise_profile: (!o.noise_profile.is_empty()).then(|| {
+                o.noise_profile
+                    .iter()
+                    .map(|n| [n.scale.to_bits(), n.offset.to_bits()])
+                    .collect()
+            }),
+            default_user_crop: user_crop.map(|v| pairs(&v)),
+        }
+    }
+}
+
+/// What [`RawTags`] becomes as options, owning the slices they borrow.
+pub struct OwnedRawTags {
+    tags: RawTags,
+    noise: Vec<NoiseFunction>,
+}
+
+impl OwnedRawTags {
+    pub fn new(tags: RawTags) -> Self {
+        let noise = tags.noise_profile.iter().flatten();
+        let noise = noise
+            .map(|&[scale, offset]| NoiseFunction {
+                scale: f64::from_bits(scale),
+                offset: f64::from_bits(offset),
+            })
+            .collect();
+        OwnedRawTags { tags, noise }
+    }
+
+    /// Pass every tag held to the writer. A count the options cannot hold is a
+    /// broken source and fails loudly, naming no value.
+    pub fn set<'a>(&'a self, o: &mut WriteOptions<'a>) {
+        let rational = |&[num, den]: &[u32; 2]| Rational {
+            num: i32::try_from(num).expect("a numerator fits an i32"),
+            den: i32::try_from(den).expect("a denominator fits an i32"),
+        };
+        fn exactly<T, const N: usize>(values: Vec<T>) -> [T; N] {
+            values.try_into().ok().expect("the tag's count")
+        }
+        let many = |v: &Option<Vec<[u32; 2]>>| -> Option<Vec<Rational>> {
+            v.as_ref().map(|v| v.iter().map(rational).collect())
+        };
+        let one = |v: &Option<Vec<[u32; 2]>>| many(v).map(|v| exactly::<_, 1>(v)[0]);
+        let t = &self.tags;
+        o.linearization_table = t.linearization_table.as_deref().unwrap_or(&[]);
+        o.default_scale = many(&t.default_scale).map(exactly);
+        o.bayer_green_split = t.bayer_green_split.clone().map(|v| exactly::<_, 1>(v)[0]);
+        o.anti_alias_strength = one(&t.anti_alias_strength);
+        o.shadow_scale = one(&t.shadow_scale);
+        o.best_quality_scale = one(&t.best_quality_scale);
+        o.raw_data_unique_id = t.raw_data_unique_id.clone().map(exactly);
+        o.noise_profile = &self.noise;
+        o.default_user_crop = many(&t.default_user_crop).map(exactly);
+    }
 }
 
 /// The CFA tags a written file must read back as.
@@ -172,6 +374,7 @@ pub fn expected(samples: &[u16], width: u32, height: u32, o: &WriteOptions<'_>) 
             .map(|s| s.as_bytes().to_vec()),
         forward_matrix_1: given(o.forward_matrix_1),
         forward_matrix_2: given(o.forward_matrix_2),
+        raw_tags: RawTags::expected(o),
     }
 }
 
@@ -352,6 +555,19 @@ pub fn check_round_trip(file: &[u8], want: &Expected) -> Result<(), Vec<String>>
     colour_field!(profile_calibration_signature);
     colour_field!(forward_matrix_1);
     colour_field!(forward_matrix_2);
+    // The reader itself reports only the table; the rest is read here.
+    check(
+        "linearization_table (Sensor)",
+        sensor.linearization_table == want.raw_tags.linearization_table,
+        "unlike the options".to_owned(),
+    );
+    match read_written_raw_tags(file) {
+        Ok(got) => {
+            let names = got.differences(&want.raw_tags);
+            check("raw tags", names.is_empty(), format!("{names:?} differ"));
+        }
+        Err(e) => check("raw tags", false, e),
+    }
     check(
         "malformed_tags",
         sensor.malformed_tags.is_empty(),

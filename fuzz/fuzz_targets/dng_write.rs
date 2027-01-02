@@ -24,6 +24,9 @@
 //!    `AsShotNeutral` and the black levels (integer or exact) read back as the
 //!    options gave them, at every framing, and no tag reads as malformed.
 //! 7. `SPEC-103`, `DEC-109`: on `Ok`, so do the ten remaining colour tags.
+//! 8. `SPEC-104`, `DEC-111`: on `Ok`, each of the nine raw-image tags holds
+//!    exactly the option's bytes, and is absent when it was not given
+//!    (`DefaultUserCrop` also when the framing is not the standard crop).
 //!
 //! Run with the rustup shim first on PATH (see `fuzz_targets/ifd.rs`):
 //!
@@ -37,7 +40,7 @@
 use libfuzzer_sys::fuzz_target;
 
 use irradiance::dng::write::{write_into, written_len, Framing};
-use irradiance::ifd::{ActiveArea, Container};
+use irradiance::ifd::{ActiveArea, Container, Rational};
 use irradiance::plane::unpack_into;
 use irradiance::Error;
 
@@ -124,6 +127,48 @@ fuzz_target!(|data: &[u8]| {
         (Some(rule.dng_version.to_vec()), Some(rule.backward.to_vec())),
         "the version tags follow DEC-099"
     );
+
+    let rationals = |v: &[Rational]| -> Vec<u8> {
+        v.iter()
+            .flat_map(|r| [r.num, r.den])
+            .flat_map(i32::to_le_bytes)
+            .collect()
+    };
+    let one = |v: Option<Rational>| v.map(|r| rationals(&[r]));
+    let table = options.linearization_table;
+    let noise = options.noise_profile;
+    let user_crop = match options.framing {
+        Framing::StandardCrop => options.default_user_crop,
+        _ => None,
+    };
+    for (number, given) in [
+        (
+            50712,
+            (!table.is_empty()).then(|| table.iter().flat_map(|v| v.to_le_bytes()).collect()),
+        ),
+        (50718, options.default_scale.map(|v| rationals(&v))),
+        (
+            50733,
+            options.bayer_green_split.map(|v| v.to_le_bytes().to_vec()),
+        ),
+        (50738, one(options.anti_alias_strength)),
+        (50739, one(options.shadow_scale)),
+        (50780, one(options.best_quality_scale)),
+        (50781, options.raw_data_unique_id.map(|v| v.to_vec())),
+        (
+            51041,
+            (!noise.is_empty()).then(|| {
+                noise
+                    .iter()
+                    .flat_map(|n| [n.scale, n.offset])
+                    .flat_map(f64::to_le_bytes)
+                    .collect()
+            }),
+        ),
+        (51125, user_crop.map(|v| rationals(&v))),
+    ] {
+        assert_eq!(tag(number), given, "raw-image tag {number}");
+    }
 
     let read_cfa = sensor.color_filter.as_ref().map(|c| {
         (

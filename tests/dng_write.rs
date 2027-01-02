@@ -1753,6 +1753,17 @@ fn fuzz_seeds_reach_their_named_outcome() {
                 "refuse-calibration-signature",
                 "InvalidAscii { field: \"ProfileCalibrationSignature\" }",
             ),
+            // SPEC-104's.
+            (
+                "refuse-linearization-table",
+                "LinearizationTableLength { actual: 1 }",
+            ),
+            (
+                "refuse-noise-count",
+                "NoiseProfileCount { planes: 3, actual: 2 }",
+            ),
+            ("refuse-noise-value", "NoiseProfileInvalid { index: 2 }"),
+            ("refuse-user-crop", "DefaultUserCropInvalid"),
         ];
         if let Some((_, want)) = reasons.iter().find(|(n, _)| *n == name) {
             let err = format!("{:?}", got.as_ref().unwrap_err());
@@ -1804,6 +1815,27 @@ fn fuzz_seeds_reach_their_named_outcome() {
         ]
         .contains(&name.as_str());
         assert_eq!(colour, [from_spec_103; 10], "{name}");
+        // SPEC-104's seeds carry all nine raw-image tags; no older one any.
+        let raw = [
+            !o.linearization_table.is_empty(),
+            o.default_scale.is_some(),
+            o.bayer_green_split.is_some(),
+            o.anti_alias_strength.is_some(),
+            o.shadow_scale.is_some(),
+            o.best_quality_scale.is_some(),
+            o.raw_data_unique_id.is_some(),
+            !o.noise_profile.is_empty(),
+            o.default_user_crop.is_some(),
+        ];
+        let from_spec_104 = [
+            "cfa-raw-tags",
+            "refuse-linearization-table",
+            "refuse-noise-count",
+            "refuse-noise-value",
+            "refuse-user-crop",
+        ]
+        .contains(&name.as_str());
+        assert_eq!(raw, [from_spec_104; 9], "{name}");
         if name == "all-metadata" {
             assert!(o.exif_block.is_some() && o.xmp.is_some() && o.make.is_some());
             assert!(o.baseline_exposure.is_some() && o.linear_response_limit.is_some());
@@ -1834,9 +1866,9 @@ fn fuzz_seeds_reach_their_named_outcome() {
         }
         seen += 1;
     }
-    // 33 before SPEC-118, which added four; SPEC-102 added sixteen and
-    // SPEC-103 four.
-    assert_eq!(seen, 57);
+    // 33 before SPEC-118, which added four; SPEC-102 added sixteen, SPEC-103
+    // four and SPEC-104 five.
+    assert_eq!(seen, 62);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
