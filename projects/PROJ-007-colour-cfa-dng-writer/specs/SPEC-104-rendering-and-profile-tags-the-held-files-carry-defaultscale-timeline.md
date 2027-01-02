@@ -8,6 +8,6 @@ Cycle prompts live in `prompts/SPEC-104-<cycle>.md`.
 ## Instructions
 
 - [x] **design**: 2027-01-01, in the PROJ-007 orchestrator session, from `main` at `98b8590`; split, the camera-profile tags are SPEC-133; DEC-111 proposed, HANDOFF-277
-- [ ] **build**: prompt `prompts/SPEC-104-build.md` (HANDOFF-277)
+- [x] **build**: prompt `prompts/SPEC-104-build.md` (HANDOFF-277), 2027-01-01, PR 558. Every pin matched; all fourteen held files read back equal and meet the dng_validate bar.
 - [ ] **verify**: prompt pending (waiting on build)
 - [ ] **ship**
