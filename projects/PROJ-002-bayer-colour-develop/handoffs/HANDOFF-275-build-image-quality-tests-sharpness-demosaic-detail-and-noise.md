@@ -18,7 +18,7 @@ handoff:
   from_role: architect
   to_role: implementer             # implementer | verifier
   created_at: 2026-12-31
-  status: pending                  # pending | accepted | completed | rejected
+  status: completed                # pending | accepted | completed | rejected
 
 task:
   spec_id: SPEC-131
@@ -46,19 +46,19 @@ repo:
 # write why in `notes` — then set `cost.metering_source: none` in
 # .repo-context.yaml so the gate stops asking. Do not invent a number.
 handback:
-  status: null                     # completed | blocked | rejected
-  agent: null                      # the model that ACTUALLY ran (message.model) —
+  status: completed                     # completed | blocked | rejected
+  agent: claude-opus-5-6                      # the model that ACTUALLY ran (message.model) —
                                    #   to_agent above is a prediction from tier_map
   verdict: null                    # verify handoffs: approved | punch-list | rejected
-  basis: null                      # transcript | agent-result | slash-cost | api-usage | estimate
-  tokens_total: null               # REAL combined count — what cost-audit reads
-  estimated_usd: null              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
-  duration_minutes: null
-  branch: null
-  pr: null
-  completed_at: null               # YYYY-MM-DD
-  notes: null                      # if unusual; double-quote it — an unquoted " #" starts a YAML comment
-  synced_at: null                  # stamped by `just handback-sync` — do not edit
+  basis: transcript                      # transcript | agent-result | slash-cost | api-usage | estimate
+  tokens_total: 4203419               # REAL combined count — what cost-audit reads
+  estimated_usd: 3.02              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
+  duration_minutes: 23
+  branch: test/spec-131-image-quality
+  pr: https://github.com/jysf/irradiance/pull/559
+  completed_at: 2027-01-01               # YYYY-MM-DD
+  notes: "Floor: own transcript summed while the session was live, 22 message ids, no subagents; the handback commit and push come after. Input 46, cache creation 191822 (1-hour), cache read 3976970, output 34581, priced at the claude-opus-5-6 rates HANDOFF-214 records."                      # if unusual; double-quote it — an unquoted " #" starts a YAML comment
+  synced_at: 2027-01-01
 ---
 
 # HANDOFF-275: <Task Title — same as the spec's title>
@@ -156,38 +156,82 @@ this — it transcribes it. The reflection questions are part of completion.*
 
 ### Execution notes
 
-- **Branch / PR:** [link]
-- **Completed at:** YYYY-MM-DD
-- **All acceptance criteria met?** yes/no (if no, explain)
-- **For `verify`:** the verdict — ✅ APPROVED (at commit SHA) / ⚠ PUNCH LIST / ❌ REJECTED
+- **Branch / PR:** `test/spec-131-image-quality`, https://github.com/jysf/irradiance/pull/559
+- **Completed at:** 2027-01-01
+- **All acceptance criteria met?** Yes on arm64. The x86_64 half of AC8 is CI's, and its result was not known when this was written. AC6 is to be run again by verify.
+
+**Red first.** With every expected value at 0, all eight tests failed (commit `58e46cb1`). Figures outside their band:
+
+| Test | Outside, of those checked |
+|---|---|
+| `the_warp_keeps_what_its_weights_say` | 30 of 32 |
+| `neutral_detail_through_the_demosaic` | 336 of 540 |
+| `noise_through_the_demosaic` | 9 of 9 |
+| `neutral_detail_through_the_developed_mix` | 68 of 72 |
+| `neutral_detail_stays_neutral_in_colour` | 36 of 36 |
+| `the_colour_develop_warp_keeps_its_detail` | 6 of 6 |
+| `the_demosaic_rewrite_is_the_library_and_its_faults_are_red` | 84 of 216, in its unfaulted control |
+| `the_warp_faults_are_red` | 30 of 32, in its unfaulted control |
+
+The rest are figures whose true value is within a band of 0. The 540 are 432 errors (4 phases, 108 figures) and 108 spreads over the phases.
+
+**Green.** With the spec's values and bands all eight pass. No value was re-recorded and no band changed.
+
+**AC5.** The demosaic rewrite equals the library on all 1,769,472 samples, and the sampler rewrite on all 1,048,576. Figures each fault puts outside AC2's or AC1's band:
+
+| P | P1 | C0 | G0 | G1 | G2 | D1 | W1 | W2 | W3 |
+|---|---|---|---|---|---|---|---|---|---|
+| 72 of 216 | 56 of 216 | 72 of 216 | 50 of 216 | 54 of 216 | 50 of 216 | 34 of 216 | 16 of 16 | 4 of 16 | 16 of 16 |
+
+**AC6, the real library.** Each fault was put into a scratch copy outside the worktree, and every replacement was checked to match the source exactly once. The unchanged copy is green. Each cell is the figures
+outside their band, of those checked; "-" is a green test. The last two tests also went red where marked, because their rewrite no longer equals the library.
+
+| Fault | Demosaic (540) | Noise (9) | Mix (72) | Fringe (36) | Colour warp (6) | Warp (32) | Demosaic rewrite | Warp rewrite |
+|---|---|---|---|---|---|---|---|---|
+| none | - | - | - | - | - | - | - | - |
+| P | 294 | 6 | 66 | 36 | 5 | - | red | - |
+| P1 | 228 | 6 | 46 | 28 | 2 | - | red | - |
+| C0 | 290 | 6 | 70 | 36 | 3 | - | red | - |
+| G0 | 206 | 9 | 36 | 16 | - | - | red | - |
+| G1 | 218 | 9 | 36 | 16 | 6 | - | red | - |
+| G2 | 202 | 9 | 34 | 16 | 4 | - | red | - |
+| D1 | 138 | 6 | 30 | 12 | - | - | red | - |
+| W1 | - | - | - | - | 6 | 16 | - | red |
+| W2 | - | - | - | - | 3 | 4 | - | red |
+| W3 | - | - | - | - | - | 16 | - | red |
+
+P turns the mix and the fringe tests red, and W1 the colour warp test, as the spec requires.
+
+**AC7.** Nothing under `src/` and no existing test changed. `Cargo.toml` is unchanged, so `[dependencies]` is still empty.
+
+**AC8.** In a debug build the file runs in 2.5 s on 14 cores, and in 7.8 s on one test thread. The limit is 15 s.
+
+**Gates.** `just test` with the corpus set: 1,460 passed, 0 failed, 1 ignored. Four cross-checks against Adobe SDK output skipped by name, because their local folders or tool are not set. These also passed: `just lint`, `just lint-ci` (clippy 0.1.101), `just lint-no-allow`, `just fmt-check`, `just doc-check`, `just msrv`, `just validate`, `just cost-audit` and
+`just decisions-index --check`. `just lint` and `just lint-ci` failed once, on one iterator call in the new file. I fixed it and ran both again, with the format and MSRV gates and the file's own tests. That change came after the library
+faults were run, and it changes no figure.
 
 ### Cost self-report
 
-Mirror what you put in the `handback:` front-matter, and say where the number
-came from. **This is the number that lands in the spec** — the orchestrator
-transcribes it via `just handback-sync`, it does not estimate it.
-
-- **Tokens (total):** <real number, or null + why>
-- **Estimated USD:** <number, or null>
-- **Duration (minutes):** <estimate>
-- **Source of the number:** `/cost` | API `usage` | harness report | none available
+- **Tokens (total):** 4,203,419 (floor)
+- **Estimated USD:** 3.02
+- **Duration (minutes):** 23
+- **Source of the number:** this session's own transcript, one count per message id with its largest output, taken while the session was live. No subagents.
+  Priced at the `claude-opus-5-6` rates HANDOFF-214 records: 4 in, 8 for 1-hour cache writes, 0.20 for cache reads, 20 out, per million.
 
 ### Drift and new artifacts
 
-- **New decisions emitted:**
-  - `DEC-NNN` — <title> (if any)
+- **New decisions emitted:** none
 - **Deviations from spec:**
-  - [list]
-- **Follow-up work identified:**
-  - [any new specs that should be added to the stage's backlog]
+  - W2 shifts the source position along x only. The spec does not give the axis, and x alone reproduces the design's count of 4 figures.
+- **Follow-up work identified:** none beyond what the spec already leaves to the demosaic fix (coloured pictures).
 
 ### Reflection (3 questions, short answers)
 
 1. **What was unclear in the spec or handoff that slowed you down?**
-   — <answer>
+   — Only the axis of W2's shift, above.
 
 2. **Was there a constraint or decision that should have been listed but wasn't?**
-   — <answer>
+   — No.
 
 3. **If you did this task again, what would you do differently?**
-   — <answer>
+   — Run `just lint-ci` before starting the full suite. The newer clippy found one line late.

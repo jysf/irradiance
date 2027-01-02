@@ -6,7 +6,7 @@
 task:
   id: SPEC-131
   type: story                      # epic | story | task | bug | chore
-  cycle: build  # frame | design | build | verify | ship
+  cycle: verify  # frame | design | build | verify | ship
   blocked: false
   priority: medium                 # critical | high | medium | low
   complexity: S                    # XS | S | M | L | XL | XXL — the EXPECTED size, set at design
@@ -77,10 +77,20 @@ cost:
       estimated_usd: null
       recorded_at: 2026-12-31
       notes: "Main-loop design in the session that wrote the 2026-12-30 engine review; the spend is not split here. The design ran the measurements and ten library faults."
+    - cycle: build
+      handoff: HANDOFF-275
+      agent: claude-opus-5-6
+      interface: other
+      basis: transcript
+      tokens_total: 4203419
+      estimated_usd: 3.02
+      duration_minutes: 23
+      recorded_at: 2027-01-01
+      notes: "Floor: own transcript summed while the session was live, 22 message ids, no subagents; the handback commit and push come after. Input 46, cache creation 191822 (1-hour), cache read 3976970, output 34581, priced at the claude-opus-5-6 rates HANDOFF-214 records."
   totals:
-    tokens_total: 0
-    estimated_usd: 0
-    session_count: 1
+    tokens_total: 4203419
+    estimated_usd: 3.02
+    session_count: 2
 ---
 
 # SPEC-131: Image-quality tests: sharpness, demosaic detail and noise
