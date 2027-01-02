@@ -462,9 +462,9 @@ waves:
   colour entries, the threaded develop, and smaller develop scratch.
 - **`PROJ-007` — colour CFA DNG writer** *(active)*: extend the opt-in `write`
   feature to write a colour filter array plane with its colour tags. The 2×2
-  Bayer core (`SPEC-102`) and the full set of colour tags (`SPEC-103`) are on
-  `main`; rendering tags, other patterns and compression are to come. Not
-  released.
+  Bayer core (`SPEC-102`), the full set of colour tags (`SPEC-103`) and the
+  raw-image tags (`SPEC-104`) are on `main`; camera-profile tags, other patterns
+  and compression are to come. Not released.
 - **`PROJ-008` — scene-linear `f32` tone mapping** *(active; first part released
   in 0.3.2)*: a `tone` entry that display-encodes scene-linear `f32` values above
   1.0 instead of clipping them. Extended Reinhard and the `f32` sRGB encoders are

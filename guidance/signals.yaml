@@ -3388,3 +3388,17 @@ signals:
       Recorded at the SPEC-103 ship. The code was right; only the claim was wrong. Related: at
       SPEC-102 a "measured again" note covered a table column that had not been. Name the scope of
       a measurement in the same sentence as the rule. Codify at a second instance.
+  - id: a-stacked-verify-pr-can-merge-into-a-dead-branch
+    type: process-debt
+    summary: "A verify PR based on the build's branch shows a clean diff, but if the build PR is squash-merged first and the verify PR is then merged without moving its base, its documents land on a branch that is already merged and never reach main."
+    evidence: "N=1, SPEC-104 (2027-01-01). PR 558 was merged into main, and 15 seconds later PR 560 was merged into feat/spec-104-raw-image-tags. GitHub shows both as merged, but main had no HANDOFF-278. The ship found it by checking the base of each PR and picked the three commits onto its own branch."
+    bar: "N=2"
+    status: watch
+    disposition_at: project-close
+    first_flagged: 2027-01-01
+    last_touched: 2027-01-01
+    raised_by: claude
+    notes: |
+      Recorded at the SPEC-104 ship. Nothing was lost. Until it is fixed, a ship checks that the
+      verify's files are on main, not only that its PR says merged. A fix would be to base verify
+      PRs on main always, and accept that the diff shows the build until the build PR is merged.

@@ -117,7 +117,8 @@ fn units<const N: usize>(
     Ok(Some(out))
 }
 
-/// The nine tags of `container`, each from the first of `ifds` that has it.
+/// The nine tags of `container`, each from the first of `ifds` that has it. An
+/// `Err` names a tag of the wrong type, or a `NoiseProfile` with half a function.
 pub fn read_raw_tags(container: &Container<'_>, ifds: &[&Ifd]) -> Result<RawTags, String> {
     const BYTE: u16 = 1;
     const SHORT: u16 = 3;
@@ -132,6 +133,17 @@ pub fn read_raw_tags(container: &Container<'_>, ifds: &[&Ifd]) -> Result<RawTags
     let rationals = |tag| -> Result<Option<Vec<[u32; 2]>>, String> {
         Ok(longs(tag, RATIONAL)?.map(|v| v.as_chunks::<2>().0.to_vec()))
     };
+    let noise_profile = match units::<8>(container, ifds, 51041, DOUBLE)? {
+        Some(v) => {
+            let bits: Vec<u64> = v.into_iter().map(u64::from_le_bytes).collect();
+            let (functions, rest) = bits.as_chunks::<2>();
+            if !rest.is_empty() {
+                return Err(format!("tag 51041 has an odd count, {}", bits.len()));
+            }
+            Some(functions.to_vec())
+        }
+        None => None,
+    };
     Ok(RawTags {
         linearization_table: units::<2>(container, ifds, 50712, SHORT)?
             .map(|v| v.into_iter().map(u16::from_le_bytes).collect()),
@@ -142,10 +154,7 @@ pub fn read_raw_tags(container: &Container<'_>, ifds: &[&Ifd]) -> Result<RawTags
         best_quality_scale: rationals(50780)?,
         raw_data_unique_id: units::<1>(container, ifds, 50781, BYTE)?
             .map(|v| v.into_iter().flatten().collect()),
-        noise_profile: units::<8>(container, ifds, 51041, DOUBLE)?.map(|v| {
-            let bits: Vec<u64> = v.into_iter().map(u64::from_le_bytes).collect();
-            bits.as_chunks::<2>().0.to_vec()
-        }),
+        noise_profile,
         default_user_crop: rationals(51125)?,
     })
 }
