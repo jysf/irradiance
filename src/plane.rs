@@ -2351,6 +2351,9 @@ mod tests {
             sub_tile_block_size: None,
             row_interleave_factor: None,
             column_interleave_factor: None,
+            baseline_exposure: None,
+            baseline_exposure_offset: None,
+            noise_profile: None,
             malformed_tags: vec![],
         }
     }

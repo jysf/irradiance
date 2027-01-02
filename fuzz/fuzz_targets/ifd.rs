@@ -96,5 +96,13 @@ fuzz_target!(|data: &[u8]| {
     if let Ok(sensor) = container.sensor() {
         let _ = sensor.packed_bits();
         let _ = sensor.require_uncompressed();
+        // SPEC-132: the stops helper and the profile lookup on whatever the
+        // reader accepted (signal fuzz-ac-does-not-reach-the-new-entries).
+        let _ = sensor.baseline_exposure_ev();
+        if let Some(profile) = &sensor.noise_profile {
+            for plane in 0..4 {
+                let _ = profile.for_plane(plane);
+            }
+        }
     }
 });

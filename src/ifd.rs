@@ -277,6 +277,9 @@ const TYPE_UNDEFINED: u16 = 7;
 /// carry negative fractional values this type, which [`Container::uints`]
 /// refuses; [`Container::rationals`] reads it (`SPEC-026`).
 const TYPE_SRATIONAL: u16 = 10;
+/// TIFF 6.0 §2: an 8-byte IEEE double in the file's byte order. Read only by
+/// [`Container::doubles`], for DNG `NoiseProfile` (`SPEC-132`).
+const TYPE_DOUBLE: u16 = 12;
 const TYPE_IFD: u16 = 13;
 
 /// Size in bytes of one value of a TIFF field type (TIFF 6.0 §2, "Types";
@@ -372,6 +375,17 @@ impl ByteOrder {
         match self {
             ByteOrder::Little => i32::from_le_bytes(bytes),
             ByteOrder::Big => i32::from_be_bytes(bytes),
+        }
+    }
+
+    /// A 64-bit read — a `DOUBLE`'s bits (`SPEC-132`). The byte order is the
+    /// file's, same as [`u32`].
+    ///
+    /// [`u32`]: ByteOrder::u32
+    fn u64(self, bytes: [u8; 8]) -> u64 {
+        match self {
+            ByteOrder::Little => u64::from_le_bytes(bytes),
+            ByteOrder::Big => u64::from_be_bytes(bytes),
         }
     }
 }
@@ -715,8 +729,10 @@ impl NoiseProfile {
     /// profile has one (every plane shares it), else the `plane`-th, or `None`
     /// past the end.
     pub fn for_plane(&self, plane: usize) -> Option<NoiseFunction> {
-        let _ = plane;
-        None
+        match self.functions.as_slice() {
+            [only] => Some(*only),
+            many => many.get(plane).copied(),
+        }
     }
 
     /// A profile for the crate's own integration tests, which cannot write a
@@ -1161,7 +1177,10 @@ impl Sensor {
     /// total beyond ±24 stops is refused by the tone mapper with
     /// [`crate::Error::InvalidToneMapExposure`], not by this read.
     pub fn baseline_exposure_ev(&self) -> f64 {
-        0.0
+        // Two IEEE divisions and one addition, in this order (DEC-033).
+        let stops =
+            |term: Option<Rational>| term.map_or(0.0, |r| f64::from(r.num) / f64::from(r.den));
+        stops(self.baseline_exposure) + stops(self.baseline_exposure_offset)
     }
 
     /// Reject a plane this library cannot unpack, with the code in the error.
@@ -1734,6 +1753,40 @@ impl<'a> Container<'a> {
             out.push(Rational { num, den });
         }
         Ok(out)
+    }
+
+    /// An entry's `DOUBLE` values, each built from its 8 bytes in the file's
+    /// byte order with `f64::from_bits` (`SPEC-132`, `DEC-110` item 9). No
+    /// float arithmetic happens here, so NaN payloads and signed zeros come
+    /// back bit for bit.
+    ///
+    /// The type is checked before the payload is touched, the count is capped
+    /// by [`MAX_TAG_VALUES`], and the payload is read through the
+    /// bounds-checked [`Container::payload`]. Any other field type is
+    /// [`Error::UnexpectedFieldType`].
+    pub(crate) fn doubles(&self, entry: &Entry) -> Result<Vec<f64>, Error> {
+        if entry.field_type != TYPE_DOUBLE {
+            return Err(Error::UnexpectedFieldType {
+                tag: entry.tag,
+                field_type: entry.field_type,
+            });
+        }
+        let count =
+            usize::try_from(entry.count).map_err(|_| Error::ValueOverflow { tag: entry.tag })?;
+        if count > MAX_TAG_VALUES {
+            return Err(Error::TagTooLarge {
+                tag: entry.tag,
+                count: entry.count,
+                limit: MAX_TAG_VALUES,
+            });
+        }
+        let bytes = self.payload(entry)?;
+        Ok(bytes
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|chunk| f64::from_bits(self.byte_order.u64(*chunk)))
+            .collect())
     }
 
     /// First value of `tag` in `ifd`, or `None` when the tag is absent.
@@ -2340,6 +2393,47 @@ impl<'a> Container<'a> {
         Self::cost_the_field(read, tag, malformed)
     }
 
+    /// `ifd`'s DNG `NoiseProfile` (`SPEC-132`, `DEC-110` item 5): `Ok(None)`
+    /// when absent, `Err` when present and malformed. Well-formed is DOUBLE,
+    /// a count of 2 or `2 × color_planes`, every value finite, each scale
+    /// above 0 and each offset at least 0 (so `-0.0` passes, kept as written).
+    /// The count is checked before the payload is read. The error is only
+    /// ever costed by the caller, never surfaced.
+    fn noise_profile_in(
+        &self,
+        ifd: &Ifd,
+        color_planes: usize,
+    ) -> Result<Option<NoiseProfile>, Error> {
+        let Some(entry) = ifd.entry(TAG_NOISE_PROFILE) else {
+            return Ok(None);
+        };
+        let misshapen = Error::ValueOverflow {
+            tag: TAG_NOISE_PROFILE,
+        };
+        let count = usize::try_from(entry.count).map_err(|_| Error::ValueOverflow {
+            tag: TAG_NOISE_PROFILE,
+        })?;
+        if count != 2 && Some(count) != color_planes.checked_mul(2) {
+            return Err(misshapen);
+        }
+        let values = self.doubles(entry)?;
+        // Every comparison with a NaN is false, so a NaN fails both bounds.
+        let valid = |f: &NoiseFunction| {
+            f.scale.is_finite() && f.scale > 0.0 && f.offset.is_finite() && f.offset >= 0.0
+        };
+        let functions: Vec<NoiseFunction> = values
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&[scale, offset]| NoiseFunction { scale, offset })
+            .collect();
+        // The count is even (checked above), so no value is left over.
+        if !functions.iter().all(valid) {
+            return Err(misshapen);
+        }
+        Ok(Some(NoiseProfile { functions }))
+    }
+
     /// A colour tag's [`Rational`] values read from `IFD0`, or `None` when
     /// `IFD0` or the tag is absent (`SPEC-026`). Interpretation-class
     /// (`DEC-012`): a present-but-malformed tag costs that field alone and is
@@ -2780,6 +2874,41 @@ impl<'a> Container<'a> {
         let profile_calibration_signature =
             self.ifd0_signature(TAG_PROFILE_CALIBRATION_SIGNATURE, &mut malformed);
 
+        // Interpretation: BaselineExposure and BaselineExposureOffset
+        // (`SPEC-132`, `DEC-110` items 3 and 5), from `IFD0` only, through the
+        // same shape rule as the colour rationals: exactly one SRATIONAL or
+        // RATIONAL with a non-zero denominator, kept as written.
+        let baseline_exposure = self
+            .ifd0_colour_rationals(TAG_BASELINE_EXPOSURE, Some(1), &mut malformed)
+            .and_then(|values| values.first().copied());
+        let baseline_exposure_offset = self
+            .ifd0_colour_rationals(TAG_BASELINE_EXPOSURE_OFFSET, Some(1), &mut malformed)
+            .and_then(|values| values.first().copied());
+
+        // Interpretation: NoiseProfile (`DEC-110` items 3 and 5). The sensor
+        // IFD first, where DNG places it; `IFD0` when the sensor IFD gives no
+        // well-formed value (the Pixel 3a writes it only there). One read when
+        // the plane is `IFD0`. Recorded once, and only when the value was lost
+        // (`DEC-015`), the `Orientation` rule above with the order reversed.
+        let sensor_noise = self.noise_profile_in(ifd, color_planes);
+        let ifd0_noise = if plane_is_ifd0 {
+            None
+        } else {
+            self.ifd0()
+                .map(|ifd0| self.noise_profile_in(ifd0, color_planes))
+        };
+        let noise_lost = |value: &Option<NoiseProfile>| {
+            value.is_none() && (sensor_noise.is_err() || matches!(ifd0_noise, Some(Err(_))))
+        };
+        let noise_profile = match (&sensor_noise, &ifd0_noise) {
+            (Ok(Some(profile)), _) => Some(profile.clone()),
+            (_, Some(Ok(value))) => value.clone(),
+            _ => None,
+        };
+        if noise_lost(&noise_profile) {
+            malformed.push(TAG_NOISE_PROFILE);
+        }
+
         // Interpretation: the FULL per-channel WhiteLevel array, from THIS
         // sensor IFD (the levels are `[SubIFD]`, measured). The scalar
         // `white_level` above already costs the field if the tag is
@@ -2927,9 +3056,9 @@ impl<'a> Container<'a> {
             sub_tile_block_size,
             row_interleave_factor,
             column_interleave_factor,
-            baseline_exposure: None,
-            baseline_exposure_offset: None,
-            noise_profile: None,
+            baseline_exposure,
+            baseline_exposure_offset,
+            noise_profile,
             malformed_tags: malformed,
         })
     }
@@ -3409,6 +3538,102 @@ mod tests {
         (9764, 10000),
     ];
     const AB: &[(u32, u32)] = &[(11, 10), (1, 1), (9, 10)];
+
+    // ── SPEC-132: `Container::doubles` (DEC-110 item 9) ─────────────────────
+
+    /// A container whose IFD0 (at 8) holds one entry `(51041, field_type,
+    /// count, 100)`, with `payload` at offset 100.
+    fn doubles_container(big: bool, field_type: u16, count: u32, payload: &[u8]) -> Vec<u8> {
+        Build::new(big, 8)
+            .ifd(8, &[(TAG_NOISE_PROFILE, field_type, count, 100)], 0)
+            .data_at(100, payload)
+            .done()
+    }
+
+    fn read_doubles(data: &[u8]) -> Result<Vec<f64>, Error> {
+        let c = Container::parse(data).unwrap();
+        let entry = c.ifd0().unwrap().entry(TAG_NOISE_PROFILE).unwrap();
+        c.doubles(entry)
+    }
+
+    #[test]
+    fn doubles_reads_both_byte_orders() {
+        let values = [
+            2.5e-4,
+            -0.0,
+            f64::from_bits(1),
+            f64::from_bits(0x7ff8_0000_0000_0001),
+        ];
+        for big in [false, true] {
+            let payload: Vec<u8> = values
+                .iter()
+                .flat_map(|v| {
+                    if big {
+                        v.to_bits().to_be_bytes()
+                    } else {
+                        v.to_bits().to_le_bytes()
+                    }
+                })
+                .collect();
+            let data = doubles_container(big, TYPE_DOUBLE, 4, &payload);
+            let got: Vec<u64> = read_doubles(&data)
+                .unwrap()
+                .iter()
+                .map(|v| v.to_bits())
+                .collect();
+            let want: Vec<u64> = values.iter().map(|v| v.to_bits()).collect();
+            assert_eq!(got, want, "big-endian: {big}");
+        }
+    }
+
+    #[test]
+    fn doubles_rejects_other_types_before_the_payload() {
+        // The payload is NOT written, so a reader that touched it first would
+        // report `Truncated`; the type check must answer first.
+        for field_type in [TYPE_RATIONAL, TYPE_SRATIONAL, 11, TYPE_LONG] {
+            let data = Build::new(false, 8)
+                .ifd(8, &[(TAG_NOISE_PROFILE, field_type, 2, 0xFFFF_FF00)], 0)
+                .done();
+            let got = read_doubles(&data);
+            assert!(
+                matches!(
+                    got,
+                    Err(Error::UnexpectedFieldType { tag: TAG_NOISE_PROFILE, field_type: t })
+                        if t == field_type
+                ),
+                "type {field_type}: {got:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn doubles_caps_the_count() {
+        let count = u32::try_from(MAX_TAG_VALUES + 1).unwrap();
+        let data = doubles_container(false, TYPE_DOUBLE, count, &[0; 16]);
+        let got = read_doubles(&data);
+        assert!(
+            matches!(
+                got,
+                Err(Error::TagTooLarge { tag: TAG_NOISE_PROFILE, count: c, limit: MAX_TAG_VALUES })
+                    if c == count
+            ),
+            "{got:?}"
+        );
+    }
+
+    #[test]
+    fn doubles_rejects_a_short_payload() {
+        // Two doubles need 16 bytes at 100; the file ends 12 bytes in.
+        let data = doubles_container(false, TYPE_DOUBLE, 2, &[0; 12]);
+        assert!(
+            matches!(
+                read_doubles(&data),
+                Err(Error::Truncated { at: 100, len: 16 })
+            ),
+            "{:?}",
+            read_doubles(&data)
+        );
+    }
 
     fn rationals_of(pairs: &[(i32, i32)]) -> Vec<Rational> {
         pairs

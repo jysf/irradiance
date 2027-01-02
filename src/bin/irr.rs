@@ -214,6 +214,10 @@ fn cmd_ifd(args: &[&str]) -> ExitCode {
     println!("camera_calib1   {:?}", sensor.camera_calibration_1);
     println!("camera_calib2   {:?}", sensor.camera_calibration_2);
     println!("analog_balance  {:?}", sensor.analog_balance);
+    // SPEC-132 — reported, never applied (DEC-110).
+    println!("baseline_exp    {:?}", sensor.baseline_exposure);
+    println!("baseline_offset {:?}", sensor.baseline_exposure_offset);
+    println!("noise_profile   {:?}", sensor.noise_profile);
     println!(
         "camera_cal_sig  {:?}",
         sensor
