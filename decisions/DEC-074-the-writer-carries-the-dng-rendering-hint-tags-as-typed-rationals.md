@@ -82,6 +82,9 @@ raw IFDs. They are left out: the first two are demosaic hints that do not apply 
 `LinearRaw` plane, and `DefaultUserCrop` is a user crop inside `DefaultCrop`, which onyx's
 framing already expresses.
 
+*Extended 2027-01-01 by DEC-111 (SPEC-104, proposed): the writer gains options for all three,
+so that a re-wrap can keep them. No rule here changes, and onyx need not set them.*
+
 ## Alternatives Considered
 
 - **Leave them out.** Rejected: an export of a K-3 III Monochrome would open about half

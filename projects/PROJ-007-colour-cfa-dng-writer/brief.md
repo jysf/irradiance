@@ -239,7 +239,7 @@ in STAGE-035's DECs. The last five wait for the stage they touch.
    say what a caller's camera name does.
 2. **Synthetic files** (risk above). The demo's policy; the writer stays neutral.
 3. **Raw-data digests** (scope above). Settled by STAGE-035's colour-tags DEC, `DEC-109`: none is written.
-4. **`LinearizationTable`** (scope above). STAGE-035's rendering-tags spec.
+4. **`LinearizationTable`** (scope above). `DEC-111`: a typed option, written and never applied.
 5. **Unknown and private tags are dropped** (out of scope above). STAGE-035's core DEC states it.
 6. **Triple-illuminant colour** (out of scope above).
 7. **`NoiseProfile` for the demo.** Already in STAGE-035's tag list. The demo should compute
