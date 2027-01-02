@@ -154,9 +154,9 @@ Format: `- [status] STAGE-ID — one-line summary`
 - [x] STAGE-030 (shipped 2026-11-23) — The 0.2.6 release: SPEC-090 published irradiance 0.2.6 (annotated tag v0.2.6 on 50d533d) with SPEC-089 (DEC-078 §7); semver clean against 0.2.5; cold verify added three changed inputs to the notes. Stage about 40.3M / $28.68
 - [x] STAGE-033 (shipped 2026-11-25) — The browser target stays buildable: SPEC-096 (PR 346) gates the wasm32-unknown-unknown library build (default and `write`) with a red-proof in CI, and links the live "Anatomy of a RAW" demo from the README. Stage about 16.6M / $12.59
 - [x] STAGE-046 (shipped 2026-12-31) — An optional sharper lens-correction kernel: SPEC-129 (PR 533) adds `DevelopOptions::warp_kernel` with a Catmull-Rom choice (DEC-106); the default output does not change. Unreleased; rides in the next release. Placed here because the options' own project, PROJ-004, is closed. Stage about 31.1M / $21.31
-- [ ] STAGE-048 (active) — Image-quality tests for the developed picture: SPEC-131 (design) measures sharpness, demosaic detail, neutral fringing and noise on synthetic pictures. Changes no output. Comes before any demosaic fix.
+- [x] STAGE-048 (shipped 2027-01-01) — Image-quality tests for the developed picture: SPEC-131 (PR 559) checks sharpness, demosaic detail, neutral fringing and noise on synthetic pictures with known true values, with two-sided limits. No output change. Comes before any demosaic fix. Stage about 23.3M / $14.54
 
-**Count:** 11 shipped / 2 active / 0 pending
+**Count:** 12 shipped / 1 active / 0 pending
 
 Each stage ends at a **stopping point** where the maintainer reviews before the
 next begins. Effort estimates live in each stage file.

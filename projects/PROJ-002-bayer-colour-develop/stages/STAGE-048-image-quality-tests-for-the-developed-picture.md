@@ -5,7 +5,7 @@
 
 stage:
   id: STAGE-048                     # stable, zero-padded, continuous across the repo
-  status: active                    # proposed | active | shipped | cancelled | on_hold
+  status: shipped                   # proposed | active | shipped | cancelled | on_hold
   priority: medium                  # critical | high | medium | low
   target_complete: null             # optional: YYYY-MM-DD
 
@@ -15,7 +15,7 @@ repo:
   id: irradiance
 
 created_at: 2026-12-31
-shipped_at: null
+shipped_at: 2027-01-01
 
 # What part of the project's value thesis this stage advances.
 # If you can't articulate value_contribution, the stage may be
@@ -42,7 +42,12 @@ value_contribution:
 # orchestration genuinely has no observable split, add it to
 # STAGE_ORCH_COST_GRANDFATHERED by name rather than inventing a figure.
 orchestration_cost:
-  sessions: []                      # - tokens_total: N
+  sessions:
+    - tokens_total: 9477689
+      estimated_usd: 6.44
+      recorded_at: 2027-01-01
+      notes: "STAGE-048 framing, SPEC-131's design and probes, HANDOFF-275, the build and verify briefs and the checks of both. Measured over the orchestrating session's transcript e4a7fd28-490d-4bfb-a043-2e00ec990f8a.jsonl between the request to frame it (2026-12-31) and the go-ahead to ship: 39 unique message.ids, largest output each, claude-opus-5-6, no subagents. The ship itself is SPEC-131's ship session."
+                                    # - tokens_total: N
                                     #   estimated_usd: N
                                     #   recorded_at: YYYY-MM-DD
                                     #   notes: "framing + spec breakdown"
@@ -82,9 +87,9 @@ It cannot be fixed safely without these measurements, because the obvious fix ma
 
 Format: `- [status] SPEC-ID (cycle) — one-line summary`
 
-- [ ] SPEC-131 (design) [S] — measure sharpness, demosaic detail, neutral fringing and noise on synthetic pictures, with two-sided limits
+- [x] SPEC-131 (shipped on 2027-01-01) [S] — measure sharpness, demosaic detail, neutral fringing and noise on synthetic pictures, with two-sided limits
 
-**Count:** 0 shipped / 1 active / 0 pending
+**Count:** 1 shipped / 0 active / 0 pending
 
 ## Design Notes
 
@@ -107,21 +112,16 @@ Format: `- [status] SPEC-ID (cycle) — one-line summary`
 
 ## Stage-Level Reflection
 
-*Filled in when status moves to shipped. Run Prompt 1c (Stage Ship) in
-FIRST_SESSION_PROMPTS.md to draft this.*
-
-- **Did we deliver the outcome in "What This Stage Is"?** <yes/no + notes>
-- **How many specs did it actually take?** <number vs. plan>
-- **How many outlines survived unchanged?** <n of m — only if this stage was
-  framed with `just frame-stage`. Counts outlines whose scope held from frame to
-  ship. A low number means framing ran ahead of what was knowable; a high one
-  means it's paying for itself.>
-- **What changed between starting and shipping?** <one sentence>
+- **Did we deliver the outcome in "What This Stage Is"?** Yes, against all three success criteria. The eight tests run in the normal suite with no corpus and pass
+  on arm64 and x86_64 with the same bands. All ten deliberate faults turn the file red, in the build's copies and in the verify's own. No library code or output changed.
+- **How many specs did it actually take?** One, SPEC-131, as planned. Expected S, actual S: 13.83M tokens against an estimate of 12M.
+- **How many outlines survived unchanged?** Not framed with `just frame-stage`.
+- **What changed between starting and shipping?** Nothing in the measurements. The failure messages now say what a failure means (FU-1), and the file's header lists what a demosaic fix must add first (FU-2).
 - **Lessons that should update AGENTS.md, templates, or constraints?**
-  - <one-line updates>
-- **Signals dispositioned at this close?** (Prompt 1d step 7) Every
-  `type: lesson` signal in `/guidance/signals.yaml` owned by this stage close
-  was walked — codified (at its bar), left `watch`, or dropped. No silent carry.
-  - <note what codified / what's still watch + its N>
+  - None codified. A new measurement should be shown to move under a planted fault before its value is recorded; the design's colour warp figure measured nothing until that was done. This is
+    `oracle-must-be-shown-red` applied at design time, so no new rule is needed.
+- **Signals dispositioned at this close?** All 20 `watch` signals with `disposition_at: stage-close` were walked and all stay `watch`. `verify-handoff-assumes-the-build-pr-is-still-open` gains evidence, with no change to its count.
 - **Should any spec-level reflections be promoted to stage-level lessons?**
-  - <one-line items — record below-bar ones as `watch` signals; don't codify yet>
+  - No.
+- **Cost.** SPEC-131 13.83M / $8.1 (its ship is a floor). Orchestration 9.48M / $6.44. Stage about 23.3M / $14.54.
+- **Next.** The demosaic fix (review item R5), in a spec of its own. It is not scheduled.
