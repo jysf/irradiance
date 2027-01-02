@@ -30,13 +30,17 @@ pub enum Framing {
     /// of them. `ActiveArea` and `MaskedAreas` are not written.
     ///
     /// When the source stores pixels outside its active area, a colour
-    /// develop of the source reads them for the outermost pixels, and this
-    /// framing has cut them off. So there, and only in the outermost 3 rows
-    /// and columns, the written file can develop differently from its source
-    /// (`DEC-109` item 6).
+    /// develop of the source reads them for the pixels near that area's edge,
+    /// and this framing has cut them off. So there the written file can
+    /// develop differently from its source: in the outermost 3 rows and
+    /// columns from the demosaic alone, and a little further in when an opcode
+    /// list repairs bad pixels or warps the image (`DEC-109` item 6).
     FullActiveArea,
     /// Only the active area's samples, with the caller's default crop (or the
     /// whole active area when none is given) as tags. The default.
+    ///
+    /// The samples are cut as for [`Framing::FullActiveArea`], so a crop at or
+    /// close to the active area's edge has the same exception.
     #[default]
     StandardCrop,
 }

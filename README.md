@@ -341,9 +341,11 @@ refused as `Error::UnsupportedCfaForWriting`. Every colour tag the develop reads
 can be written: both colour matrices, both forward matrices, both camera
 calibrations and their two signatures, `AnalogBalance`, `AsShotNeutral` and both
 calibration illuminants. Pass all the ones a source carries and the new file
-develops like it. At `Framing::FullActiveArea` the outermost 3 rows and columns
-can differ when the source stores pixels outside its active area. The writer
-checks each tag's shape, not whether the tags make sense together.
+develops like it. There is one exception: when the source stores pixels outside
+its active area, `Framing::FullActiveArea` and `Framing::StandardCrop` cut them
+off, and an output that reaches the active area's edge can differ in its
+outermost few rows and columns. The writer checks each tag's shape, not whether
+the tags make sense together.
 
 `WriteOptions` also carries, all optional: a caller-built EXIF block (placed
 verbatim at `EXIF_BLOCK_BASE`, never parsed or rebased), an XMP packet, eight

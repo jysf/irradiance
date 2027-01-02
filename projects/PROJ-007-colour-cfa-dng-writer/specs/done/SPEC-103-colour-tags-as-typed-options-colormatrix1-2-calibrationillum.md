@@ -6,19 +6,19 @@
 task:
   id: SPEC-103
   type: story                      # epic | story | task | bug | chore
-  cycle: build  # frame | design | build | verify | ship
+  cycle: ship  # frame | design | build | verify | ship
   blocked: false
   priority: medium                 # critical | high | medium | low
   complexity: S                    # XS | S | M | L | XL | XXL — the EXPECTED size, set at design
                                    #   (XL/XXL almost certainly means it's a stage, not a spec)
-  complexity_actual: null          # stamped at ship: what it ACTUALLY took, same scale.
+  complexity_actual: S             # stamped at ship: what it ACTUALLY took, same scale.
                                    #   Expected-vs-actual drift is what `just calibration` reads.
-  verify_verdict: null             # approved | punch-list | rejected — the OUTCOME of the verify
+  verify_verdict: approved  # approved | punch-list | rejected — the OUTCOME of the verify
                                    #   cycle, stamped by `just advance-cycle` when the spec leaves
                                    #   verify (same three verdicts Prompt 4 already returns).
                                    #   Recorded in front-matter, not just prose, so "verify never
                                    #   rejects anything" stops being a hunch and becomes a number.
-  verify_rounds: []                # every verify outcome, oldest first, appended by
+  verify_rounds: [approved]  # every verify outcome, oldest first, appended by
                                    #   `just advance-cycle` each time the spec leaves verify.
                                    #   verify_verdict keeps only the LAST one, so a spec sent
                                    #   back and then approved read as "approved": irradiance's
@@ -82,25 +82,34 @@ cost:
       agent: claude-opus-5-6
       interface: other
       basis: transcript
-      tokens_total: 6317790
-      estimated_usd: 6.11
+      tokens_total: 6900342
+      estimated_usd: 6.53
       duration_minutes: 24
       recorded_at: 2027-01-01
-      notes: "Floor: transcript summed while the session was live, plus one compaction call. Priced per component at the claude-opus-5-6 rates HANDOFF-214 records."
+      notes: "Re-summed after the session ended, 2027-01-01, over transcript ffad4050-a577-4a76-979b-aa9cb3627855.jsonl: 30 unique message.ids, largest output each, all claude-opus-5-6, plus one compaction call logged beside it. Input 1,795, cache-creation 423,785 (all 1-hour), cache-read 6,381,967, output 92,795, priced at the rates HANDOFF-214 records. The handback's 6,317,790 tokens and 6.11 USD were a live floor; duration is the handback's. PR 553, squash-merged as 17b2cbd."
     - cycle: verify
       handoff: HANDOFF-276
       agent: claude-opus-5-6
       interface: other
       basis: transcript
-      tokens_total: 9609795
-      estimated_usd: 5.36
+      tokens_total: 12288874
+      estimated_usd: 6.66
       duration_minutes: 19
       recorded_at: 2027-01-01
-      notes: "Floor: transcript summed while the session was live. Priced per component at the claude-opus-5-6 rates HANDOFF-214 records."
+      notes: "Re-summed after the session ended, 2027-01-01, over transcript a72bdcbe-b7a2-4acd-8373-a0724b82fc81.jsonl: 48 unique message.ids, largest output each, all claude-opus-5-6, plus one compaction call logged beside it. Input 1,887, cache-creation 370,134 (all 1-hour), cache-read 11,850,897, output 65,956, priced at the rates HANDOFF-214 records. Includes a later turn that merged main into the verify branch. The handback's 9,609,795 tokens and 5.36 USD were a live floor; duration is the handback's. Approved at 51a92b5, one round, FU-1 to FU-3; PR 555, squash-merged as e18d999."
+    - cycle: ship
+      agent: claude-opus-5-6
+      interface: claude-code
+      tokens_total: null
+      estimated_usd: null
+      duration_minutes: null
+      recorded_at: 2027-01-01
+      notes: "Main-loop ship in the PROJ-007 orchestrating session, which also designed this spec and started its build and verify. It cannot be split from that work, so it is not metered here; STAGE-035's orchestration_cost names it at the stage close."
   totals:
-    tokens_total: 15927585
-    estimated_usd: 11.47
-    session_count: 3
+    tokens_total: 19189216
+    estimated_usd: 13.19
+    session_count: 4
+shipped_at: 2027-01-01
 ---
 
 # SPEC-103: The remaining colour tags as typed options, so that a re-wrapped colour DNG develops like its source
@@ -111,6 +120,12 @@ cost:
 > - `AsShotWhiteXY` is left out (DEC-109 item 4);
 > - no raw digest is written (DEC-109 item 5);
 > - develop equality has one measured exception, at `FullActiveArea` (DEC-109 item 6).
+>
+> **Corrected at the ship, 2027-01-01.** The exception is wider than this spec says (FU-1). It
+> applies near the active area's edge under either framing that cuts, and can reach past 3 rows
+> and columns. DEC-109 item 6 has the corrected rule. The Goal, Design §4 and the clause map keep
+> the original wording. The measurements below and AC7 are about the ten held files and stand.
+> DEC-109 item 3 is also corrected (FU-2); the dng_validate table below was right.
 
 ## Context
 
@@ -434,31 +449,34 @@ SPEC-102: only three colours are accepted. STAGE-036 makes it observable.
 *Appended during **ship**. Three questions, short answers.*
 
 1. **What would I do differently next time?**
-   — <answer>
+   — Not turn a measurement on ten files into "nothing else may differ". The held files showed the
+   edge difference at one framing, and DEC-109 stated that as the rule. The cause it named, pixels
+   the cut removed, already implied `StandardCrop` too, and `DEC-075` §5 had recorded the
+   bad-pixel half. A synthetic source with a margin would have shown it at design.
 
 2. **Does any template, constraint, or decision need updating?**
-   — <answer — if yes but not done this session, record it in
-   `/guidance/signals.yaml`: `type: lesson` (with its N-count) for a recurring
-   coding pattern, `type: process-debt` for tooling/process friction. A close
-   then forces the decision. See `docs/signals.md`.>
+   — `DEC-109` is accepted at this ship with items 3 and 6 corrected, and STAGE-035's develop
+   criterion is widened to match. One new signal,
+   `a-rule-measured-on-held-files-needs-a-synthetic-counterexample`.
 
 3. **Is there a follow-up spec I should write now before I forget?**
-   — <answer>
+   — No. SPEC-104 and SPEC-105 are already framed, and all three follow-ups are fixed here, so
+   nothing is handed to SPEC-106.
 
-4. **Where was the worst defect caught?** — one word from a fixed vocabulary so
-   the defect-escape distribution is greppable across specs:
-   `design` | `build` | `verify` | `ship` | `escaped` (reached prod/runtime) |
-   `none` (clean first try).
-   — <one word>
-   *(Runtime/operational defects — the escape-prone class — only exist once the
-   artifact meets its real host. `escaped` here is a signal to strengthen the
-   §12 behavioral pre-flight for that surface.)*
+4. **Where was the worst defect caught?**
+   — verify
+   *(FU-1, a false statement in the public docs. No written byte and no check was wrong.)*
 
-5. **What can a user do now that they couldn't before?** — one sentence,
-   before → after; quote the confirming number if one exists, name the outcome
-   if not. Write `none` if this spec has no user-visible outcome — that is a
-   real, greppable result, not a blank. This is the line a downstream work-log's
-   `impact` field is transcribed from, and both halves are already written above
-   (## Context is the before, ## Goal is the after): confirm the prediction,
-   don't reconstruct it from memory.
-   — <answer | none>
+5. **What can a user do now that they couldn't before?**
+   — Before, a re-wrapped colour DNG kept only `ColorMatrix1` and `AsShotNeutral`, and developed
+   differently from its source in over 99% of its pixels (measured on the seven held files that are
+   not `-PB`). After, a caller can write every colour tag the develop reads, and all ten held files
+   develop to the same bytes as their source at `FullSensor` and `StandardCrop`.
+
+## Follow-ups
+
+| id | finding | disposition |
+|---|---|---|
+| `FU-1` | The develop exception is wider than `DEC-109` item 6 and the docs said | `fixed` at ship: `DEC-109` item 6, STAGE-035's criterion, `src/dng/write.rs` ("Colour tags"), `src/write_types.rs` (`FullActiveArea` and `StandardCrop`), `CHANGELOG.md` and `README.md`. Text only |
+| `FU-2` | Three statements about what dng_validate complains about were too broad | `fixed` at ship: `DEC-109` item 3 and the "Colour tags" docs. Both now also say that the develop falls back to the first illuminant for a code it does not know, without a warning from dng_validate |
+| `FU-3` | Two signature mutants survived: checking the profile signature only beside the camera one, and trimming spaces | `fixed` at ship: `ac5_every_colour_refusal_is_typed` checks each signature alone, and `ac5_shape_only_inputs_still_write` round-trips leading and trailing spaces. Each test was seen to fail on its mutant, on a scratch copy |

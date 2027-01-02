@@ -3374,3 +3374,17 @@ signals:
       Recorded at the SPEC-102 ship. The enum now carries a comment saying why. The semver gate
       catches it, so the cost is one late rework. SPEC-103 and SPEC-104 will add reasons to the
       same enum: name the rule in their specs. Codify in AGENTS.md at a second instance.
+  - id: a-rule-measured-on-held-files-needs-a-synthetic-counterexample
+    type: lesson
+    summary: "A decision that says 'nothing else may differ' from a measurement on the held files states more than was measured; before writing the rule, build a synthetic input that exercises its stated cause."
+    evidence: "N=1, SPEC-103 (2027-01-01, HANDOFF-276 FU-1). DEC-109 item 6 limited the develop exception to FullActiveArea and the outermost 3 rows and columns, as ten held files showed. The cold verify's synthetic source with a margin differed at StandardCrop too, and 5 rows and columns deep with bad-pixel repair. The claim had reached the README, the CHANGELOG and the rustdoc."
+    bar: "N=2"
+    status: watch
+    disposition_at: project-close
+    first_flagged: 2027-01-01
+    last_touched: 2027-01-01
+    raised_by: claude
+    notes: |
+      Recorded at the SPEC-103 ship. The code was right; only the claim was wrong. Related: at
+      SPEC-102 a "measured again" note covered a table column that had not been. Name the scope of
+      a measurement in the same sentence as the rule. Codify at a second instance.

@@ -21,7 +21,7 @@ repo:
 created_at: 2026-12-31
 supersedes: null                   # extends DEC-090 items 1, 2 and 5; DEC-090 stays active
 superseded_by: null
-status: proposed                   # proposed at SPEC-103's design; accepted at its ship
+status: accepted                   # proposed at SPEC-103's design, 2026-12-31; accepted at its ship, 2027-01-01, with items 3 and 6 corrected
 deciders: [claude, jysf]
 
 affected_scope:
@@ -72,14 +72,20 @@ tags:
 3. **Shape only, never colour meaning.** The writer does not check how tags fit together
    or what a matrix does. Four inputs are therefore written although Adobe's dng_validate
    complains, all measured:
-   - `ColorMatrix2` without two different, known illuminants: a Warning ("Invalid
-     CalibrationIlluminant pair"). The develop then uses the first illuminant alone;
-   - both illuminants given and one of them 0 (unknown): the same Warning. The DNG text
-     rules this out;
+   - `ColorMatrix2` with an illuminant missing, or with two equal ones: a Warning ("Invalid
+     CalibrationIlluminant pair");
+   - `ColorMatrix2` with an illuminant of 0 (unknown): the same Warning. The DNG text rules
+     this out;
    - a singular colour matrix or calibration: an Error;
-   - a `ForwardMatrix` that does not map equal camera values to D50 white: an Error.
+   - a `ForwardMatrix1` that does not map equal camera values to D50 white: an Error. So is
+     such a `ForwardMatrix2`, but only beside `ColorMatrix2` and both illuminants.
 
-   The docs list all four.
+   The docs list all four. In the first two cases the develop uses the first illuminant
+   alone. It does the same for a code it does not know, such as 255 or 9999, and there
+   dng_validate says nothing.
+
+   *Corrected at the ship (SPEC-103 FU-2).* The illuminant and `ForwardMatrix` lines were
+   broader than what dng_validate does.
 4. **`AsShotWhiteXY` is not written.** None of the held colour files carries it, and
    irradiance's reader does not read it. A file with it in place of `AsShotNeutral` would be refused by
    irradiance's own colour develop. It can be added later without breaking anything.
@@ -88,11 +94,24 @@ tags:
    A copied one would be wrong as soon as the samples change, and dng_validate reports a
    wrong digest of either kind as an Error (measured).
 6. **Develop equality, and where it stops.** A re-wrap with this set develops through
-   `develop_color_into` to the same bytes as its source, with one exception. At
-   `FullActiveArea` the default crop reaches the active area's edge. When the source has
-   stored pixels outside the active area, its develop reads them for the outermost pixels,
-   and the cut has removed them. There the two may differ **in the outermost 3 rows and
-   columns**. Nothing else may differ. **Amends STAGE-035's develop criterion.**
+   `develop_color_into` to the same bytes as its source, with one exception: **near the
+   active area's edge, under a framing that cuts, when the source has stored pixels outside
+   the active area**. The source's develop reads those pixels, and the cut has removed them.
+   - `FullSensor` cuts nothing and is always equal.
+   - `FullActiveArea`, and `StandardCrop` without a default crop, develop right up to that
+     edge. `StandardCrop` with a crop is affected when the crop comes close to it.
+   - The demosaic alone reaches the outermost 3 rows and columns of the active area. Bad-pixel
+     repair and a lens warp can reach further (5 and 4 were measured), and how far a warp
+     reaches depends on its coefficients. So no fixed bound is promised.
+
+   Cutting the source's own plane the same way gives equal bytes, so nothing but the missing
+   pixels may cause a difference. Of the ten held files, only the Canon 5D3 and the Nikon
+   D300S differ, at `FullActiveArea` only and within 3 rows and columns. **Amends STAGE-035's
+   develop criterion.**
+
+   *Corrected at the ship (SPEC-103 FU-1).* This item first said that only `FullActiveArea`
+   could differ, and only in the outermost 3 rows and columns. That was measured on the held
+   files and does not hold in general. `DEC-075` §5 already records the bad-pixel half.
 
 ## Context
 

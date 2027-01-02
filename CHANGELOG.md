@@ -33,9 +33,11 @@ the patch lane files fixes here (`[Unreleased] → Fixed`), and a release spec
   written as given. Only their shape is checked, with the existing `WriteInputError`
   reasons, and each tag is refused without a CFA. A colour DNG re-written with all the
   tags it carries now develops through `develop_color_into` to the same bytes as its source.
-  There is one exception: at `Framing::FullActiveArea` the outermost 3 rows and columns can
-  differ when the source stores pixels outside its active area. `AsShotWhiteXY` and the raw
-  digests are not written. A write that gives none of the ten is byte-identical to before.
+  There is one exception, when the source stores pixels outside its active area and the
+  framing cuts them off (`FullActiveArea` and `StandardCrop`): an output that reaches the
+  active area's edge can differ there, in the outermost 3 rows and columns, or a little
+  further in with bad-pixel repair or a lens warp. `AsShotWhiteXY` and the raw digests are
+  not written. A write that gives none of the ten is byte-identical to before.
 - **Tunable Hable constants** (SPEC-130, PROJ-008, DEC-108). `tone::HableConstants`
   holds Hable's A to F (shoulder strength, linear strength, linear angle, toe strength, toe
   numerator, toe denominator), `#[non_exhaustive]` and built from `Default`, which is the
