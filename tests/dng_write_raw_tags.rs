@@ -22,7 +22,7 @@ use cfa::{
     ANTI_ALIAS_STRENGTH, BEST_QUALITY_SCALE, BUDGET, DEFAULT_SCALE, FRAMINGS, NOISE_1, NOISE_3,
     PLANE_H, PLANE_W, RGGB, SHADOW_SCALE, TABLE, UNIQUE_ID, USER_CROP,
 };
-use dng_write_oracle::{check_round_trip, expected, read_back};
+use dng_write_oracle::{check_round_trip, expected, read_back, read_written_raw_tags};
 use irradiance::color::develop_color_into;
 use irradiance::develop::{develop_into, output_dimensions};
 use irradiance::dng::write::{
@@ -235,6 +235,25 @@ fn ac4_raw_tags_round_trip() {
             round_trips(&name, &o);
         }
     }
+}
+
+/// Red-proof for the reader: half a noise function is an error, not ignored.
+#[test]
+fn ac4_an_odd_noise_profile_count_is_reported() {
+    let mut o = mono_options();
+    o.noise_profile = &NOISE_1;
+    let mut file = write(&o);
+    read_written_raw_tags(&file).expect("negative control");
+
+    // The entry: tag 51041, type 12 (DOUBLE), count 2.
+    let entry = [0x61, 0xC7, 12, 0, 2, 0, 0, 0];
+    let found: Vec<usize> = (0..file.len() - entry.len())
+        .filter(|&at| file[at..].starts_with(&entry))
+        .collect();
+    assert_eq!(found.len(), 1, "one NoiseProfile entry");
+    file[found[0] + 4] = 3;
+    let error = read_written_raw_tags(&file).expect_err("half a function");
+    assert!(error.contains("odd count"), "{error}");
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

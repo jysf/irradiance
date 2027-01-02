@@ -6,19 +6,19 @@
 task:
   id: SPEC-104
   type: story                      # epic | story | task | bug | chore
-  cycle: build  # frame | design | build | verify | ship
+  cycle: ship  # frame | design | build | verify | ship
   blocked: false
   priority: medium                 # critical | high | medium | low
   complexity: S                    # XS | S | M | L | XL | XXL — the EXPECTED size, set at design
                                    #   (XL/XXL almost certainly means it's a stage, not a spec)
-  complexity_actual: null          # stamped at ship: what it ACTUALLY took, same scale.
+  complexity_actual: S             # stamped at ship: what it ACTUALLY took, same scale.
                                    #   Expected-vs-actual drift is what `just calibration` reads.
-  verify_verdict: null             # approved | punch-list | rejected — the OUTCOME of the verify
+  verify_verdict: approved  # approved | punch-list | rejected — the OUTCOME of the verify
                                    #   cycle, stamped by `just advance-cycle` when the spec leaves
                                    #   verify (same three verdicts Prompt 4 already returns).
                                    #   Recorded in front-matter, not just prose, so "verify never
                                    #   rejects anything" stops being a hunch and becomes a number.
-  verify_rounds: []                # every verify outcome, oldest first, appended by
+  verify_rounds: [approved]  # every verify outcome, oldest first, appended by
                                    #   `just advance-cycle` each time the spec leaves verify.
                                    #   verify_verdict keeps only the LAST one, so a spec sent
                                    #   back and then approved read as "approved": irradiance's
@@ -77,10 +77,39 @@ cost:
       duration_minutes: null
       recorded_at: 2027-01-01
       notes: "Main-loop design in the PROJ-007 orchestrating session, which also shipped SPEC-102 and SPEC-103. It cannot be split from that work, so it is not metered here; STAGE-035's orchestration_cost names it at the stage close."
+    - cycle: build
+      handoff: HANDOFF-277
+      agent: claude-opus-5-6
+      interface: other
+      basis: transcript
+      tokens_total: 5904305
+      estimated_usd: 6.00
+      duration_minutes: 34
+      recorded_at: 2027-01-01
+      notes: "Re-summed after the session ended, 2027-01-01, over transcript 6b77f34b-6347-4a2e-91ea-c78e3d447df7.jsonl: 26 unique message.ids, largest output each, all claude-opus-5-6, plus one compaction call logged beside it. Input 1,787, cache-creation 405,300 (all 1-hour), cache-read 5,413,906, output 83,312, priced at the rates HANDOFF-214 records. The handback's 5,461,365 tokens and 5.82 USD were a live floor; duration is the handback's. PR 558, squash-merged as 0141b4f."
+    - cycle: verify
+      handoff: HANDOFF-278
+      agent: claude-opus-5-6
+      interface: other
+      basis: transcript
+      tokens_total: 9598947
+      estimated_usd: 4.92
+      duration_minutes: 20
+      recorded_at: 2027-01-01
+      notes: "Re-summed after the session ended, 2027-01-01, over transcript 46b28b06-412a-4f2e-821d-30ad7b1265f5.jsonl: 39 unique message.ids, largest output each, all claude-opus-5-6, no compaction. Input 80, cache-creation 258,913 (all 1-hour), cache-read 9,290,611, output 49,343, priced at the rates HANDOFF-214 records. The handback's 8,062,286 tokens and 4.49 USD were a live floor; duration is the handback's. Approved at f3a94c2, one round, FU-1 to FU-3; PR 560, whose commits reached main in the ship PR."
+    - cycle: ship
+      agent: claude-opus-5-6
+      interface: claude-code
+      tokens_total: null
+      estimated_usd: null
+      duration_minutes: null
+      recorded_at: 2027-01-01
+      notes: "Main-loop ship in the PROJ-007 orchestrating session, which also designed this spec and started its build and verify. It cannot be split from that work, so it is not metered here; STAGE-035's orchestration_cost names it at the stage close."
   totals:
-    tokens_total: 0
-    estimated_usd: 0
-    session_count: 0
+    tokens_total: 15503252
+    estimated_usd: 10.92
+    session_count: 4
+shipped_at: 2027-01-01
 ---
 
 # SPEC-104: The raw-image tags the held files carry, as typed options
@@ -91,6 +120,12 @@ cost:
 > from the outline:
 > - `LinearizationTable`, `RawDataUniqueID` and `DefaultUserCrop` are in;
 > - all but `BayerGreenSplit` also work for a mono write.
+>
+> **Corrected at the ship, 2027-01-01.** DEC-111 item 6 now settles when a source's
+> `RawDataUniqueID` may be copied: only when all of its raw samples are written, unchanged
+> (FU-1). Item 4's list of values dng_validate complains about is wider, and is no longer
+> given as complete (FU-3). The held-file test still copies the ID under every framing,
+> because it checks that a given value is kept, not whether copying it is right.
 
 ## Context
 
@@ -394,31 +429,34 @@ not compile).
 *Appended during **ship**. Three questions, short answers.*
 
 1. **What would I do differently next time?**
-   — <answer>
+   — Settle what a caller may say with a tag, as well as how it is written. DEC-111 item 6 said
+   "the source's raw data" without asking whether a cut file still holds it, although two of the
+   three framings cut. The build had to fill the gap, and filled it with a guess.
 
 2. **Does any template, constraint, or decision need updating?**
-   — <answer — if yes but not done this session, record it in
-   `/guidance/signals.yaml`: `type: lesson` (with its N-count) for a recurring
-   coding pattern, `type: process-debt` for tooling/process friction. A close
-   then forces the decision. See `docs/signals.md`.>
+   — `DEC-111` is accepted at this ship with items 4 and 6 corrected. One new signal,
+   `a-stacked-verify-pr-can-merge-into-a-dead-branch`.
 
 3. **Is there a follow-up spec I should write now before I forget?**
-   — <answer>
+   — No. SPEC-133 and SPEC-105 are already framed, and all three follow-ups are fixed here.
+   `DEC-111`'s consequences now tell SPEC-105 when it may copy the ID, and that a source's user
+   crop needs its default crop.
 
-4. **Where was the worst defect caught?** — one word from a fixed vocabulary so
-   the defect-escape distribution is greppable across specs:
-   `design` | `build` | `verify` | `ship` | `escaped` (reached prod/runtime) |
-   `none` (clean first try).
-   — <one word>
-   *(Runtime/operational defects — the escape-prone class — only exist once the
-   artifact meets its real host. `escaped` here is a signal to strengthen the
-   §12 behavioral pre-flight for that surface.)*
+4. **Where was the worst defect caught?**
+   — verify
+   *(FU-1, advice in the public docs that the decision did not support. No written byte and no
+   check was wrong.)*
 
-5. **What can a user do now that they couldn't before?** — one sentence,
-   before → after; quote the confirming number if one exists, name the outcome
-   if not. Write `none` if this spec has no user-visible outcome — that is a
-   real, greppable result, not a blank. This is the line a downstream work-log's
-   `impact` field is transcribed from, and both halves are already written above
-   (## Context is the before, ## Goal is the after): confirm the prediction,
-   don't reconstruct it from memory.
-   — <answer | none>
+5. **What can a user do now that they couldn't before?**
+   — Before, a re-wrapped DNG lost the pixel scales, anti-alias hint, noise profile, user crop
+   and raw-data ID that other converters read. After, a caller can write all nine tags for a
+   colour or a mono plane, and all fourteen held files keep every one they carry, number for
+   number (the user crop under `StandardCrop`, by design).
+
+## Follow-ups
+
+| id | finding | disposition |
+|---|---|---|
+| `FU-1` | The docs said a cut to the active area keeps a source's `RawDataUniqueID` valid, which `DEC-111` item 6 did not settle | `fixed` at ship: item 6 now allows a copy only when all the raw samples are written, unchanged, and `src/dng/write.rs` and `CHANGELOG.md` say the same. Text only |
+| `FU-2` | The test reader `read_raw_tags` ignored half a noise function | `fixed` at ship: an odd count is an error. `ac4_an_odd_noise_profile_count_is_reported` was seen to fail on the old reader |
+| `FU-3` | Two loose sentences in the "Raw-image tags" docs | `fixed` at ship: the docs name `BayerGreenSplit` and `DefaultUserCrop` as the exceptions, and give dng_validate's complaints as the known ones, widened to what the verify measured. `DEC-111` item 4 too |

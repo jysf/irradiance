@@ -77,8 +77,9 @@
 //! ## Raw-image tags
 //!
 //! These describe the raw image to a raw converter (`DEC-074`, `DEC-111`).
-//! Each is written when its option is given, for a monochrome or a CFA plane,
-//! and under every framing but for the last:
+//! Each is written when its option is given, for a monochrome or a CFA plane
+//! and under every framing. There are two exceptions: `BayerGreenSplit` needs a
+//! CFA, and `DefaultUserCrop` is written under one framing only.
 //!
 //! | Tag | Type | Count | Checked |
 //! |---|---|---|---|
@@ -98,10 +99,11 @@
 //!
 //! "Unsigned" means no zero denominator and no negative part. Values are
 //! written exactly as given: no rational is reduced, and a `DOUBLE` keeps its
-//! bits. What a well-formed value means is not checked. Adobe's `dng_validate`
-//! complains about these, which are written all the same: a zero
-//! `DefaultScale` or a `BestQualityScale` below 1 (an error), and a zero
-//! `ShadowScale` or an `AntiAliasStrength` of 2 (a warning).
+//! bits. What a well-formed value means is not checked, so a value that Adobe's
+//! `dng_validate` complains about is written all the same. The ones we know of:
+//! a zero `DefaultScale`, a `BestQualityScale` below 1, or a huge value in
+//! either, such as 2147483647 (an error); and a zero `ShadowScale` or an
+//! `AntiAliasStrength` above 1 (a warning).
 //!
 //! The writer applies none of them. irradiance's own develops ignore them too,
 //! except that they refuse a file with a `LinearizationTable`; see
@@ -509,11 +511,12 @@ pub struct WriteOptions<'a> {
     /// [`WriteOptions::default_scale`] by for the best-quality size. Checked as
     /// [`WriteOptions::default_scale`]; a value below 1 is written.
     pub best_quality_scale: Option<Rational>,
-    /// `RawDataUniqueID` (16 `BYTE`s). It names the capture, not the bytes of
-    /// a file, so the writer neither computes nor checks it.
+    /// `RawDataUniqueID` (16 `BYTE`s). It identifies the raw image data in the
+    /// file. The writer neither computes nor checks it.
     ///
-    /// Copy a source's ID only when the samples written are the source's raw
-    /// data; a cut to the active area keeps them so. If you changed the
+    /// Copy a source's ID only when you write all of the source's raw samples,
+    /// unchanged. [`Framing::FullSensor`] keeps them all; the other framings cut
+    /// off whatever lies outside the active area. If you changed or cut the
     /// samples, give a new ID or `None`, which writes no tag.
     pub raw_data_unique_id: Option<[u8; 16]>,
     /// `NoiseProfile` (`DOUBLE`): one function for all colour planes, or one

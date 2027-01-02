@@ -58,8 +58,9 @@ the patch lane files fixes here (`[Unreleased] → Fixed`), and a release spec
   reasons: `LinearizationTableLength`, `NoiseProfileCount`, `NoiseProfileInvalid` and
   `DefaultUserCropInvalid`. `DefaultUserCrop` is written only under `Framing::StandardCrop`.
   irradiance writes a `LinearizationTable` but still refuses to develop a file that carries
-  one. Copy a source's `RawDataUniqueID` only when the samples are its raw data. A write
-  that gives none of the nine is byte-identical to before.
+  one. Copy a source's `RawDataUniqueID` only when you write all of its raw samples,
+  unchanged; a framing that cuts some off does not. A write that gives none of the nine is
+  byte-identical to before.
 - **Tunable Hable constants** (SPEC-130, PROJ-008, DEC-108). `tone::HableConstants`
   holds Hable's A to F (shoulder strength, linear strength, linear angle, toe strength, toe
   numerator, toe denominator), `#[non_exhaustive]` and built from `Default`, which is the

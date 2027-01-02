@@ -260,7 +260,7 @@ in STAGE-035's DECs. The last five wait for the stage they touch.
 
 Format: `- [status] STAGE-ID — one-line summary`
 
-- [ ] STAGE-035 (active; SPEC-102 shipped 2026-12-31, SPEC-103 on 2027-01-01) — CFA plane core: 2×2 Bayer CFA plane, CFA and colour tags as typed options, rational levels, all three framings, held colour DNGs re-wrapped bit-exact and developing identically, dng_validate clean. ~165M tokens / ~$120 (with the promoted `from_sensor` spec).
+- [ ] STAGE-035 (active; SPEC-102 shipped 2026-12-31, SPEC-103 and SPEC-104 on 2027-01-01) — CFA plane core: 2×2 Bayer CFA plane, CFA and colour tags as typed options, rational levels, all three framings, held colour DNGs re-wrapped bit-exact and developing identically, dng_validate clean. ~165M tokens / ~$120 (with the promoted `from_sensor` spec).
 - [ ] STAGE-036 (proposed) — Invented sensors: any CFA pattern DNG allows (non-2×2 repeat, 4-colour plane colours), with dng_validate's render as the develop oracle, a recorded Lightroom check and a local multi-reader lane. ~80M / ~$60.
 - [ ] STAGE-037 (proposed) — Lossless Compression 7 and tiles, for mono and CFA: a public-crate LJ92 encoder and a tiled layout, plus the size-query decision. **Has an L.** ~150M / ~$110.
 - [ ] STAGE-038 (proposed) — The 0.2.x release of the colour writer. ~45M / ~$30.

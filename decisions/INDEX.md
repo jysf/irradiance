@@ -117,7 +117,7 @@ Regenerate after adding or superseding one; `just decisions-index --check` fails
 | [DEC-108](DEC-108-hable-constants-are-a-checked-option-in-a-general-form-with-an-exact-f-times-c.md) | Hable's constants are a checked option, in a general cancellation-free form with an exact F·C | 0.85 | accepted | PROJ-008 | — |
 | [DEC-109](DEC-109-the-writer-takes-the-full-dual-illuminant-colour-set-checks-shape-only-and-writes-no-raw-digest.md) | The writer takes the full dual-illuminant colour set, checks shape only, and writes no raw digest | 0.85 | accepted | PROJ-007 | — |
 | [DEC-110](DEC-110-sensor-reports-baselineexposure-and-noiseprofile-verbatim-and-never-applies-them.md) | `Sensor` reports `BaselineExposure`, `BaselineExposureOffset` and `NoiseProfile` as written, and nothing applies them | 0.85 | proposed | PROJ-002 | — |
-| [DEC-111](DEC-111-the-writer-takes-nine-raw-image-tags-as-given-and-the-camera-profile-tags-become-their-own-spec.md) | The writer takes nine raw-image tags as given, and the camera-profile tags become their own spec | 0.85 | proposed | PROJ-007 | — |
+| [DEC-111](DEC-111-the-writer-takes-nine-raw-image-tags-as-given-and-the-camera-profile-tags-become-their-own-spec.md) | The writer takes nine raw-image tags as given, and the camera-profile tags become their own spec | 0.85 | accepted | PROJ-007 | — |
 
 ## Superseded
 

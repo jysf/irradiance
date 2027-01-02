@@ -21,7 +21,7 @@ repo:
 created_at: 2027-01-01
 supersedes: null                   # extends DEC-074 (three tags it left out) and DEC-109; both stay active
 superseded_by: null
-status: proposed                   # proposed at SPEC-104's design, 2027-01-01
+status: accepted                   # proposed at SPEC-104's design, 2027-01-01; accepted at its ship, 2027-01-01, with items 4 and 6 corrected
 deciders: [claude, jysf]
 
 affected_scope:
@@ -82,17 +82,28 @@ tags:
    Apart from `BayerGreenSplit`'s, the checks join step 6b, and that whole step stays in tag
    order. Four new error reasons go at the end of `WriteInputError`.
 4. **Shape only.** As in DEC-109 item 3, a well-formed value is written even where
-   dng_validate complains. Measured: a zero `DefaultScale`, or a `BestQualityScale` below 1,
-   is an Error; a zero `ShadowScale`, or an `AntiAliasStrength` of 2, is a Warning. The docs
-   list them.
+   dng_validate complains. Measured: a zero `DefaultScale`, a `BestQualityScale` below 1, or
+   2147483647 in either, is an Error; a zero `ShadowScale`, or an `AntiAliasStrength` above 1
+   (2, 3/2 and 2147483647/2147483646 were tried), is a Warning. The docs list them as the ones
+   we know of, not as a complete list.
+
+   *Widened at the ship (SPEC-104 FU-3)* from what the verify measured.
 5. **`DefaultUserCrop` follows `DefaultCrop`.** Its values are fractions of the default crop.
    The two whole-area framings write a different default crop, so there it would name other
    pixels. It is written only under `StandardCrop`, and always checked, like
    `WriteOptions::default_crop`.
-6. **`RawDataUniqueID` is the caller's.** It names the capture, not the bytes, so the writer
-   neither computes nor defaults it. The docs say when to copy it: only when the written
-   samples are the source's raw data. A caller who changed the samples gives a new one, or
-   none.
+6. **`RawDataUniqueID` is the caller's.** The DNG text makes it an identifier for the raw
+   image data in the file. The writer neither computes nor defaults it. The docs say when to
+   copy it: only when **all** of the source's raw samples are written, unchanged. `FullSensor`
+   always keeps them all. The other two framings cut off whatever lies outside the active
+   area, and a cut file holds less raw data than its source. A caller who changed or cut the
+   samples gives a new ID, or none. The writer does not enforce this, because it never sees
+   the source.
+
+   *Settled at the ship (SPEC-104 FU-1).* This item first said "the source's raw data" and
+   left a cut open, while the rustdoc said a cut keeps the ID. The DNG text does not mention
+   a cut. This is the stricter reading: a reader that matches files by ID never takes a cut
+   file for the whole one.
 7. **`LinearizationTable` is written, but irradiance will not develop the file.** DEC-077 §2
    refuses any file that carries one. The docs say so beside the field. The levels are then
    in linearised units, as the DNG text has it. The writer never applies the table.
@@ -133,8 +144,9 @@ rules. Class 4, black box: dng_validate 1.7.1's output. No SDK source was read.
 
 - Nine public fields, one public type and four error reasons, all additive.
 - A write that gives none of the nine is byte-identical to before.
-- SPEC-105 decides whether its builder copies `RawDataUniqueID`, and what it does with a
-  source `LinearizationTable`.
+- SPEC-105 decides whether its builder copies `RawDataUniqueID` where item 6 allows it, and
+  what it does with a source `LinearizationTable`. It must pass a source's default crop along
+  with its user crop, because the fractions are of that crop (item 5).
 - A caller can write a file irradiance itself will not develop (item 7).
 
 ## Validation
