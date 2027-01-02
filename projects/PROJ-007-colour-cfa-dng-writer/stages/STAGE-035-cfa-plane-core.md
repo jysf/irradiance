@@ -86,9 +86,10 @@ and every later converter need exactly this. The held colour DNGs give it an exa
   shipped).
 - **Develop equality.** `develop_color_into` on the written file equals the source's develop
   at the same framing. The Pixels' `GainMap` (`OpcodeList2`) and the Q2's `WarpRectilinear`
-  are included. One exception, measured at SPEC-103's design (DEC-109 item 6): at
-  `FullActiveArea`, a source that stores pixels outside its active area may differ in the
-  outermost 3 rows and columns.
+  are included. One exception (DEC-109 item 6): under a framing that cuts, a source
+  that stores pixels outside its active area may differ near that area's edge. On the held
+  files that is `FullActiveArea` only, on the 5D3 and the D300S, within the outermost 3 rows
+  and columns. *Widened 2027-01-01 at SPEC-103's ship (FU-1).*
 - **Acceptance.** dng_validate 1.7.1 gives no Error on any output. It gives no Warning at
   `StandardCrop`, and at `FullSensor` and `FullActiveArea` only its four "Too little padding"
   warnings: those framings' crop is the whole active area by definition (DEC-090 item 6,
@@ -121,13 +122,13 @@ and every later converter need exactly this. The held colour DNGs give it an exa
 Format: `- [status] SPEC-ID (cycle) — one-line summary`
 
 - [x] SPEC-102 (shipped on 2026-12-31) — [M] CFA plane core: `CfaPattern` on `WriteOptions` (`None` is the existing mono write), the four CFA tags for the 2×2 Bayer phases, `ColorMatrix1` (required) and `AsShotNeutral` (moved here from SPEC-103: dng_validate fails a CFA file without `ColorMatrix1`), RATIONAL `BlackLevel`, all three framings with the phase kept, `FixBadPixelsConstant` refused under an odd-origin cut, mono pins, fuzz, held-file round trip and dng_validate. DEC-090. Refreshed 2026-12-31 for DEC-099
-- [ ] SPEC-103 (build) — [S] Colour tags as typed options (`ColorMatrix1` and `AsShotNeutral` moved to SPEC-102): `ColorMatrix2`, `CalibrationIlluminant1/2`, `ForwardMatrix1/2`, `CameraCalibration1/2` and both signatures, `AnalogBalance`, checked to DEC-078's shapes; develop equality through `develop_color_into` on held files at each framing. DEC-109: no `AsShotWhiteXY`, no raw digest, shape checks only
+- [x] SPEC-103 (shipped on 2027-01-01) — [S] Colour tags as typed options (`ColorMatrix1` and `AsShotNeutral` moved to SPEC-102): `ColorMatrix2`, `CalibrationIlluminant1/2`, `ForwardMatrix1/2`, `CameraCalibration1/2` and both signatures, `AnalogBalance`, checked to DEC-078's shapes; develop equality through `develop_color_into` on held files at each framing. DEC-109: no `AsShotWhiteXY`, no raw digest, shape checks only
 - [ ] SPEC-104 (frame) — [S] Rendering and profile tags the held files carry: `DefaultScale`, `BestQualityScale`, `BayerGreenSplit`, `AntiAliasStrength`, `ShadowScale`, `NoiseProfile`, `ProfileName`, `ProfileEmbedPolicy`, and the opaque profile tables (`ProfileHueSatMap*`, `ProfileLookTable*`, `ProfileToneCurve`) as length-checked payloads. **May be M** if the tables need per-tag shape rules; split at design if so
 
 - [ ] SPEC-105 (frame) — [S] `WriteOptions` from a `Sensor` (mono and CFA): geometry, levels, CFA, colour and rendering tags and opcode lists filled from a parsed source at a framing, never the digest or private tags. A DEC for the policy calls (white level when absent, `BlackLevelRepeatDim` narrowing, masked areas only at full sensor, malformed tags left out as DEC-078 reads them). The re-wrap oracle then uses it
 - [ ] SPEC-106 (frame) — [S] STAGE-035 follow-ups, bundled: whatever the verifies find, as SPEC-094 did. Reserve, not a known spec
 
-**Count:** 1 shipped / 4 active / 0 pending
+**Count:** 2 shipped / 3 active / 0 pending
 
 **Estimate.** Specs about 100M (35 + 25 + 15 + 15 + 10), orchestration about 65M: about 165M / $120.
 

@@ -381,6 +381,10 @@ fn ac5_every_colour_refusal_is_typed() {
         let mut o = full_options(&RGGB);
         set(&mut o, &longest);
         assert!(written_len(&samples, W, H, &o, BUDGET).is_ok(), "{field}");
+        // Each signature is checked on its own, without the other.
+        let mut o = cfa_options(&RGGB);
+        set(&mut o, "\n");
+        assert_refused(&format!("{field} alone"), &o, E::InvalidAscii { field });
     }
 
     // Without a CFA every tag is refused, whatever its value.
@@ -659,10 +663,14 @@ fn ac5_shape_only_inputs_still_write() {
         o.calibration_illuminant_1 = None;
         writes("illuminant 2 alone", &o);
     }
+    // An empty signature, and spaces at either end: trimming one could change
+    // whether the two signatures match.
     for (field, set) in SIGNATURES {
-        let mut o = full_options(&RGGB);
-        set(&mut o, "");
-        writes(field, &o);
+        for text in ["", " com.example", "com.example ", " "] {
+            let mut o = full_options(&RGGB);
+            set(&mut o, text);
+            writes(&format!("{field} {text:?}"), &o);
+        }
     }
 
     // DEC-109 item 3's four inputs, which dng_validate complains about.

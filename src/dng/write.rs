@@ -146,8 +146,11 @@
 //!
 //! The colour tags (`DEC-109`) are everything
 //! [`crate::color::develop_color_into`] reads, so a file re-written with all
-//! the tags its source carries develops like its source
-//! ([`Framing::FullActiveArea`] has the one exception).
+//! the tags its source carries develops like its source. The one exception is
+//! near the active area's edge, under a framing that cuts, when the source
+//! stores pixels outside its active area: the source's develop reads them and
+//! the written file no longer has them. [`Framing::FullActiveArea`] says how
+//! far that reaches. [`Framing::FullSensor`] cuts nothing and has no exception.
 //!
 //! Values are written as given and only their shape is checked: the counts
 //! above, no zero denominator, both parts of every `AnalogBalance` and
@@ -156,13 +159,17 @@
 //! together is not checked. These four inputs are written, and Adobe's
 //! `dng_validate` complains about each:
 //!
-//! - `ColorMatrix2` without two different, known illuminants: a warning
-//!   ("Invalid CalibrationIlluminant pair"). The develop then uses the first
-//!   illuminant alone.
-//! - Both illuminants given and one of them 0 (unknown): the same warning.
+//! - `ColorMatrix2` with an illuminant missing, or with two equal ones: a
+//!   warning ("Invalid CalibrationIlluminant pair").
+//! - `ColorMatrix2` with an illuminant of 0 (unknown): the same warning.
 //! - A colour matrix or a calibration that cannot be inverted: an error.
-//! - A `ForwardMatrix` that does not map equal camera values to D50 white: an
-//!   error.
+//! - A `ForwardMatrix1` that does not map equal camera values to D50 white: an
+//!   error. So is such a `ForwardMatrix2`, but only beside `ColorMatrix2` and
+//!   both illuminants.
+//!
+//! In the first two cases the develop uses the first illuminant alone. It does
+//! the same for an illuminant code it does not know (255, say), and there
+//! `dng_validate` does not warn.
 //!
 //! The develop applies `CameraCalibration1` and `CameraCalibration2` only when
 //! the two signatures are equal, and an absent signature counts as an empty
