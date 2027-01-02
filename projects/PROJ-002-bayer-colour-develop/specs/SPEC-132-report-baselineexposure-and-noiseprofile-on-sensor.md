@@ -6,7 +6,7 @@
 task:
   id: SPEC-132
   type: story                      # epic | story | task | bug | chore
-  cycle: design                    # frame | design | build | verify | ship
+  cycle: verify  # frame | design | build | verify | ship
   blocked: false
   priority: medium                 # critical | high | medium | low
   complexity: S                    # XS | S | M | L | XL | XXL — the EXPECTED size, set at design
@@ -77,10 +77,20 @@ cost:
       estimated_usd: null
       recorded_at: 2026-12-31
       notes: "Main-loop design in the R4 orchestrating session (framing, exiftool and dng_validate probes over the corpus, DEC-110, HANDOFF-280); not separately metered. Its spend is counted once, in STAGE-049's orchestration_cost, at the stage close."
+    - cycle: build
+      handoff: HANDOFF-280
+      agent: claude-opus-5-5
+      interface: other
+      basis: transcript
+      tokens_total: 17805245
+      estimated_usd: 13.30
+      duration_minutes: 40
+      recorded_at: 2027-01-01
+      notes: "A FLOOR measured over transcript 40e315f0-7051-4a57-a203-5c8eb346730b.jsonl (the session id in this session's tasks path) after the PR was opened, before the handback commit: 83 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents. Input 168, cache-creation 250,455 (all 1-hour), cache-read 17,472,485, output 82,137, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The handback commit and push come after. Spec deviations: AC9's quoted -1.0 is an arithmetic slip (the test asserts the expression, -0.5); AC3, AC6 and AC10 are red on the stub, not green, and AC12's tool-free control is green on it."
   totals:
-    tokens_total: 0
-    estimated_usd: 0
-    session_count: 0
+    tokens_total: 17805245
+    estimated_usd: 13.30
+    session_count: 2
 ---
 
 # SPEC-132: Report `BaselineExposure` and `NoiseProfile` on `Sensor`

@@ -18,7 +18,7 @@ handoff:
   from_role: architect
   to_role: implementer             # implementer | verifier
   created_at: 2026-12-31
-  status: pending                  # pending | accepted | completed | rejected
+  status: completed                # pending | accepted | completed | rejected
 
 task:
   spec_id: SPEC-132
@@ -46,18 +46,18 @@ repo:
 # write why in `notes` — then set `cost.metering_source: none` in
 # .repo-context.yaml so the gate stops asking. Do not invent a number.
 handback:
-  status: null                     # completed | blocked | rejected
-  agent: null                      # the model that ACTUALLY ran (message.model) —
+  status: completed                # completed | blocked | rejected
+  agent: claude-opus-5-5           # the model that ACTUALLY ran (message.model) —
                                    #   to_agent above is a prediction from tier_map
   verdict: null                    # verify handoffs: approved | punch-list | rejected
-  basis: null                      # transcript | agent-result | slash-cost | api-usage | estimate
-  tokens_total: null               # REAL combined count — what cost-audit reads
-  estimated_usd: null              # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
-  duration_minutes: null
-  branch: null
-  pr: null
-  completed_at: null               # YYYY-MM-DD
-  notes: null                      # if unusual; double-quote it — an unquoted " #" starts a YAML comment
+  basis: transcript                # transcript | agent-result | slash-cost | api-usage | estimate
+  tokens_total: 17805245           # REAL combined count — what cost-audit reads
+  estimated_usd: 13.30             # per component at `agent`'s rates (docs/cost-tracking.md "Pricing")
+  duration_minutes: 40
+  branch: feat/spec-132-exposure-noise-metadata
+  pr: 564
+  completed_at: 2027-01-01         # YYYY-MM-DD
+  notes: "A FLOOR measured over transcript 40e315f0-7051-4a57-a203-5c8eb346730b.jsonl (the session id in this session's tasks path) after the PR was opened, before the handback commit: 83 unique message.ids, largest output_tokens each, all claude-opus-5-5, no subagents. Input 168, cache-creation 250,455 (all 1-hour), cache-read 17,472,485, output 82,137, priced at 5 and 25 USD per million, cache reads 0.1x, 1-hour writes 2x. The handback commit and push come after. Spec deviations: AC9's quoted -1.0 is an arithmetic slip (the test asserts the expression, -0.5); AC3, AC6 and AC10 are red on the stub, not green, and AC12's tool-free control is green on it."   # if unusual; double-quote it — an unquoted " #" starts a YAML comment
 ---
 
 # HANDOFF-280: Build SPEC-132, report `BaselineExposure` and `NoiseProfile` on `Sensor`
@@ -180,38 +180,63 @@ this — it transcribes it. The reflection questions are part of completion.*
 
 ### Execution notes
 
-- **Branch / PR:** [link]
-- **Completed at:** YYYY-MM-DD
-- **All acceptance criteria met?** yes/no (if no, explain)
-- **For `verify`:** the verdict — ✅ APPROVED (at commit SHA) / ⚠ PUNCH LIST / ❌ REJECTED
+- **Branch / PR:** `feat/spec-132-exposure-noise-metadata`, https://github.com/jysf/irradiance/pull/564
+- **Completed at:** 2027-01-01
+- **All acceptance criteria met?** Yes, AC1 to AC15. There are three notes on the spec's own text under "Deviations".
+- **Commits:** `ac34890e` adds the stub and the tests (red). `7f7a819a` adds the reads, `doubles`, `irr ifd`, the fuzz calls and seeds, the ledger row and the changelog. `465faa2d` advances the cycle.
+- **Probes:** Every value in the spec's `## Implementation Context` was re-checked against exiftool 13.55 on the 13 manifest DNGs before the fixture was committed. All of them agreed, including the Pixel 3a having its profile in `IFD0` only.
+- **Red first:** `tests/exposure_noise.rs` had 17 failing and 1 passing on the stub. The one passing test, `exposure_in_sensor_ifd_only_is_absent`, is green by design. Oracle tier B had 2 failing. The first failure was `L1021223.DNG: baseline_exposure: ours=None, theirs=Some((0, 100))`.
+- **Mutants:** each was applied by hand, run against its named test, then reverted. All went red:
+  - M1 (exposure from the sensor IFD): `exposure_reads_verbatim_from_ifd0`.
+  - M2 (reduce the rational): the same test, where 25/100 read as 1/4.
+  - M3 (no zero-denominator check): `exposure_malformed_shapes_cost_the_field`, where 1/0 was kept.
+  - M4 (profile from `IFD0` first): `noise_profile_sensor_ifd_wins`.
+  - M5 (no `IFD0` fallback): `noise_profile_falls_back_to_ifd0`, and on the corpus `pixel_3a_noise_profile_comes_from_ifd0`.
+  - M6 (scale and offset swapped): `noise_profile_reads_bits_exactly`.
+  - M7 (always little-endian): the big-endian half of `noise_profile_reads_bits_exactly`.
+  - M8 (any even count): `noise_profile_malformed_shapes_cost_the_field`, on count 0. A variant that excludes 0 is red on "count 4 on a 3-plane CFA".
+  - M9 (`scale >= 0`): the same test, on `scale == 0.0`.
+  - M10 (`offset > 0`): `noise_profile_reads_bits_exactly`, where a -0.0 offset was refused.
+  - M11 (no finiteness check): `noise_profile_malformed_shapes_cost_the_field`, on a +inf scale.
+  - M12 (record on recovery): `noise_profile_recovered_from_ifd0_is_not_recorded`.
+  - M13 (ev ignores the offset): `baseline_exposure_ev_is_exact`, on -1/2 + 1/2.
+  - M14 (ev in f32): the same test, on 1/3.
+  - M15 (`for_plane` never broadcasts): `for_plane_broadcasts_one_and_indexes_many`, on plane 1.
+  - M16 (`srgb_linear_plane_f32_into` scaled by 2^ev): `new_tags_change_no_develop_output`, on the RGGB fixture.
+- **Gates:** all pass.
+  - `just test` with `IRRADIANCE_CORPUS_DIR` set: 1,541 passed, 0 failed, 1 ignored. Tier B covered all 13 DNGs.
+  - `just lint`, `lint-ci`, `lint-no-allow`, `lint-fuzz`, `fmt-check`, `doc-check`, `wasm-check`, `msrv`, `validate` and `decisions-index --check`: all passed.
+  - `just semver-check-offline 0.3.2 minor` (cached released baseline 0.3.2): 202 checks pass, "no semver update required".
+  - `just fuzz-seeds`: left the tree clean.
+  - `just fuzz 60` (the `ifd` target): 2,064,381 runs in 61 s, nothing found.
+- **Moved assertions:** none. No determinism pin or hash changed.
 
 ### Cost self-report
 
-Mirror what you put in the `handback:` front-matter, and say where the number
-came from. **This is the number that lands in the spec** — the orchestrator
-transcribes it via `just handback-sync`, it does not estimate it.
-
-- **Tokens (total):** <real number, or null + why>
-- **Estimated USD:** <number, or null>
-- **Duration (minutes):** <estimate>
-- **Source of the number:** `/cost` | API `usage` | harness report | none available
+- **Tokens (total):** 17,805,245. This is a floor, taken before the handback commit.
+- **Estimated USD:** 13.30
+- **Duration (minutes):** 40
+- **Source of the number:** The session transcript `40e315f0-7051-4a57-a203-5c8eb346730b.jsonl`, deduplicated by message.id with the largest output_tokens each (`basis: transcript`).
 
 ### Drift and new artifacts
 
 - **New decisions emitted:**
-  - `DEC-NNN` — <title> (if any)
+  - None. `DEC-110` was proposed at design.
 - **Deviations from spec:**
-  - [list]
+  - AC9 quotes "`-1.0` for `-1/2` with a malformed offset", but -1/2 + 0 = -0.5. The test asserts the expression the spec fixes, which is -0.5.
+  - The spec says AC3, AC6 and AC10 are green on the stub. They were red, because AC3 and AC6 also assert "recorded exactly once", and the AC10 test first checks that its fixture carries the tags. AC12's control was green on the stub, because it is tool-free and built by hand from the probed table, so it cannot depend on the reader. The spec listed it as red.
+  - AC6's "NaN, +inf, -inf" is covered by four fixtures: a NaN scale, a +inf scale, a +inf offset and a -inf offset. A +inf offset is the only case that needs the finiteness check.
+  - `ac34890e` also broke compilation of the lib unit tests, because the `Sensor` literals in `src/{color,demosaic,develop,plane}.rs` needed the new fields. `7f7a819a` fixed this.
 - **Follow-up work identified:**
-  - [any new specs that should be added to the stage's backlog]
+  - None new.
 
 ### Reflection (3 questions, short answers)
 
 1. **What was unclear in the spec or handoff that slowed you down?**
-   — <answer>
+   — The stub-colour claims (which tests are green on the stub) didn't match the ACs' own "recorded exactly once" clauses, and the AC9 arithmetic slip. Neither blocked the work.
 
 2. **Was there a constraint or decision that should have been listed but wasn't?**
-   — <answer>
+   — The in-crate unit-test `Sensor` literals in four other `src/` files. Every new `Sensor` field touches them, even though the spec lists only `src/ifd.rs`.
 
 3. **If you did this task again, what would you do differently?**
-   — <answer>
+   — I would add the new fields to the in-crate test literals in the stub commit, so every commit compiles.

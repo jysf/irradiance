@@ -10,6 +10,16 @@ the patch lane files fixes here (`[Unreleased] → Fixed`), and a release spec
 
 ### Added
 
+- **`Sensor` reports `BaselineExposure`, `BaselineExposureOffset` and `NoiseProfile`**
+  (SPEC-132, PROJ-002, DEC-110; IR-REVIEW-01 R4). Three new fields, as the file writes them:
+  `baseline_exposure` and `baseline_exposure_offset` (`Option<Rational>`, from `IFD0`, not
+  reduced) and `noise_profile` (`Option<NoiseProfile>`, from the sensor IFD, else `IFD0`, each
+  `f64` bit for bit). `NoiseProfile::for_plane` returns a plane's `NoiseFunction`, and
+  `Sensor::baseline_exposure_ev()` returns the total in stops, for a caller to pass to
+  `tone::ToneMapOptions::exposure` as `2f64.powf(ev)`. New constants `TAG_BASELINE_EXPOSURE`,
+  `TAG_BASELINE_EXPOSURE_OFFSET` and `TAG_NOISE_PROFILE`. A malformed tag costs its field and
+  is listed in `malformed_tags`; it never fails the file. Nothing in irradiance applies the
+  values, so every develop, tone and writer output is unchanged. `irr ifd` prints them.
 - **The DNG writer writes a Bayer colour plane** (SPEC-102, PROJ-007, DEC-090; feature
   `write`). `WriteOptions::cfa` takes a borrowed `dng::write::CfaPattern`
   (`CfaPattern::new(repeat_dim, pattern)`, plane colours red, green, blue by default), and
