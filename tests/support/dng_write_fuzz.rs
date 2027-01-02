@@ -39,12 +39,14 @@
 //! | 1 + 2n | each flagged rational list, in the flags' order: count (`% 17`), then numerator, denominator as `i8` |
 //! | 2 | colour flags (`SPEC-103`, if flagged), `u16` LE: bit 0 `ColorMatrix2`, 1/2 `CameraCalibration1/2`, 3 `AnalogBalance`, 4/5 `CalibrationIlluminant1/2`, 6 `CameraCalibrationSignature`, 7 `ProfileCalibrationSignature`, 8/9 `ForwardMatrix1/2` |
 //! | 1 + 2n, 2 or 1 + n | each flagged colour tag, in the flags' order: a rational list as above; an illuminant, `u16` LE; a signature's length, bytes |
+//! | 2 | raw-tag flags (`SPEC-104`, if the colour flags' bit 10 is set), `u16` LE: bit 0 `LinearizationTable`, 1 `DefaultScale`, 2 `BayerGreenSplit`, 3 `AntiAliasStrength`, 4 `ShadowScale`, 5 `BestQualityScale`, 6 `RawDataUniqueID`, 7 `NoiseProfile`, 8 `DefaultUserCrop` |
+//! | 1 + 2n, 4, 4, 2, 2, 2, 16, 1 + 16n, 8 | each flagged raw-image tag, in the flags' order: the table's count, then each as `u16` LE; each rational's numerator, denominator as `i8`; the split, `u32` LE; the ID; the function count (`% 5`), then each scale and offset as `f64` bits, LE |
 //! | rest | samples, `u16` LE, repeated to fill the plane |
 #![allow(dead_code)]
 
 use irradiance::dng::write::{CfaPattern, ExifBlock, JpegPreview, JpegPreviewColor};
 use irradiance::dng::write::{Framing, WriteOptions};
-use irradiance::ifd::{ActiveArea, DefaultCropOrigin, DefaultCropSize, Rational};
+use irradiance::ifd::{ActiveArea, DefaultCropOrigin, DefaultCropSize, NoiseFunction, Rational};
 
 /// One decoded case, owning everything [`Case::options`] borrows.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -90,6 +92,23 @@ pub struct Case {
     pub black_level_exact: Option<Vec<[i8; 2]>>,
     /// `SPEC-103`'s ten colour options.
     pub colour: ColourCase,
+    /// `SPEC-104`'s nine raw-image options.
+    pub raw_tags: RawTagCase,
+}
+
+/// `DEC-111` item 2's nine options, owned. In the two lists, `None` and an
+/// empty list both leave the option empty.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RawTagCase {
+    pub linearization_table: Option<Vec<u16>>,
+    pub default_scale: Option<[[i8; 2]; 2]>,
+    pub bayer_green_split: Option<u32>,
+    /// `AntiAliasStrength`, `ShadowScale`, `BestQualityScale`.
+    pub scales: [Option<[i8; 2]>; 3],
+    pub raw_data_unique_id: Option<[u8; 16]>,
+    /// Scale and offset of each function, as `f64` bits.
+    pub noise_profile: Option<Vec<[u64; 2]>>,
+    pub default_user_crop: Option<[[i8; 2]; 4]>,
 }
 
 /// `DEC-109` item 1's ten options, owned. In the lists, `None` and an empty
@@ -141,17 +160,19 @@ pub struct Owned {
     pub analog_balance: Vec<Rational>,
     pub signatures: [Option<String>; 2],
     pub forward_matrices: [Vec<Rational>; 2],
+    pub noise_profile: Vec<NoiseFunction>,
 }
 
 /// An optional rational list, widened; absent is empty.
 fn widen(list: &Option<Vec<[i8; 2]>>) -> Vec<Rational> {
-    list.iter()
-        .flatten()
-        .map(|&[n, d]| Rational {
-            num: i32::from(n),
-            den: i32::from(d),
-        })
-        .collect()
+    list.iter().flatten().map(|&v| rational(v)).collect()
+}
+
+fn rational([n, d]: [i8; 2]) -> Rational {
+    Rational {
+        num: i32::from(n),
+        den: i32::from(d),
+    }
 }
 
 fn rect(r: [u8; 4]) -> ActiveArea {
@@ -196,6 +217,16 @@ impl Case {
                 .each_ref()
                 .map(|s| s.as_ref().map(|b| String::from_utf8_lossy(b).into_owned())),
             forward_matrices: self.colour.forward_matrices.each_ref().map(widen),
+            noise_profile: self
+                .raw_tags
+                .noise_profile
+                .iter()
+                .flatten()
+                .map(|&[scale, offset]| NoiseFunction {
+                    scale: f64::from_bits(scale),
+                    offset: f64::from_bits(offset),
+                })
+                .collect(),
         }
     }
 
@@ -244,12 +275,7 @@ impl Case {
         o.copyright = copyright.as_deref();
         o.localized_camera_model = localized.as_deref();
         o.camera_serial_number = serial.as_deref();
-        let hint = |h: Option<[i8; 2]>| {
-            h.map(|[n, d]| Rational {
-                num: i32::from(n),
-                den: i32::from(d),
-            })
-        };
+        let hint = |h: Option<[i8; 2]>| h.map(rational);
         o.baseline_exposure = hint(self.hints[0]);
         o.baseline_noise = hint(self.hints[1]);
         o.baseline_sharpness = hint(self.hints[2]);
@@ -284,6 +310,16 @@ impl Case {
         o.profile_calibration_signature = owned.signatures[1].as_deref();
         o.forward_matrix_1 = &owned.forward_matrices[0];
         o.forward_matrix_2 = &owned.forward_matrices[1];
+        let raw = &self.raw_tags;
+        o.linearization_table = raw.linearization_table.as_deref().unwrap_or(&[]);
+        o.default_scale = raw.default_scale.map(|v| v.map(rational));
+        o.bayer_green_split = raw.bayer_green_split;
+        o.anti_alias_strength = hint(raw.scales[0]);
+        o.shadow_scale = hint(raw.scales[1]);
+        o.best_quality_scale = hint(raw.scales[2]);
+        o.raw_data_unique_id = raw.raw_data_unique_id;
+        o.noise_profile = &owned.noise_profile;
+        o.default_user_crop = raw.default_user_crop.map(|v| v.map(rational));
         o
     }
 }
@@ -323,16 +359,50 @@ impl Reader<'_> {
         let n = self.u8() % 17;
         (0..n).map(|_| [self.u8() as i8, self.u8() as i8]).collect()
     }
-    fn colour(&mut self) -> ColourCase {
+    fn array<const N: usize>(&mut self) -> [u8; N] {
+        core::array::from_fn(|_| self.u8())
+    }
+    fn i8_pairs<const N: usize>(&mut self) -> [[i8; 2]; N] {
+        core::array::from_fn(|_| [self.u8() as i8, self.u8() as i8])
+    }
+    fn colour(&mut self) -> (ColourCase, RawTagCase) {
         let flags = self.u16();
         let on = |n: u16| flags & (1 << n) != 0;
-        ColourCase {
+        let colour = ColourCase {
             color_matrix_2: on(0).then(|| self.rationals()),
             calibrations: [1, 2].map(|n| on(n).then(|| self.rationals())),
             analog_balance: on(3).then(|| self.rationals()),
             illuminants: [4, 5].map(|n| on(n).then(|| self.u16())),
             signatures: [6, 7].map(|n| on(n).then(|| self.bytes())),
             forward_matrices: [8, 9].map(|n| on(n).then(|| self.rationals())),
+        };
+        // SPEC-104: the word's next spare bit, which no earlier seed sets.
+        let raw_tags = if on(10) {
+            self.raw_tags()
+        } else {
+            RawTagCase::default()
+        };
+        (colour, raw_tags)
+    }
+    fn raw_tags(&mut self) -> RawTagCase {
+        let flags = self.u16();
+        let on = |n: u16| flags & (1 << n) != 0;
+        RawTagCase {
+            linearization_table: on(0).then(|| {
+                let n = self.u8();
+                (0..n).map(|_| self.u16()).collect()
+            }),
+            default_scale: on(1).then(|| self.i8_pairs()),
+            bayer_green_split: on(2).then(|| u32::from_le_bytes(self.array())),
+            scales: [3, 4, 5].map(|n| on(n).then(|| self.i8_pairs::<1>()[0])),
+            raw_data_unique_id: on(6).then(|| self.array()),
+            noise_profile: on(7).then(|| {
+                let n = self.u8() % 5;
+                (0..n)
+                    .map(|_| [(); 2].map(|()| u64::from_le_bytes(self.array())))
+                    .collect()
+            }),
+            default_user_crop: on(8).then(|| self.i8_pairs()),
         }
     }
     fn rest(&self) -> &[u8] {
@@ -389,10 +459,10 @@ pub fn decode(data: &[u8]) -> Case {
     let as_shot_neutral = (preview_flags & 32 != 0).then(|| r.rationals());
     let black_level_exact = (preview_flags & 64 != 0).then(|| r.rationals());
     // SPEC-103: the byte's last spare bit, which no earlier seed sets.
-    let colour = if preview_flags & 128 != 0 {
+    let (colour, raw_tags) = if preview_flags & 128 != 0 {
         r.colour()
     } else {
-        ColourCase::default()
+        Default::default()
     };
 
     let pixels = (width * height) as usize;
@@ -447,6 +517,7 @@ pub fn decode(data: &[u8]) -> Case {
         as_shot_neutral,
         black_level_exact,
         colour,
+        raw_tags,
     }
 }
 
@@ -537,6 +608,7 @@ pub fn encode(c: &Case) -> Vec<u8> {
         out.push(*n as u8);
         out.push(*d as u8);
     }
+    let has_colour_word = c.colour != ColourCase::default() || c.raw_tags != RawTagCase::default();
     let mut preview_flags = 0u8;
     for (n, on) in [
         c.preview.is_some(),
@@ -546,7 +618,7 @@ pub fn encode(c: &Case) -> Vec<u8> {
         c.color_matrix_1.is_some(),
         c.as_shot_neutral.is_some(),
         c.black_level_exact.is_some(),
-        c.colour != ColourCase::default(),
+        has_colour_word,
     ]
     .into_iter()
     .enumerate()
@@ -578,8 +650,8 @@ pub fn encode(c: &Case) -> Vec<u8> {
     {
         push_rationals(&mut out, list);
     }
-    if c.colour != ColourCase::default() {
-        push_colour(&mut out, &c.colour);
+    if has_colour_word {
+        push_colour(&mut out, &c.colour, &c.raw_tags);
     }
     for s in &c.samples {
         out.extend_from_slice(&s.to_le_bytes());
@@ -595,7 +667,7 @@ fn push_rationals(out: &mut Vec<u8>, list: &[[i8; 2]]) {
 }
 
 /// The colour flags word and the flagged tags, as `Reader::colour` reads them.
-fn push_colour(out: &mut Vec<u8>, c: &ColourCase) {
+fn push_colour(out: &mut Vec<u8>, c: &ColourCase, raw: &RawTagCase) {
     let present = [
         c.color_matrix_2.is_some(),
         c.calibrations[0].is_some(),
@@ -607,12 +679,9 @@ fn push_colour(out: &mut Vec<u8>, c: &ColourCase) {
         c.signatures[1].is_some(),
         c.forward_matrices[0].is_some(),
         c.forward_matrices[1].is_some(),
+        *raw != RawTagCase::default(),
     ];
-    let flags = (0u16..)
-        .zip(present)
-        .filter(|&(_, on)| on)
-        .fold(0u16, |flags, (n, _)| flags | 1 << n);
-    out.extend_from_slice(&flags.to_le_bytes());
+    push_flags(out, &present);
     let before = [&c.color_matrix_2, &c.calibrations[0], &c.calibrations[1]];
     for list in before.into_iter().chain([&c.analog_balance]).flatten() {
         push_rationals(out, list);
@@ -625,6 +694,61 @@ fn push_colour(out: &mut Vec<u8>, c: &ColourCase) {
     }
     for list in c.forward_matrices.iter().flatten() {
         push_rationals(out, list);
+    }
+    if *raw != RawTagCase::default() {
+        push_raw_tags(out, raw);
+    }
+}
+
+/// A `u16` LE flags word, the first of `present` in bit 0.
+fn push_flags(out: &mut Vec<u8>, present: &[bool]) {
+    let flags = (0u16..)
+        .zip(present)
+        .filter(|&(_, on)| *on)
+        .fold(0u16, |flags, (n, _)| flags | 1 << n);
+    out.extend_from_slice(&flags.to_le_bytes());
+}
+
+/// The raw-tag flags word and the flagged tags, as `Reader::raw_tags` reads
+/// them. The table is capped at 255 entries and the noise profile at 4.
+fn push_raw_tags(out: &mut Vec<u8>, c: &RawTagCase) {
+    let present = [
+        c.linearization_table.is_some(),
+        c.default_scale.is_some(),
+        c.bayer_green_split.is_some(),
+        c.scales[0].is_some(),
+        c.scales[1].is_some(),
+        c.scales[2].is_some(),
+        c.raw_data_unique_id.is_some(),
+        c.noise_profile.is_some(),
+        c.default_user_crop.is_some(),
+    ];
+    push_flags(out, &present);
+    if let Some(table) = &c.linearization_table {
+        let kept = &table[..table.len().min(255)];
+        out.push(kept.len() as u8);
+        out.extend(kept.iter().flat_map(|v| v.to_le_bytes()));
+    }
+    let bytes = |v: &[[i8; 2]]| -> Vec<u8> { v.iter().flatten().map(|&b| b as u8).collect() };
+    if let Some(v) = &c.default_scale {
+        out.extend(bytes(v));
+    }
+    if let Some(v) = c.bayer_green_split {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    for v in c.scales.iter().flatten() {
+        out.extend(bytes(&[*v]));
+    }
+    if let Some(id) = &c.raw_data_unique_id {
+        out.extend_from_slice(id);
+    }
+    if let Some(functions) = &c.noise_profile {
+        let kept = &functions[..functions.len().min(4)];
+        out.push(kept.len() as u8);
+        out.extend(kept.iter().flatten().flat_map(|v| v.to_le_bytes()));
+    }
+    if let Some(v) = &c.default_user_crop {
+        out.extend(bytes(v));
     }
 }
 
@@ -669,6 +793,7 @@ pub fn baseline() -> Case {
         as_shot_neutral: None,
         black_level_exact: None,
         colour: ColourCase::default(),
+        raw_tags: RawTagCase::default(),
     }
 }
 
@@ -744,6 +869,26 @@ pub fn with_full_colour() -> Case {
             Some(rows([44, 40, 12, 23, 73, 4, 11, 0, 71])),
             Some(rows([38, 43, 15, 18, 77, 5, 7, 0, 76])),
         ],
+    };
+    c
+}
+
+/// [`with_cfa`] with all nine of `SPEC-104`'s raw-image tags, one noise
+/// function per colour plane and no two values alike.
+pub fn with_raw_tags() -> Case {
+    let mut c = with_cfa();
+    c.raw_tags = RawTagCase {
+        linearization_table: Some(vec![0, 1000, 8000, 30000, 65535]),
+        default_scale: Some([[3, 2], [1, 1]]),
+        bayer_green_split: Some(500),
+        scales: [Some([7, 10]), Some([4, 5]), Some([5, 4])],
+        raw_data_unique_id: Some(core::array::from_fn(|i| 0xA0 + i as u8)),
+        noise_profile: Some(
+            [[2.5e-4, 1.5e-7], [1.25e-4, -0.0], [3.75e-4, 2.5e-7]]
+                .map(|f: [f64; 2]| f.map(f64::to_bits))
+                .to_vec(),
+        ),
+        default_user_crop: Some([[1, 4], [1, 8], [3, 4], [7, 8]]),
     };
     c
 }

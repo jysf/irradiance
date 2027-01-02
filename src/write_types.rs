@@ -124,7 +124,9 @@ pub enum WriteInputError {
     /// denominator in `ColorMatrix1`, `ColorMatrix2`, `CameraCalibration1`,
     /// `CameraCalibration2`, `ForwardMatrix1` or `ForwardMatrix2`, or an
     /// `AnalogBalance` or `AsShotNeutral` value whose two parts are not both
-    /// positive.
+    /// positive. Also (`DEC-111` item 3) a zero denominator or a negative part
+    /// in `DefaultScale`, `AntiAliasStrength`, `ShadowScale`,
+    /// `BestQualityScale` or `DefaultUserCrop`.
     RationalInvalid {
         /// The DNG tag name of the field.
         field: &'static str,
@@ -212,13 +214,37 @@ pub enum WriteInputError {
     /// A colour tag was given without a CFA: a monochrome plane has none. That
     /// is any of `ColorMatrix1`, `ColorMatrix2`, `CameraCalibration1`,
     /// `CameraCalibration2`, `AnalogBalance`, `AsShotNeutral`,
-    /// `CalibrationIlluminant1`, `CalibrationIlluminant2`,
+    /// `BayerGreenSplit`, `CalibrationIlluminant1`, `CalibrationIlluminant2`,
     /// `CameraCalibrationSignature`, `ProfileCalibrationSignature`,
     /// `ForwardMatrix1` and `ForwardMatrix2`; the first given is named.
     ColorTagWithoutCfa {
         /// The DNG tag name of the field.
         field: &'static str,
     },
+    // SPEC-104's reasons, last for the same reason as SPEC-102's.
+    /// `LinearizationTable` was given with fewer than 2 entries or more than
+    /// 65536, the number a 16-bit sample can index (`DEC-111` item 3).
+    LinearizationTableLength {
+        /// The number of entries given.
+        actual: usize,
+    },
+    /// `NoiseProfile` has neither one function nor one per colour plane
+    /// (`DEC-111` item 3).
+    NoiseProfileCount {
+        /// The colour planes: the CFA's plane colours, or 1 without a CFA.
+        planes: usize,
+        /// The number of functions given.
+        actual: usize,
+    },
+    /// A `NoiseProfile` function holds a value that is not finite, a scale that
+    /// is not above 0, or an offset below 0 (`DEC-111` item 3).
+    NoiseProfileInvalid {
+        /// The first such function's position in the caller's list.
+        index: usize,
+    },
+    /// `DefaultUserCrop` is empty or inverted in an axis, or reaches past 1
+    /// (`DEC-111` item 3). Compared exactly, as fractions.
+    DefaultUserCropInvalid,
 }
 
 impl fmt::Display for WriteInputError {
@@ -283,6 +309,21 @@ impl fmt::Display for WriteInputError {
             WriteInputError::ColorTagWithoutCfa { field } => {
                 write!(f, "{field} was given without a colour filter array")
             }
+            WriteInputError::LinearizationTableLength { actual } => write!(
+                f,
+                "LinearizationTable holds {actual} entries, it must hold 2 to 65536"
+            ),
+            WriteInputError::NoiseProfileCount { planes, actual } => write!(
+                f,
+                "{actual} NoiseProfile function(s) given, {planes} colour plane(s) need one in all or one each"
+            ),
+            WriteInputError::NoiseProfileInvalid { index } => write!(
+                f,
+                "NoiseProfile function {index} needs a finite scale above 0 and a finite offset of at least 0"
+            ),
+            WriteInputError::DefaultUserCropInvalid => f.write_str(
+                "DefaultUserCrop must satisfy 0 <= top < bottom <= 1 and 0 <= left < right <= 1",
+            ),
             WriteInputError::MissingUniqueCameraModel => {
                 f.write_str("UniqueCameraModel is required and must not be empty or blank")
             }

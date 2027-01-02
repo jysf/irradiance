@@ -232,18 +232,35 @@ fn ac2_every_tag_at_once_stays_in_ascending_order() {
     o.linear_response_limit = Some(r(1, 1));
     o.preview = Some(preview);
     cfa::set_full_colour(&mut o);
+    cfa::set_raw_tags(&mut o);
+    o.bayer_green_split = Some(500);
     let tags: Vec<u16> = ifd0_entries(&write(&o)).iter().map(|e| e.0).collect();
+    // FullSensor has every tag but DefaultUserCrop (51125).
     assert_eq!(
         tags,
         [
             254, 256, 257, 258, 259, 262, 271, 272, 273, 274, 277, 278, 279, 284, 305, 306, 315,
             330, 700, 33421, 33422, 33432, 34665, 34853, 50706, 50707, 50708, 50709, 50710, 50711,
-            50713, 50714, 50717, 50719, 50720, 50721, 50722, 50723, 50724, 50727, 50728, 50730,
-            50731, 50732, 50734, 50735, 50778, 50779, 50829, 50830, 50931, 50932, 50964, 50965,
-            51008, 51009, 51022
+            50712, 50713, 50714, 50717, 50718, 50719, 50720, 50721, 50722, 50723, 50724, 50727,
+            50728, 50730, 50731, 50732, 50733, 50734, 50735, 50738, 50739, 50778, 50779, 50780,
+            50781, 50829, 50830, 50931, 50932, 50964, 50965, 51008, 51009, 51022, 51041
         ]
     );
     assert!(tags.is_sorted());
+
+    // StandardCrop has DefaultUserCrop, and neither margin tag.
+    o.framing = Framing::StandardCrop;
+    o.masked_areas = &[];
+    // The list-1 opcode has a Bayer phase an odd origin would shift.
+    o.active_area = Some(area(2, 4, 12, 18));
+    let cropped: Vec<u16> = ifd0_entries(&write(&o)).iter().map(|e| e.0).collect();
+    let mut want: Vec<u16> = tags
+        .into_iter()
+        .filter(|t| ![50829, 50830].contains(t))
+        .collect();
+    want.push(51125);
+    assert_eq!(cropped, want);
+    assert!(cropped.is_sorted());
 }
 
 /// `DEC-099`'s rule with a CFA: literals from DNG 1.7.1.0 Appendix A issue 7.

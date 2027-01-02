@@ -2,11 +2,12 @@
 //! (tier A) and `tests/dng_write_cfa_corpus.rs` (the tool oracles), and the
 //! byte patches both red-proofs use; and `SPEC-103`'s, the full colour-tag set
 //! and its pins, for `tests/dng_write_colour.rs` and its corpus sibling. All
-//! own-work values (`DEC-003`).
+//! own-work values (`DEC-003`). `SPEC-104`'s raw-image tags and pins are here
+//! too, for `tests/dng_write_raw_tags.rs` and its corpus sibling.
 #![allow(dead_code)]
 
 use irradiance::dng::write::{write_to_vec, CfaPattern, Framing, WriteOptions};
-use irradiance::ifd::{ActiveArea, DefaultCropOrigin, DefaultCropSize, Rational};
+use irradiance::ifd::{ActiveArea, DefaultCropOrigin, DefaultCropSize, NoiseFunction, Rational};
 
 pub const BUDGET: usize = 1 << 24;
 pub const MODEL: &str = "irradiance test mono";
@@ -212,6 +213,87 @@ pub fn colour_pins() -> [Pin; 3] {
     d3.len = 932;
 
     [d1, d2, d3]
+}
+
+// SPEC-104's made-up raw-image tags (its "Pre-registered bytes").
+pub const fn noise(scale: f64, offset: f64) -> NoiseFunction {
+    NoiseFunction { scale, offset }
+}
+
+pub const TABLE: [u16; 5] = [0, 1000, 8000, 30000, 65535];
+pub const DEFAULT_SCALE: [Rational; 2] = [r(3, 2), r(1, 1)];
+pub const ANTI_ALIAS_STRENGTH: Rational = r(7, 10);
+pub const SHADOW_SCALE: Rational = r(4, 5);
+pub const BEST_QUALITY_SCALE: Rational = r(5, 4);
+/// `A0` to `AF`.
+pub const UNIQUE_ID: [u8; 16] = [
+    0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0xA6, 0xA7, 0xA8, 0xA9, 0xAA, 0xAB, 0xAC, 0xAD, 0xAE, 0xAF,
+];
+pub const NOISE_1: [NoiseFunction; 1] = [noise(2.5e-4, 1.5e-7)];
+pub const NOISE_3: [NoiseFunction; 3] = [
+    noise(2.5e-4, 1.5e-7),
+    noise(1.25e-4, 0.0),
+    noise(3.75e-4, 2.5e-7),
+];
+pub const USER_CROP: [Rational; 4] = [r(1, 4), r(1, 8), r(3, 4), r(7, 8)];
+
+/// A valid mono write: the mono pin's options (`tests/dng_write.rs`, oracle 2's
+/// first output).
+pub fn mono_options() -> WriteOptions<'static> {
+    let mut o = WriteOptions::default();
+    o.unique_camera_model = Some(MODEL);
+    o.active_area = Some(margin_area());
+    o
+}
+
+/// All nine of `DEC-111`'s options but `BayerGreenSplit`, which needs a CFA.
+pub fn set_raw_tags(o: &mut WriteOptions<'_>) {
+    o.linearization_table = &TABLE;
+    o.default_scale = Some(DEFAULT_SCALE);
+    o.anti_alias_strength = Some(ANTI_ALIAS_STRENGTH);
+    o.shadow_scale = Some(SHADOW_SCALE);
+    o.best_quality_scale = Some(BEST_QUALITY_SCALE);
+    o.raw_data_unique_id = Some(UNIQUE_ID);
+    o.noise_profile = &NOISE_1;
+    o.default_user_crop = Some(USER_CROP);
+}
+
+/// E1, E2 and E3 (`SPEC-104`, Implementation Context): D1, C2 and the mono pin
+/// plus raw-image tags. Pre-registered from the independent builder, as
+/// [`pins`].
+pub fn raw_tag_pins() -> [Pin; 3] {
+    let [mut e1, ..] = colour_pins();
+    e1.name = "E1";
+    set_raw_tags(&mut e1.options);
+    e1.options.linearization_table = &[];
+    e1.options.bayer_green_split = Some(500);
+    e1.options.noise_profile = &NOISE_3;
+    // E1 is FullSensor, so its DefaultUserCrop must not be written.
+    e1.md5 = "f96e19ae60246c61dd20c3ff2b8abd39";
+    e1.len = 1780;
+
+    let [_, mut e2, _] = pins();
+    e2.name = "E2";
+    e2.options.linearization_table = &TABLE;
+    e2.options.bayer_green_split = Some(0);
+    e2.options.noise_profile = &NOISE_1;
+    e2.options.default_user_crop = Some(USER_CROP);
+    e2.md5 = "f20526eaf79c93419efb62d00c95c033";
+    e2.len = 878;
+
+    let mut o = mono_options();
+    set_raw_tags(&mut o);
+    o.linearization_table = &[0, 65535];
+    o.anti_alias_strength = Some(r(0, 1));
+    o.default_user_crop = Some([r(0, 1), r(0, 1), r(1, 1), r(1, 1)]);
+    let e3 = Pin {
+        name: "E3",
+        options: o,
+        md5: "341df5aca582bb8f7536c24a3b435730",
+        len: 748,
+        whole_area: false,
+    };
+    [e1, e2, e3]
 }
 
 pub fn write_pin(pin: &Pin) -> Vec<u8> {

@@ -1804,10 +1804,12 @@ fn write_seeds(
 /// with a preview (and one gray) and one per preview refusal; SPEC-118 adds
 /// two opcode-version cases and two opcode refusals; SPEC-102 adds five CFA
 /// writes and one per CFA, colour-tag and exact-level refusal; SPEC-103 adds
-/// one with every colour tag and one per new refusal shape.
+/// one with every colour tag and one per new refusal shape; SPEC-104 adds one
+/// with every raw-image tag and one per new refusal.
 fn dng_write_seeds() -> Vec<(&'static str, Vec<u8>)> {
     use dng_write_fuzz::{
-        baseline, bayer, encode, with_all_metadata, with_cfa, with_full_colour, with_preview, Case,
+        baseline, bayer, encode, with_all_metadata, with_cfa, with_full_colour, with_preview,
+        with_raw_tags, Case,
     };
     let with = |f: &dyn Fn(&mut Case)| {
         let mut c = baseline();
@@ -1831,6 +1833,11 @@ fn dng_write_seeds() -> Vec<(&'static str, Vec<u8>)> {
     };
     let with_colour = |f: &dyn Fn(&mut Case)| {
         let mut c = with_full_colour();
+        f(&mut c);
+        encode(&c)
+    };
+    let with_raw = |f: &dyn Fn(&mut Case)| {
+        let mut c = with_raw_tags();
         f(&mut c);
         encode(&c)
     };
@@ -2082,6 +2089,28 @@ fn dng_write_seeds() -> Vec<(&'static str, Vec<u8>)> {
         (
             "refuse-calibration-signature",
             with_colour(&|c| c.colour.signatures[1] = Some(b"caf\xe9".to_vec())),
+        ),
+        // SPEC-104: every raw-image tag, and one seed per new reason.
+        ("cfa-raw-tags", encode(&with_raw_tags())),
+        (
+            "refuse-linearization-table",
+            with_raw(&|c| c.raw_tags.linearization_table = Some(vec![7])),
+        ),
+        (
+            "refuse-noise-count",
+            with_raw(&|c| c.raw_tags.noise_profile = Some(vec![[1.0f64.to_bits(), 0]; 2])),
+        ),
+        (
+            "refuse-noise-value",
+            with_raw(&|c| {
+                if let Some(functions) = &mut c.raw_tags.noise_profile {
+                    functions[2] = [f64::NAN.to_bits(), 0];
+                }
+            }),
+        ),
+        (
+            "refuse-user-crop",
+            with_raw(&|c| c.raw_tags.default_user_crop = Some([[0, 1], [1, 3], [1, 1], [3, 10]])),
         ),
     ]
 }

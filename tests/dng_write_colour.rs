@@ -560,6 +560,7 @@ fn ac5_colour_checks_run_in_tag_order() {
     // Without a CFA: each given tag in turn, whatever it holds.
     o.cfa = None;
     o.orientation = 0;
+    o.bayer_green_split = Some(0);
     o.calibration_illuminant_1 = Some(0);
     o.calibration_illuminant_2 = Some(0);
     o.camera_calibration_signature = Some("");
@@ -590,6 +591,10 @@ fn ac5_colour_checks_run_in_tag_order() {
             ),
             (
                 |o| o.as_shot_neutral = &[],
+                "ColorTagWithoutCfa { field: \"BayerGreenSplit\" }",
+            ),
+            (
+                |o| o.bayer_green_split = None,
                 "ColorTagWithoutCfa { field: \"CalibrationIlluminant1\" }",
             ),
             (

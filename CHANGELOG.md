@@ -38,6 +38,18 @@ the patch lane files fixes here (`[Unreleased] → Fixed`), and a release spec
   active area's edge can differ there, in the outermost 3 rows and columns, or a little
   further in with bad-pixel repair or a lens warp. `AsShotWhiteXY` and the raw digests are
   not written. A write that gives none of the ten is byte-identical to before.
+- **The DNG writer writes the raw-image tags other converters read** (SPEC-104, PROJ-007,
+  DEC-111; feature `write`). Nine more optional `WriteOptions` fields, for a monochrome or a
+  CFA plane: `linearization_table`, `default_scale`, `anti_alias_strength`, `shadow_scale`,
+  `best_quality_scale`, `raw_data_unique_id`, `noise_profile`, `default_user_crop`, and
+  `bayer_green_split`, which needs a CFA. Values are written exactly as given, unreduced and
+  bit for bit, and only their shape is checked. The new public type `ifd::NoiseFunction`
+  (`scale` and `offset`) is one function of a `NoiseProfile`. Four new `WriteInputError`
+  reasons: `LinearizationTableLength`, `NoiseProfileCount`, `NoiseProfileInvalid` and
+  `DefaultUserCropInvalid`. `DefaultUserCrop` is written only under `Framing::StandardCrop`.
+  irradiance writes a `LinearizationTable` but still refuses to develop a file that carries
+  one. Copy a source's `RawDataUniqueID` only when the samples are its raw data. A write
+  that gives none of the nine is byte-identical to before.
 - **Tunable Hable constants** (SPEC-130, PROJ-008, DEC-108). `tone::HableConstants`
   holds Hable's A to F (shoulder strength, linear strength, linear angle, toe strength, toe
   numerator, toe denominator), `#[non_exhaustive]` and built from `Default`, which is the
