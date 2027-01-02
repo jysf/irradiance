@@ -68,6 +68,11 @@ the patch lane files fixes here (`[Unreleased] → Fixed`), and a release spec
   without a warp the option has no effect. `warp::apply_warp_with_into` is the same choice
   for a caller that warps a plane itself. Default output is byte-identical, and
   `DEVELOP_VERSION` stays `"9"`.
+- **Tests that measure how good the developed picture is** (SPEC-131, PROJ-002).
+  `tests/image_quality.rs` develops synthetic pictures whose true values are known and
+  checks detail, neutral fringing and noise against two-sided limits, for the demosaic, the
+  developed mix, the colour develop and both warp kernels. An improvement fails too, so that
+  it is seen and recorded. No library change.
 
 ### Changed
 

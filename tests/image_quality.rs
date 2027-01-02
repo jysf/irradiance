@@ -221,31 +221,35 @@ const fn row(
 
 #[rustfmt::skip]
 const RECORDED: [Recorded; 18] = [
-    row(BALANCED, STRAIGHT, 16.0, [0.0, 0.0, 0.0], [0.0, 0.0], 0.0),
-    row(BALANCED, STRAIGHT, 30.0, [0.0, 0.0, 0.0], [0.0, 0.0], 0.0),
-    row(BALANCED, STRAIGHT, 44.0, [0.0, 0.0, 0.0], [0.0, 0.0], 0.0),
-    row(BALANCED, DIAGONAL, 16.0, [0.0, 0.0, 0.0], [0.0, 0.0], 0.0),
-    row(BALANCED, DIAGONAL, 30.0, [0.0, 0.0, 0.0], [0.0, 0.0], 0.0),
-    row(BALANCED, DIAGONAL, 44.0, [0.0, 0.0, 0.0], [0.0, 0.0], 0.0),
-    row(DAYLIGHT, STRAIGHT, 16.0, [0.0, 0.0, 0.0], [0.0, 0.0], 0.0),
-    row(DAYLIGHT, STRAIGHT, 30.0, [0.0, 0.0, 0.0], [0.0, 0.0], 0.0),
-    row(DAYLIGHT, STRAIGHT, 44.0, [0.0, 0.0, 0.0], [0.0, 0.0], 0.0),
-    row(DAYLIGHT, DIAGONAL, 16.0, [0.0, 0.0, 0.0], [0.0, 0.0], 0.0),
-    row(DAYLIGHT, DIAGONAL, 30.0, [0.0, 0.0, 0.0], [0.0, 0.0], 0.0),
-    row(DAYLIGHT, DIAGONAL, 44.0, [0.0, 0.0, 0.0], [0.0, 0.0], 0.0),
-    row(WARM,     STRAIGHT, 16.0, [0.0, 0.0, 0.0], [0.0, 0.0], 0.0),
-    row(WARM,     STRAIGHT, 30.0, [0.0, 0.0, 0.0], [0.0, 0.0], 0.0),
-    row(WARM,     STRAIGHT, 44.0, [0.0, 0.0, 0.0], [0.0, 0.0], 0.0),
-    row(WARM,     DIAGONAL, 16.0, [0.0, 0.0, 0.0], [0.0, 0.0], 0.0),
-    row(WARM,     DIAGONAL, 30.0, [0.0, 0.0, 0.0], [0.0, 0.0], 0.0),
-    row(WARM,     DIAGONAL, 44.0, [0.0, 0.0, 0.0], [0.0, 0.0], 0.0),
+    row(BALANCED, STRAIGHT, 16.0, [0.104, 0.000, 0.104], [0.023, 0.113], 0.090),
+    row(BALANCED, STRAIGHT, 30.0, [0.319, 0.000, 0.319], [0.070, 0.348], 0.278),
+    row(BALANCED, STRAIGHT, 44.0, [0.550, 0.000, 0.550], [0.120, 0.599], 0.480),
+    row(BALANCED, DIAGONAL, 16.0, [0.155, 0.146, 0.155], [0.113, 0.143], 0.120),
+    row(BALANCED, DIAGONAL, 30.0, [0.322, 0.063, 0.322], [0.106, 0.295], 0.184),
+    row(BALANCED, DIAGONAL, 44.0, [0.720, 0.611, 0.720], [0.479, 0.661], 0.529),
+    row(DAYLIGHT, STRAIGHT, 16.0, [0.000, 0.000, 0.048], [0.005, 0.008], 0.022),
+    row(DAYLIGHT, STRAIGHT, 30.0, [0.000, 0.000, 0.147], [0.017, 0.024], 0.069),
+    row(DAYLIGHT, STRAIGHT, 44.0, [0.000, 0.000, 0.254], [0.029, 0.041], 0.118),
+    row(DAYLIGHT, DIAGONAL, 16.0, [0.043, 0.027, 0.067], [0.026, 0.053], 0.049),
+    row(DAYLIGHT, DIAGONAL, 30.0, [0.079, 0.241, 0.145], [0.168, 0.087], 0.185),
+    row(DAYLIGHT, DIAGONAL, 44.0, [0.478, 0.820, 0.589], [0.592, 0.419], 0.549),
+    row(WARM,     STRAIGHT, 16.0, [0.078, 0.000, 0.138], [0.021, 0.087], 0.086),
+    row(WARM,     STRAIGHT, 30.0, [0.239, 0.000, 0.377], [0.062, 0.265], 0.249),
+    row(WARM,     STRAIGHT, 44.0, [0.412, 0.000, 0.596], [0.102, 0.455], 0.394),
+    row(WARM,     DIAGONAL, 16.0, [0.136, 0.089, 0.314], [0.089, 0.184], 0.204),
+    row(WARM,     DIAGONAL, 30.0, [0.281, 0.307, 0.551], [0.242, 0.378], 0.386),
+    row(WARM,     DIAGONAL, 44.0, [0.667, 0.840, 0.696], [0.653, 0.713], 0.676),
 ];
 
 /// Red, green and blue noise kept by the demosaic, in every light.
-const NOISE_KEPT: [f64; 3] = [0.0, 0.0, 0.0];
+const NOISE_KEPT: [f64; 3] = [0.838, 0.955, 0.838];
 
 /// The colour develop with a warp: `k`, kept, error.
-const COLOUR_WARP: [(f64, f64, f64); 3] = [(16.0, 0.0, 0.0), (30.0, 0.0, 0.0), (44.0, 0.0, 0.0)];
+const COLOUR_WARP: [(f64, f64, f64); 3] = [
+    (16.0, 0.944, 0.061),
+    (30.0, 0.820, 0.202),
+    (44.0, 0.668, 0.405),
+];
 
 const CHANNELS: [&str; 3] = ["red", "green", "blue"];
 
@@ -542,8 +546,7 @@ fn expected_from_weights(kernel: WarpKernel, k: f64) -> (f64, f64) {
         error += (real - 1.0).powi(2) + imaginary * imaginary;
     }
     let count = POSITIONS as f64;
-    // Red first: the real values go in next.
-    ((kept / count).sqrt() * 0.0, (error / count).sqrt() * 0.0)
+    ((kept / count).sqrt(), (error / count).sqrt())
 }
 
 /// One warp picture: lines along the long side of a plane.
