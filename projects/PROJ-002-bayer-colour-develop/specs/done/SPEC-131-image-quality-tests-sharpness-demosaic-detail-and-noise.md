@@ -6,19 +6,19 @@
 task:
   id: SPEC-131
   type: story                      # epic | story | task | bug | chore
-  cycle: verify  # frame | design | build | verify | ship
+  cycle: ship  # frame | design | build | verify | ship
   blocked: false
   priority: medium                 # critical | high | medium | low
   complexity: S                    # XS | S | M | L | XL | XXL — the EXPECTED size, set at design
                                    #   (XL/XXL almost certainly means it's a stage, not a spec)
-  complexity_actual: null          # stamped at ship: what it ACTUALLY took, same scale.
+  complexity_actual: S             # stamped at ship: what it ACTUALLY took, same scale.
                                    #   Expected-vs-actual drift is what `just calibration` reads.
-  verify_verdict: null             # approved | punch-list | rejected — the OUTCOME of the verify
+  verify_verdict: approved  # approved | punch-list | rejected — the OUTCOME of the verify
                                    #   cycle, stamped by `just advance-cycle` when the spec leaves
                                    #   verify (same three verdicts Prompt 4 already returns).
                                    #   Recorded in front-matter, not just prose, so "verify never
                                    #   rejects anything" stops being a hunch and becomes a number.
-  verify_rounds: []                # every verify outcome, oldest first, appended by
+  verify_rounds: [approved]  # every verify outcome, oldest first, appended by
                                    #   `just advance-cycle` each time the spec leaves verify.
                                    #   verify_verdict keeps only the LAST one, so a spec sent
                                    #   back and then approved read as "approved": irradiance's
@@ -82,25 +82,34 @@ cost:
       agent: claude-opus-5-6
       interface: other
       basis: transcript
-      tokens_total: 4203419
-      estimated_usd: 3.02
+      tokens_total: 5159409
+      estimated_usd: 3.33
       duration_minutes: 23
       recorded_at: 2027-01-01
-      notes: "Floor: own transcript summed while the session was live, 22 message ids, no subagents; the handback commit and push come after. Input 46, cache creation 191822 (1-hour), cache read 3976970, output 34581, priced at the claude-opus-5-6 rates HANDOFF-214 records."
+      notes: "Re-summed after the session ended, 2027-01-01, by the orchestrating session over the whole build transcript 61cd9ccd-279e-402f-8801-f7d1bc88de02.jsonl (26 message ids, largest output each, no subagents). The handback's 4,203,419 tokens and 3.02 USD was a live floor; duration_minutes is the handback's figure. The build is PR 559, squash-merged as 52267ea4. The handback's original note follows. Floor: own transcript summed while the session was live, 22 message ids, no subagents; the handback commit and push come after. Input 46, cache creation 191822 (1-hour), cache read 3976970, output 34581, priced at the claude-opus-5-6 rates HANDOFF-214 records."
     - cycle: verify
       handoff: HANDOFF-279
       agent: claude-opus-5-6
       interface: other
       basis: transcript
-      tokens_total: 5573272
-      estimated_usd: 3.51
+      tokens_total: 6633355
+      estimated_usd: 3.84
       duration_minutes: 24
       recorded_at: 2027-01-01
-      notes: "Floor: own transcript summed while the session was live, 27 message ids, no subagents; the handback commit and push come after. Input 54, cache creation 208116 (1-hour), cache read 5325944, output 39158, priced at the claude-opus-5-6 rates HANDOFF-214 records. Verdict approved at 61e3168c with FU-1 and FU-2."
+      notes: "Re-summed after the session ended, 2027-01-01, by the orchestrating session over the whole verify transcript c9a2fbb6-5b03-4ba3-9e26-4ad87c1a79c3.jsonl (31 message ids, largest output each, no subagents). The handback's 5,573,272 tokens and 3.51 USD was a live floor; duration_minutes is the handback's figure. Approved in one round; the verify is PR 561. The handback's original note follows. Floor: own transcript summed while the session was live, 27 message ids, no subagents; the handback commit and push come after. Input 54, cache creation 208116 (1-hour), cache read 5325944, output 39158, priced at the claude-opus-5-6 rates HANDOFF-214 records. Verdict approved at 61e3168c with FU-1 and FU-2."
+    - cycle: ship
+      agent: claude-opus-5-6
+      interface: claude-code
+      basis: transcript
+      tokens_total: 2032923
+      estimated_usd: 0.93
+      recorded_at: 2027-01-01
+      notes: "A FLOOR, measured live over the orchestrating session's own transcript e4a7fd28-490d-4bfb-a043-2e00ec990f8a.jsonl from the maintainer's go-ahead to ship, before the gates, commit, PR and brag entry: 7 unique message.ids, largest output each, no subagents. It includes the FU-1 fix. Input 20, cache writes 32,848 (all 1-hour), cache reads 1,986,682, output 13,373, at 4, 8, 0.20 and 20 USD per million. The same session's earlier spend on this spec is in STAGE-048's orchestration_cost."
   totals:
-    tokens_total: 9776691
-    estimated_usd: 6.53
-    session_count: 3
+    tokens_total: 13825687
+    estimated_usd: 8.10
+    session_count: 4
+shipped_at: 2027-01-01
 ---
 
 # SPEC-131: Image-quality tests: sharpness, demosaic detail and noise
@@ -225,16 +234,16 @@ W1 and W2 also moved the colour develop's warp figures, 6 and 3 of 6.
 
 The limits are set here. A figure outside one is reported, never fixed by widening the band.
 
-- [ ] **AC1, warp.** For both kernels, both axes and all four `k`, kept and error through `apply_warp_with_into` are within **0.005** of the values computed from the weights.
-- [ ] **AC2, demosaic.** Every red, green and blue error is within **0.01** of the table, in all four directions. For each, the four Bayer phases agree within **0.005**.
-- [ ] **AC3, noise.** Each channel is within **0.01** of 0.838, 0.955 and 0.838.
-- [ ] **AC4, developed pictures.** Both mix columns, the fringe column and the colour warp table are within **0.01**, in all four directions for the first three.
-- [ ] **AC5, shown red.** In the test, a rewrite of the demosaic from `SPEC-031` equals the library on every sample of the RGGB line pictures. Each of P, P1, C0, G0, G1, G2 and D1
+- [x] **AC1, warp.** For both kernels, both axes and all four `k`, kept and error through `apply_warp_with_into` are within **0.005** of the values computed from the weights.
+- [x] **AC2, demosaic.** Every red, green and blue error is within **0.01** of the table, in all four directions. For each, the four Bayer phases agree within **0.005**.
+- [x] **AC3, noise.** Each channel is within **0.01** of 0.838, 0.955 and 0.838.
+- [x] **AC4, developed pictures.** Both mix columns, the fringe column and the colour warp table are within **0.01**, in all four directions for the first three.
+- [x] **AC5, shown red.** In the test, a rewrite of the demosaic from `SPEC-031` equals the library on every sample of the RGGB line pictures. Each of P, P1, C0, G0, G1, G2 and D1
   put into the rewrite breaks AC2's band. Each of W1, W2 and W3 put into a rewritten sampler breaks AC1's.
-- [ ] **AC6, the real library.** In a scratch copy, each of the ten faults put into the library turns at least one test in the file red, and the unchanged copy is green.
+- [x] **AC6, the real library.** In a scratch copy, each of the ten faults put into the library turns at least one test in the file red, and the unchanged copy is green.
   P must turn the mix and the fringe tests red, and W1 the colour warp test. Run by the build and again by verify.
-- [ ] **AC7, nothing else moves.** `src/` is unchanged, no existing test is edited, and `[dependencies]` stays empty.
-- [ ] **AC8, both machines, and quick.** The file passes on arm64 and on the x86_64 CI leg with the same bands. In a debug build it takes at most 15 s on the machine used for the build.
+- [x] **AC7, nothing else moves.** `src/` is unchanged, no existing test is edited, and `[dependencies]` stays empty.
+- [x] **AC8, both machines, and quick.** The file passes on arm64 and on the x86_64 CI leg with the same bands. In a debug build it takes at most 15 s on the machine used for the build.
 
 ## Failing Tests
 
@@ -276,31 +285,29 @@ then given the values above. AC5 is the lasting proof.
 *Appended during **ship**. Three questions, short answers.*
 
 1. **What would I do differently next time?**
-   — <answer>
+   — Plant the faults while writing the measurement, not after it. The design's first colour warp figure measured no warp at all, and only looked
+   wrong once no fault moved it. Also state every fault completely: the spec gave W2 no axis, and the build had to infer it from the count.
 
 2. **Does any template, constraint, or decision need updating?**
-   — <answer — if yes but not done this session, record it in
-   `/guidance/signals.yaml`: `type: lesson` (with its N-count) for a recurring
-   coding pattern, `type: process-debt` for tooling/process friction. A close
-   then forces the decision. See `docs/signals.md`.>
+   — No. The signal `verify-handoff-assumes-the-build-pr-is-still-open` gains evidence: holding the build PR open for the verify worked, but the
+   squash merge then made the stacked verify PR conflict until `main` was merged into it.
 
 3. **Is there a follow-up spec I should write now before I forget?**
-   — <answer>
+   — Not now. The demosaic fix (review item R5) is the next use of this file and needs its own spec and decision. What that spec must add first is
+   written at the top of `tests/image_quality.rs`, where a failing test sends the reader.
 
-4. **Where was the worst defect caught?** — one word from a fixed vocabulary so
-   the defect-escape distribution is greppable across specs:
-   `design` | `build` | `verify` | `ship` | `escaped` (reached prod/runtime) |
-   `none` (clean first try).
-   — <one word>
-   *(Runtime/operational defects — the escape-prone class — only exist once the
-   artifact meets its real host. `escaped` here is a signal to strengthen the
-   §12 behavioral pre-flight for that surface.)*
+4. **Where was the worst defect caught?**
+   — design
+   *(The colour warp figure that measured nothing. The verify found no wrong figure and no fault in the library.)*
 
-5. **What can a user do now that they couldn't before?** — one sentence,
-   before → after; quote the confirming number if one exists, name the outcome
-   if not. Write `none` if this spec has no user-visible outcome — that is a
-   real, greppable result, not a blank. This is the line a downstream work-log's
-   `impact` field is transcribed from, and both halves are already written above
-   (## Context is the before, ## Goal is the after): confirm the prediction,
-   don't reconstruct it from memory.
-   — <answer | none>
+5. **What can a user do now that they couldn't before?**
+   — none
+   *(A test-only change. For the maintainer: before, no test knew what a correct picture looks like, and a half-strength colour correction
+   passed all of them; after, 695 figures on known pictures are checked on every change, in about 2.5 seconds.)*
+
+## Follow-ups
+
+| id | finding | disposition |
+|---|---|---|
+| `FU-1` | A failure message did not say that an improvement fails too, that values must not be re-recorded just to pass, or that a deliberate change must be made in the rewrite too | `fixed` — at ship, `tests/image_quality.rs`, `assert_all_inside` and `REWRITE_DIFFERS`. Both messages were seen on a scratch copy of the library with a planted fault |
+| `FU-2` | The mix, fringe and colour warp figures cover one Bayer phase, one thread and the middle of the picture, so a demosaic fix made in the developed path would be measured on RGGB only | `closed` — other tests catch all five missed faults today. The trigger is a test that will fail: a demosaic change turns this file red, its message points to the file's header, and the header now lists what to add first |

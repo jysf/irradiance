@@ -29,6 +29,13 @@
 //!
 //! Every picture is neutral. A change that helps neutral detail and harms
 //! coloured edges passes this file.
+//!
+//! **Before changing the demosaic, or the order of demosaic and white balance,
+//! extend this file** (`SPEC-131/FU-2`): add coloured pictures, run the developed
+//! pictures (mix, fringe and colour warp) on all four Bayer phases and not only
+//! RGGB, and add a colour figure that notices a picture shifted by a pixel.
+//! `demosaic_into` is not told the light, so a fix made in the developed path is
+//! measured by the mix and the fringe alone.
 
 #[path = "support/developed_mix.rs"]
 mod developed_mix;
@@ -56,6 +63,10 @@ use irradiance::warp::{apply_warp_with_into, WarpKernel};
 const WARP_BAND: f64 = 0.005;
 const PHASE_BAND: f64 = 0.005;
 const BAND: f64 = 0.01;
+
+/// What a failure of either rewrite means.
+const REWRITE_DIFFERS: &str = "samples differ between the library and this file's rewrite of it. \
+                               If the library was changed on purpose, change the rewrite too";
 
 /// The figures of one test against their bands. Everything is kept, so a
 /// failure prints every figure and not only the first bad one.
@@ -89,7 +100,9 @@ impl Report {
         assert!(!self.lines.is_empty(), "nothing was measured");
         assert!(
             self.outside == 0,
-            "{} of {} figures are outside their band:\n{}",
+            "{} of {} figures are outside their band. The bands are two-sided: a better figure fails \
+             too, because a changed picture needs a recorded decision. Do not widen a band or \
+             re-record a value just to pass; see the top of tests/image_quality.rs.\n{}",
             self.outside,
             self.lines.len(),
             self.lines.join("\n")
@@ -812,7 +825,11 @@ fn the_demosaic_rewrite_is_the_library_and_its_faults_are_red() {
             assert_eq!(library.len(), rewrite.len());
             let differing = library.iter().zip(&rewrite).filter(|(a, b)| a != b).count();
             let light = recorded.light.name;
-            assert_eq!(differing, 0, "{light} {direction} {}", recorded.k);
+            assert_eq!(
+                differing, 0,
+                "{light} {direction} {}: {REWRITE_DIFFERS}",
+                recorded.k
+            );
             compared += library.len();
         }
     }
@@ -902,7 +919,10 @@ fn the_warp_faults_are_red() {
                 let rewrite = rewritten_warp(kernel, &picture, None);
                 assert_eq!(library.len(), rewrite.len());
                 let differing = library.iter().zip(&rewrite).filter(|(a, b)| a != b).count();
-                assert_eq!(differing, 0, "{kernel:?} {k} along x: {along_x}");
+                assert_eq!(
+                    differing, 0,
+                    "{kernel:?} {k} along x: {along_x}: {REWRITE_DIFFERS}"
+                );
                 compared += library.len();
             }
         }
