@@ -5,6 +5,6 @@ edition = "2021"
 publish = false
 [workspace]
 [dependencies]
-irradiance = { path = "../../../..", features = ["write"] }
+irradiance = { path = "../../../..", features = ["write", "test-fixtures"] }
 [profile.release]
 debug = false
