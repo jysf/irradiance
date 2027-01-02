@@ -8,4 +8,4 @@ Cycle prompts live in `prompts/SPEC-131-<cycle>.md`.
 ## Instructions
 
 - [x] **design** — spec and probe, 2026-12-31. The maintainer asked for the build to be prepared the same day.
-- [ ] **build** — `prompts/SPEC-131-build.md`, `HANDOFF-275`. Starts once the design PR is merged.
+- [x] **build** — `prompts/SPEC-131-build.md`, `HANDOFF-275`, 2027-01-01, on `test/spec-131-image-quality`. All eight tests red first, then green with the spec's values. All ten library faults red in a scratch copy.
