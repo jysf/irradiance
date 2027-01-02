@@ -169,8 +169,8 @@ fn line_mosaic(light: &Light, bayer: [u8; 4], (kx, ky): (f64, f64)) -> Vec<u16> 
 const STRAIGHT: [(&str, f64, f64); 2] = [("across", 1.0, 0.0), ("down", 0.0, 1.0)];
 const DIAGONAL: [(&str, f64, f64); 2] = [("diagonal", 1.0, 1.0), ("other diagonal", 1.0, -1.0)];
 
-/// The root-mean-square of `difference` over the middle of a line picture, over
-/// the pattern's own root-mean-square.
+/// The root of the mean of `difference_squared(x, y)` over the middle of a line
+/// picture, over the pattern's own root-mean-square.
 fn relative_rms(mut difference_squared: impl FnMut(usize, usize) -> f64) -> f64 {
     const MIDDLE: std::ops::Range<usize> = 32..96;
     let mut sum = 0.0;
@@ -349,7 +349,9 @@ fn noise_through_the_demosaic() {
         let rgb = library_demosaic(RGGB, NOISE_SIDE, &mosaic);
         for (c, channel) in CHANNELS.iter().enumerate() {
             let plane: Vec<f64> = rgb
-                .chunks_exact(3)
+                .as_chunks::<3>()
+                .0
+                .iter()
                 .map(|pixel| f64::from(pixel[c]) / 65535.0)
                 .collect();
             let count = plane.len() as f64;
