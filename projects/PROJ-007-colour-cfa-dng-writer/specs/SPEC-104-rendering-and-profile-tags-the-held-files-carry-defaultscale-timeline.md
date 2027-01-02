@@ -7,4 +7,7 @@ Cycle prompts live in `prompts/SPEC-104-<cycle>.md`.
 
 ## Instructions
 
-_(Timeline will be populated as the architect writes each cycle's prompt.)_
+- [x] **design**: 2027-01-01, in the PROJ-007 orchestrator session, from `main` at `98b8590`; split, the camera-profile tags are SPEC-133; DEC-111 proposed, HANDOFF-277
+- [ ] **build**: prompt `prompts/SPEC-104-build.md` (HANDOFF-277)
+- [ ] **verify**: prompt pending (waiting on build)
+- [ ] **ship**

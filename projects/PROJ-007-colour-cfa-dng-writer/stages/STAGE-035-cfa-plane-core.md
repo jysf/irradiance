@@ -123,14 +123,14 @@ Format: `- [status] SPEC-ID (cycle) — one-line summary`
 
 - [x] SPEC-102 (shipped on 2026-12-31) — [M] CFA plane core: `CfaPattern` on `WriteOptions` (`None` is the existing mono write), the four CFA tags for the 2×2 Bayer phases, `ColorMatrix1` (required) and `AsShotNeutral` (moved here from SPEC-103: dng_validate fails a CFA file without `ColorMatrix1`), RATIONAL `BlackLevel`, all three framings with the phase kept, `FixBadPixelsConstant` refused under an odd-origin cut, mono pins, fuzz, held-file round trip and dng_validate. DEC-090. Refreshed 2026-12-31 for DEC-099
 - [x] SPEC-103 (shipped on 2027-01-01) — [S] Colour tags as typed options (`ColorMatrix1` and `AsShotNeutral` moved to SPEC-102): `ColorMatrix2`, `CalibrationIlluminant1/2`, `ForwardMatrix1/2`, `CameraCalibration1/2` and both signatures, `AnalogBalance`, checked to DEC-078's shapes; develop equality through `develop_color_into` on held files at each framing. DEC-109: no `AsShotWhiteXY`, no raw digest, shape checks only
-- [ ] SPEC-104 (frame) — [S] Rendering and profile tags the held files carry: `DefaultScale`, `BestQualityScale`, `BayerGreenSplit`, `AntiAliasStrength`, `ShadowScale`, `NoiseProfile`, `ProfileName`, `ProfileEmbedPolicy`, and the opaque profile tables (`ProfileHueSatMap*`, `ProfileLookTable*`, `ProfileToneCurve`) as length-checked payloads. **May be M** if the tables need per-tag shape rules; split at design if so
-
+- [ ] SPEC-104 (build) — [S] The raw-image tags the held files carry, as typed options for colour and mono: `LinearizationTable`, `DefaultScale`, `BayerGreenSplit`, `AntiAliasStrength`, `ShadowScale`, `BestQualityScale`, `RawDataUniqueID` (the caller's), `NoiseProfile`, `DefaultUserCrop`. DEC-111. The camera-profile tags were split off to SPEC-133 at design
+- [ ] SPEC-133 (frame) — [S] The camera-profile tags, split from SPEC-104: `ProfileName`, `ProfileCopyright`, `ProfileEmbedPolicy`, and the hue/saturation maps, look table and tone curve as length-checked payloads
 - [ ] SPEC-105 (frame) — [S] `WriteOptions` from a `Sensor` (mono and CFA): geometry, levels, CFA, colour and rendering tags and opcode lists filled from a parsed source at a framing, never the digest or private tags. A DEC for the policy calls (white level when absent, `BlackLevelRepeatDim` narrowing, masked areas only at full sensor, malformed tags left out as DEC-078 reads them). The re-wrap oracle then uses it
 - [ ] SPEC-106 (frame) — [S] STAGE-035 follow-ups, bundled: whatever the verifies find, as SPEC-094 did. Reserve, not a known spec
 
-**Count:** 2 shipped / 3 active / 0 pending
+**Count:** 2 shipped / 4 active / 0 pending
 
-**Estimate.** Specs about 100M (35 + 25 + 15 + 15 + 10), orchestration about 65M: about 165M / $120.
+**Estimate.** Specs about 100M (35 + 25 + 15 + 15 + 10; SPEC-133, split off 2027-01-01, adds about 15), orchestration about 65M: about 165M / $120.
 
 ## Design Notes
 
@@ -153,8 +153,8 @@ Format: `- [status] SPEC-ID (cycle) — one-line summary`
   - **Digest.** The colour-tags spec's DEC settles `NewRawImageDigest`: computed by the writer
     (MD5, `tests/support/md5.rs` as the oracle's reference) or not written, and never taken from
     the caller. `RawDataUniqueID` is the caller's, since it identifies the capture, not the bytes.
-    *Settled 2026-12-31 (DEC-109): not written. `RawDataUniqueID` has no option yet; SPEC-104's
-    design decides whether to add one.*
+    *Settled 2026-12-31 (DEC-109): not written. `RawDataUniqueID` is a caller option
+    (DEC-111 item 6, 2027-01-01).*
   - **Dropped tags.** The core DEC states that tags outside the typed set are dropped, naming
     `DNGPrivateData`, MakerNote and `OriginalRawFileData`. Adobe's converter keeps MakerNotes.
   - **`LinearizationTable`** joins the rendering-tags spec (the reader already parses it).
