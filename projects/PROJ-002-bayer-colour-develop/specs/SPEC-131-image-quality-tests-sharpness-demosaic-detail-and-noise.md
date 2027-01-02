@@ -87,10 +87,20 @@ cost:
       duration_minutes: 23
       recorded_at: 2027-01-01
       notes: "Floor: own transcript summed while the session was live, 22 message ids, no subagents; the handback commit and push come after. Input 46, cache creation 191822 (1-hour), cache read 3976970, output 34581, priced at the claude-opus-5-6 rates HANDOFF-214 records."
+    - cycle: verify
+      handoff: HANDOFF-279
+      agent: claude-opus-5-6
+      interface: other
+      basis: transcript
+      tokens_total: 5573272
+      estimated_usd: 3.51
+      duration_minutes: 24
+      recorded_at: 2027-01-01
+      notes: "Floor: own transcript summed while the session was live, 27 message ids, no subagents; the handback commit and push come after. Input 54, cache creation 208116 (1-hour), cache read 5325944, output 39158, priced at the claude-opus-5-6 rates HANDOFF-214 records. Verdict approved at 61e3168c with FU-1 and FU-2."
   totals:
-    tokens_total: 4203419
-    estimated_usd: 3.02
-    session_count: 2
+    tokens_total: 9776691
+    estimated_usd: 6.53
+    session_count: 3
 ---
 
 # SPEC-131: Image-quality tests: sharpness, demosaic detail and noise
