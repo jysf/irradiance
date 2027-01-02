@@ -155,8 +155,9 @@ Format: `- [status] STAGE-ID — one-line summary`
 - [x] STAGE-033 (shipped 2026-11-25) — The browser target stays buildable: SPEC-096 (PR 346) gates the wasm32-unknown-unknown library build (default and `write`) with a red-proof in CI, and links the live "Anatomy of a RAW" demo from the README. Stage about 16.6M / $12.59
 - [x] STAGE-046 (shipped 2026-12-31) — An optional sharper lens-correction kernel: SPEC-129 (PR 533) adds `DevelopOptions::warp_kernel` with a Catmull-Rom choice (DEC-106); the default output does not change. Unreleased; rides in the next release. Placed here because the options' own project, PROJ-004, is closed. Stage about 31.1M / $21.31
 - [ ] STAGE-048 (active) — Image-quality tests for the developed picture: SPEC-131 (design) measures sharpness, demosaic detail, neutral fringing and noise on synthetic pictures. Changes no output. Comes before any demosaic fix.
+- [ ] STAGE-049 (proposed 2026-12-31) — Report exposure and noise metadata: SPEC-132 adds `BaselineExposure`, `BaselineExposureOffset` and `NoiseProfile` to `Sensor` as written, plus a stops helper (DEC-110); report only, no output changes. IR-REVIEW-01 R4
 
-**Count:** 11 shipped / 2 active / 0 pending
+**Count:** 11 shipped / 2 active / 1 pending
 
 Each stage ends at a **stopping point** where the maintainer reviews before the
 next begins. Effort estimates live in each stage file.
